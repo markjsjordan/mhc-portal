@@ -22,9 +22,9 @@ import type { Database } from '@folkcare/core';
 
 const mockSendInvitation = vi.fn<(...args: any[]) => Promise<void>>();
 
-// Mock the actual dist path that organization-service.js imports from.
+// Mock the relative dist path that organization-service.js imports from.
 vi.mock(
-  '/Users/markjordan/mhc-portal/packages/core/dist/service/email-service.js',
+  '../../../../core/dist/service/email-service.js',
   () => ({
     createEmailService: vi.fn(() => ({ sendInvitation: mockSendInvitation })),
   })
