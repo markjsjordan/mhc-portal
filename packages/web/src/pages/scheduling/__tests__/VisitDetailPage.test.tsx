@@ -88,6 +88,31 @@ vi.mock('../../../verticals/scheduling-visits', () => ({
   VisitNotesSection: ({ visitId }: { visitId: string }) => (
     <div data-testid="mock-visit-notes-section">Notes for {visitId}</div>
   ),
+  VisitSeriesScopeModal: ({
+    isOpen,
+    action,
+    onClose,
+    onConfirm,
+  }: {
+    isOpen: boolean;
+    action: string;
+    onClose: () => void;
+    onConfirm: (updateMode: string) => void;
+  }) =>
+    isOpen ? (
+      <div role="dialog" data-testid="mock-series-scope-modal">
+        <p data-testid="series-scope-prompt">
+          {`This is a recurring visit. Which visits would you like to ${action}?`}
+        </p>
+        <button data-testid="series-scope-back-button" onClick={onClose}>Back</button>
+        <button data-testid="series-scope-continue-this" onClick={() => onConfirm('THIS_VISIT')}>
+          Just this visit
+        </button>
+        <button data-testid="series-scope-continue-all-future" onClick={() => onConfirm('ALL_FUTURE')}>
+          All future visits
+        </button>
+      </div>
+    ) : null,
 }));
 
 describe('VisitDetailPage', () => {

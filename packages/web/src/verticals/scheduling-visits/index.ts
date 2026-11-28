@@ -6,7 +6,8 @@
 export { VisitList, CalendarView } from './pages';
 
 // Components
-export { VisitCard, EditVisitModal, VisitClockControl, VisitNotesSection } from './components';
+export { VisitCard, EditVisitModal, VisitClockControl, VisitNotesSection, VisitSeriesScopeModal } from './components';
+export type { VisitSeriesScopeAction, VisitSeriesUpdateMode, VisitSeriesScopeModalProps } from './components';
 
 // Hooks
 export { useVisits, useVisit, useUpdateVisit, useCancelVisit, useVisitNotes, useCreateVisitNote, useMyVisits, useVisitApi, useCalendarVisits, useCaregiverAvailability } from './hooks/useVisits';

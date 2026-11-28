@@ -22,7 +22,16 @@ import {
   Ban,
   Trash2,
 } from 'lucide-react';
-import { useVisit, EditVisitModal, VisitNotesSection } from '../../verticals/scheduling-visits';
+import {
+  useVisit,
+  EditVisitModal,
+  VisitNotesSection,
+  VisitSeriesScopeModal,
+} from '../../verticals/scheduling-visits';
+import type {
+  VisitSeriesScopeAction,
+  VisitSeriesUpdateMode,
+} from '../../verticals/scheduling-visits';
 import { VisitCompletionSection } from '../../verticals/scheduling-visits/components/VisitCompletionSection';
 import { useClient } from '../../verticals/client-demographics';
 import { useCaregiver } from '../../verticals/caregivers';
@@ -71,6 +80,9 @@ export const VisitDetailPage: React.FC = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  // Series scope (wdvf3adqmh): recurring visits pick THIS_VISIT vs ALL_FUTURE before the confirm dialog.
+  const [scopeModalAction, setScopeModalAction] = useState<VisitSeriesScopeAction | null>(null);
+  const [seriesUpdateMode, setSeriesUpdateMode] = useState<VisitSeriesUpdateMode>();
 
   const { can, hasAnyRole } = usePermissions();
 
@@ -98,6 +110,26 @@ export const VisitDetailPage: React.FC = () => {
     hasAnyRole(VISIT_CANCEL_DELETE_ROLES);
 
   const visit: Visit | null = apiVisit ?? null;
+
+  // null patternId = standalone visit; only a truthy patternId is a series member.
+  const handleInitiateAction = (action: VisitSeriesScopeAction) => {
+    setSeriesUpdateMode(undefined);
+    if (visit?.patternId) {
+      setScopeModalAction(action);
+    } else if (action === 'cancel') {
+      setIsCancelModalOpen(true);
+    } else {
+      setIsDeleteModalOpen(true);
+    }
+  };
+
+  const handleScopeConfirm = (updateMode: VisitSeriesUpdateMode) => {
+    const action = scopeModalAction;
+    setScopeModalAction(null);
+    setSeriesUpdateMode(updateMode);
+    if (action === 'cancel') setIsCancelModalOpen(true);
+    else if (action === 'delete') setIsDeleteModalOpen(true);
+  };
   const { data: client } = useClient(visit?.clientId);
   const { data: caregiver } = useCaregiver(visit?.assignedCaregiverId ?? undefined);
 
@@ -482,7 +514,7 @@ export const VisitDetailPage: React.FC = () => {
               <Button
                 variant="warning"
                 size="sm"
-                onClick={() => setIsCancelModalOpen(true)}
+                onClick={() => handleInitiateAction('cancel')}
                 disabled={isCancelDisabled}
                 title={
                   isCancelDisabled
@@ -498,7 +530,7 @@ export const VisitDetailPage: React.FC = () => {
               <Button
                 variant="destructive"
                 size="sm"
-                onClick={() => setIsDeleteModalOpen(true)}
+                onClick={() => handleInitiateAction('delete')}
                 disabled={isDeleteDisabled}
                 title={
                   isDeleteDisabled
@@ -988,7 +1020,7 @@ export const VisitDetailPage: React.FC = () => {
 
       {/* Cancel Visit Confirmation Dialog */}
       <Dialog open={isCancelModalOpen} onOpenChange={setIsCancelModalOpen}>
-        <DialogContent data-testid="cancel-visit-dialog">
+        <DialogContent data-testid="cancel-visit-dialog" data-update-mode={seriesUpdateMode}>
           <DialogHeader>
             <DialogTitle>Cancel Visit</DialogTitle>
             <DialogDescription>
@@ -1006,7 +1038,7 @@ export const VisitDetailPage: React.FC = () => {
 
       {/* Delete Visit Confirmation Dialog */}
       <Dialog open={isDeleteModalOpen} onOpenChange={setIsDeleteModalOpen}>
-        <DialogContent data-testid="delete-visit-dialog">
+        <DialogContent data-testid="delete-visit-dialog" data-update-mode={seriesUpdateMode}>
           <DialogHeader>
             <DialogTitle>Delete Visit</DialogTitle>
             <DialogDescription>
@@ -1021,6 +1053,14 @@ export const VisitDetailPage: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {scopeModalAction !== null && (
+        <VisitSeriesScopeModal
+          isOpen
+          action={scopeModalAction}
+          onConfirm={handleScopeConfirm}
+          onClose={() => setScopeModalAction(null)}
+        />
+      )}
     </div>
   );
 };
