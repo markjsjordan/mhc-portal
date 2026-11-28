@@ -197,3 +197,27 @@ export const useCreateVisitNote = () => {
     },
   });
 };
+
+/**
+ * Hook to soft-delete a visit (Coordinator/Admin only).
+ * On success, invalidates visit detail, list, and calendar queries.
+ */
+export const useDeleteVisit = () => {
+  const queryClient = useQueryClient();
+  const visitApi = useVisitApi();
+
+  return useMutation({
+    mutationFn: ({
+      visitId,
+      updateMode,
+    }: {
+      visitId: string;
+      updateMode?: 'THIS_VISIT' | 'ALL_FUTURE';
+    }) => visitApi.deleteVisit(visitId, { updateMode }),
+    onSuccess: async (_, { visitId }) => {
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'detail', visitId] });
+      await queryClient.invalidateQueries({ queryKey: ['visits'] });
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'calendar'] });
+    },
+  });
+};

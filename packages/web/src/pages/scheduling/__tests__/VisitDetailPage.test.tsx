@@ -1,10 +1,15 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { VisitDetailPage } from '../VisitDetailPage';
 import type { Visit } from '../../../verticals/scheduling-visits/types';
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
 
 // Mock permissions
 let mockCan = vi.fn().mockReturnValue(true);
@@ -34,6 +39,12 @@ vi.mock('../../../verticals/client-demographics', () => ({
 vi.mock('../../../verticals/caregivers', () => ({
   useCaregiver: (id?: string) => mockUseCaregiver(id),
 }));
+const mockDeleteMutateAsync = vi.fn().mockResolvedValue({
+  id: 'vis-123',
+  deletedCount: 1,
+  deletedIds: ['vis-123'],
+  updateMode: 'THIS_VISIT',
+});
 vi.mock('../../../verticals/scheduling-visits', () => ({
   useVisit: () => ({
     data: mockVisitData,
@@ -47,6 +58,10 @@ vi.mock('../../../verticals/scheduling-visits', () => ({
   }),
   useUpdateVisit: () => ({
     mutateAsync: vi.fn(),
+    isPending: false,
+  }),
+  useDeleteVisit: () => ({
+    mutateAsync: mockDeleteMutateAsync,
     isPending: false,
   }),
   EditVisitModal: ({
@@ -93,6 +108,12 @@ describe('VisitDetailPage', () => {
     });
     mockCan = vi.fn().mockReturnValue(true);
     mockHasAnyRole = vi.fn().mockReturnValue(true);
+    mockDeleteMutateAsync.mockResolvedValue({
+      id: 'vis-123',
+      deletedCount: 1,
+      deletedIds: ['vis-123'],
+      updateMode: 'THIS_VISIT',
+    });
   });
 
   const renderPage = (visitId = 'vis-123') => {
@@ -508,5 +529,110 @@ describe('VisitDetailPage', () => {
 
     expect(mockRefetch).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('edit-visit-button')).toBeInTheDocument();
+  });
+
+  // ─── Delete Visit tests ───────────────────────────────────────────────────
+
+  const baseScheduledVisit: Visit = {
+    id: 'vis-123',
+    visitNumber: 'VIS-2026-001',
+    clientId: 'client-1',
+    clientName: 'Margaret Thompson',
+    scheduledDate: '2026-10-25',
+    scheduledStartTime: '09:00 AM',
+    scheduledEndTime: '11:00 AM',
+    scheduledDuration: 120,
+    visitType: 'REGULAR',
+    status: 'SCHEDULED',
+    assignedCaregiverId: 'cg-1',
+    assignedCaregiverName: 'Sarah Jenkins',
+    address: { line1: '123 Main St', city: 'Portland', state: 'OR', postalCode: '97201' },
+  };
+
+  it('shows Delete Visit button for Coordinator/Admin role', () => {
+    mockVisitData = { ...baseScheduledVisit };
+    mockHasAnyRole = vi.fn().mockReturnValue(true);
+    renderPage();
+    expect(screen.getByTestId('delete-visit-button')).toBeInTheDocument();
+  });
+
+  it('hides Delete Visit button when user lacks Coordinator/Admin role', () => {
+    mockVisitData = { ...baseScheduledVisit };
+    mockHasAnyRole = vi.fn().mockReturnValue(false);
+    renderPage();
+    expect(screen.queryByTestId('delete-visit-button')).not.toBeInTheDocument();
+  });
+
+  it('opens confirmation dialog directly for non-series visits', () => {
+    mockVisitData = { ...baseScheduledVisit };
+    renderPage();
+    fireEvent.click(screen.getByTestId('delete-visit-button'));
+    expect(screen.getByTestId('delete-confirm-dialog')).toBeInTheDocument();
+    expect(screen.queryByTestId('delete-series-scope-dialog')).not.toBeInTheDocument();
+  });
+
+  it('renders exact required confirmation text', () => {
+    mockVisitData = { ...baseScheduledVisit };
+    renderPage();
+    fireEvent.click(screen.getByTestId('delete-visit-button'));
+    expect(
+      screen.getByText(
+        'This visit was created by accident and will be permanently removed from view.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('opens series scope chooser first for series visits', () => {
+    mockVisitData = { ...baseScheduledVisit, patternId: 'pat-abc' } as unknown as Visit;
+    renderPage();
+    fireEvent.click(screen.getByTestId('delete-visit-button'));
+    expect(screen.getByTestId('delete-series-scope-dialog')).toBeInTheDocument();
+    expect(screen.queryByTestId('delete-confirm-dialog')).not.toBeInTheDocument();
+  });
+
+  it('advances series visits from scope chooser to confirmation on Continue', () => {
+    mockVisitData = { ...baseScheduledVisit, patternId: 'pat-abc' } as unknown as Visit;
+    renderPage();
+    fireEvent.click(screen.getByTestId('delete-visit-button'));
+    fireEvent.click(screen.getByTestId('delete-series-next'));
+    expect(screen.getByTestId('delete-confirm-dialog')).toBeInTheDocument();
+  });
+
+  it('calls deleteVisit with correct args and toasts success on confirm', async () => {
+    mockVisitData = { ...baseScheduledVisit };
+    renderPage();
+    fireEvent.click(screen.getByTestId('delete-visit-button'));
+    fireEvent.click(screen.getByTestId('delete-confirm-submit'));
+    await waitFor(() => {
+      expect(mockDeleteMutateAsync).toHaveBeenCalledWith({
+        visitId: 'vis-123',
+        updateMode: 'THIS_VISIT',
+      });
+    });
+    expect(toast.success).toHaveBeenCalledWith('Visit deleted');
+  });
+
+  it('shows error toast with backend message when delete fails', async () => {
+    mockVisitData = { ...baseScheduledVisit };
+    mockDeleteMutateAsync.mockRejectedValueOnce(
+      new Error('Visit is locked due to verified EVV record (VISIT_LOCKED_EVV)'),
+    );
+    renderPage();
+    fireEvent.click(screen.getByTestId('delete-visit-button'));
+    fireEvent.click(screen.getByTestId('delete-confirm-submit'));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        'Visit is locked due to verified EVV record (VISIT_LOCKED_EVV)',
+      );
+    });
+  });
+
+  it('cancels confirmation dialog without calling deleteVisit', () => {
+    mockVisitData = { ...baseScheduledVisit };
+    renderPage();
+    fireEvent.click(screen.getByTestId('delete-visit-button'));
+    fireEvent.click(screen.getByTestId('delete-confirm-cancel'));
+    expect(mockDeleteMutateAsync).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('delete-confirm-dialog')).not.toBeInTheDocument();
   });
 });

@@ -19,8 +19,9 @@ import {
   Building,
   Edit3,
   Lock,
+  Trash2,
 } from 'lucide-react';
-import { useVisit, EditVisitModal, VisitNotesSection } from '../../verticals/scheduling-visits';
+import { useVisit, EditVisitModal, VisitNotesSection, useDeleteVisit } from '../../verticals/scheduling-visits';
 import { VisitCompletionSection } from '../../verticals/scheduling-visits/components/VisitCompletionSection';
 import { useClient } from '../../verticals/client-demographics';
 import { useCaregiver } from '../../verticals/caregivers';
@@ -37,6 +38,16 @@ import {
   type VisitTaskItem,
 } from './visitTaskUtils';
 import { Button } from '@/components/ui/button.js';
+import { toast } from 'sonner';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog.js';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group.js';
 
 const getStatusSubtitle = (status: string) => {
   if (status === 'COMPLETED') return 'EVV Verified & Completed';
@@ -52,6 +63,11 @@ export const VisitDetailPage: React.FC = () => {
   const { data: apiVisit, isLoading, isError, error, refetch } = useVisit(id);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+
+  // Delete visit state
+  const [deleteDialogStep, setDeleteDialogStep] = useState<'closed' | 'series-scope' | 'confirm'>('closed');
+  const [deleteUpdateMode, setDeleteUpdateMode] = useState<'THIS_VISIT' | 'ALL_FUTURE'>('THIS_VISIT');
+  const { mutateAsync: deleteVisit, isPending: isDeleting } = useDeleteVisit();
 
   const { can, hasAnyRole } = usePermissions();
 
@@ -71,6 +87,18 @@ export const VisitDetailPage: React.FC = () => {
       'SCHEDULER',
       'SUPERVISOR',
     ]));
+
+  // Delete is Coordinator/Admin only — deliberately NOT sharing canEditVisit
+  // (CAREGIVER has visits:update which would leak delete access if reused)
+  const canDeleteVisit =
+    canWrite &&
+    hasAnyRole([
+      'ADMINISTRATOR',
+      'ORG_ADMIN',
+      'SUPER_ADMIN',
+      'BRANCH_ADMIN',
+      'COORDINATOR',
+    ]);
 
   const visit: Visit | null = apiVisit ?? null;
   const { data: client } = useClient(visit?.clientId);
@@ -433,6 +461,25 @@ export const VisitDetailPage: React.FC = () => {
             >
               <Edit3 className="w-4 h-4 mr-1.5" />
               <span>Edit Visit</span>
+            </Button>
+          )}
+          {canDeleteVisit && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setDeleteUpdateMode('THIS_VISIT');
+                if (visit.patternId) {
+                  setDeleteDialogStep('series-scope');
+                } else {
+                  setDeleteDialogStep('confirm');
+                }
+              }}
+              className="min-h-[44px] border-red-300 text-red-700 hover:bg-red-50 hover:border-red-400"
+              data-testid="delete-visit-button"
+            >
+              <Trash2 className="w-4 h-4 mr-1.5" />
+              <span>Delete Visit</span>
             </Button>
           )}
         </div>
@@ -907,6 +954,117 @@ export const VisitDetailPage: React.FC = () => {
           }}
         />
       )}
+
+      {/* Delete Visit — Series Scope Chooser (precedes confirmation for recurring visits) */}
+      <Dialog
+        open={deleteDialogStep === 'series-scope'}
+        onOpenChange={(open: boolean) => {
+          if (!open) setDeleteDialogStep('closed');
+        }}
+      >
+        <DialogContent data-testid="delete-series-scope-dialog">
+          <DialogHeader>
+            <DialogTitle>Delete recurring visit</DialogTitle>
+            <DialogDescription>
+              This visit is part of a recurring series. Which visits do you want to delete?
+            </DialogDescription>
+          </DialogHeader>
+          <RadioGroup
+            value={deleteUpdateMode}
+            onValueChange={(val) => setDeleteUpdateMode(val as 'THIS_VISIT' | 'ALL_FUTURE')}
+            className="flex flex-col gap-3 py-2"
+          >
+            <label className="flex items-start gap-3 cursor-pointer p-3 rounded-lg border border-gray-200 hover:border-blue-300 hover:bg-blue-50 transition-colors">
+              <RadioGroupItem
+                value="THIS_VISIT"
+                className="mt-0.5"
+                data-testid="delete-scope-this-visit"
+              />
+              <div>
+                <p className="font-medium text-gray-900">This visit only</p>
+                <p className="text-sm text-gray-600">Remove only this occurrence from the schedule.</p>
+              </div>
+            </label>
+            <label className="flex items-start gap-3 cursor-pointer p-3 rounded-lg border border-gray-200 hover:border-blue-300 hover:bg-blue-50 transition-colors">
+              <RadioGroupItem
+                value="ALL_FUTURE"
+                className="mt-0.5"
+                data-testid="delete-scope-all-future"
+              />
+              <div>
+                <p className="font-medium text-gray-900">This and all future visits</p>
+                <p className="text-sm text-gray-600">Remove this occurrence and every visit that follows in the series.</p>
+              </div>
+            </label>
+          </RadioGroup>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setDeleteDialogStep('closed')}
+              data-testid="delete-series-cancel"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => setDeleteDialogStep('confirm')}
+              data-testid="delete-series-next"
+            >
+              Continue
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Visit — Confirmation Dialog */}
+      <Dialog
+        open={deleteDialogStep === 'confirm'}
+        onOpenChange={(open: boolean) => {
+          if (!open) setDeleteDialogStep('closed');
+        }}
+      >
+        <DialogContent data-testid="delete-confirm-dialog">
+          <DialogHeader>
+            <DialogTitle>Delete this visit?</DialogTitle>
+            <DialogDescription>
+              This visit was created by accident and will be permanently removed from view.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setDeleteDialogStep('closed')}
+              disabled={isDeleting}
+              data-testid="delete-confirm-cancel"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={isDeleting}
+              data-testid="delete-confirm-submit"
+              onClick={() => {
+                void (async () => {
+                if (!visit.id) return;
+                try {
+                  await deleteVisit({ visitId: visit.id, updateMode: deleteUpdateMode });
+                  setDeleteDialogStep('closed');
+                  toast.success('Visit deleted');
+                  Promise.resolve(navigate('/visits')).catch(() => {});
+                } catch (err) {
+                  const message =
+                    err instanceof Error
+                      ? err.message
+                      : 'Failed to delete visit. Please try again.';
+                  toast.error(message);
+                }
+                })();
+              }}
+            >
+              {isDeleting ? 'Deleting…' : 'Delete'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
