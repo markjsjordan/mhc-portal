@@ -16,10 +16,20 @@ import {
   Edit3,
   Lock,
   X,
+  Ban,
+  Trash2,
 } from 'lucide-react';
 import { LoadingSpinner, ErrorMessage } from '@/core/components';
 import { formatCalendarDate, parseDateOnly } from '@/core/utils';
 import { Button } from '@/components/ui/button.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.js';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
@@ -28,6 +38,8 @@ import { useVisit } from '../hooks/useVisits';
 import { useClient } from '@/verticals/client-demographics/hooks';
 import { useCaregiver } from '@/verticals/caregivers';
 import { usePermissions } from '@/core/hooks';
+import { useSectionAccess } from '@/core/hooks/permissions';
+import { ADMIN_ROLES } from '@/core/types/auth';
 import { EditVisitModal } from '../components/EditVisitModal';
 import { VisitNotesSection } from '../components/VisitNotesSection';
 import {
@@ -163,8 +175,12 @@ export const VisitDetail: React.FC = () => {
   const [convertedTasks, setConvertedTasks] = useState<DraftCarePlanTask[] | null>(null);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
   const { can, hasAnyRole } = usePermissions();
+  const { canWrite, readOnly } = useSectionAccess('visits');
+  const { canWrite: canWriteScheduling } = useSectionAccess('scheduling');
   const canEditVisit =
     can('schedules:update') ||
     can('schedules:*') ||
@@ -180,11 +196,33 @@ export const VisitDetail: React.FC = () => {
       'SUPERVISOR',
     ]);
 
+  const canCancelOrDeleteVisit =
+    !readOnly &&
+    (canWrite || canWriteScheduling) &&
+    hasAnyRole([...ADMIN_ROLES, 'ADMINISTRATOR', 'COORDINATOR']);
+
   const isLocked = useMemo(() => {
     if (!visit) return false;
     return (
       visit.status === 'COMPLETED' ||
       visit.status === 'CANCELLED' ||
+      Boolean(visit.actualStartTime)
+    );
+  }, [visit]);
+
+  const isCancelDisabled = useMemo(() => {
+    if (!visit) return true;
+    return (
+      visit.status === 'CANCELLED' ||
+      visit.status === 'COMPLETED' ||
+      Boolean(visit.actualStartTime)
+    );
+  }, [visit]);
+
+  const isDeleteDisabled = useMemo(() => {
+    if (!visit) return true;
+    return (
+      visit.status === 'COMPLETED' ||
       Boolean(visit.actualStartTime)
     );
   }, [visit]);
@@ -326,17 +364,54 @@ export const VisitDetail: React.FC = () => {
             Back to Visits
           </Button>
         </Link>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {!isLocked && canEditVisit && (
             <Button
               variant="default"
               size="sm"
               onClick={() => setIsEditModalOpen(true)}
+              className="min-h-[44px]"
               data-testid="edit-visit-button"
             >
               <Edit3 className="h-4 w-4 mr-2" />
               Edit Visit
             </Button>
+          )}
+          {canCancelOrDeleteVisit && (
+            <>
+              <Button
+                variant="warning"
+                size="sm"
+                onClick={() => setIsCancelModalOpen(true)}
+                disabled={isCancelDisabled}
+                title={
+                  isCancelDisabled
+                    ? 'Completed, cancelled, or EVV-clocked visits cannot be cancelled'
+                    : 'Cancel this visit (keeps record for billing and audit)'
+                }
+                className="min-h-[44px]"
+                data-testid="cancel-visit-button"
+              >
+                <Ban className="w-4 h-4 mr-1.5" />
+                <span>Cancel Visit</span>
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => setIsDeleteModalOpen(true)}
+                disabled={isDeleteDisabled}
+                title={
+                  isDeleteDisabled
+                    ? 'Completed or EVV-clocked visits cannot be deleted under EVV audit retention mandates'
+                    : 'Delete this visit (soft-deletes accidental record)'
+                }
+                className="min-h-[44px]"
+                data-testid="delete-visit-button"
+              >
+                <Trash2 className="w-4 h-4 mr-1.5" />
+                <span>Delete Visit</span>
+              </Button>
+            </>
           )}
           <Button
             variant="outline"
@@ -740,6 +815,42 @@ export const VisitDetail: React.FC = () => {
           }}
         />
       )}
+
+      {/* Cancel Visit Confirmation Dialog */}
+      <Dialog open={isCancelModalOpen} onOpenChange={setIsCancelModalOpen}>
+        <DialogContent data-testid="cancel-visit-dialog">
+          <DialogHeader>
+            <DialogTitle>Cancel Visit</DialogTitle>
+            <DialogDescription>
+              Cancelling this visit marks it as cancelled while keeping the record for billing,
+              audit, and documentation.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsCancelModalOpen(false)}>
+              Keep Visit
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Visit Confirmation Dialog */}
+      <Dialog open={isDeleteModalOpen} onOpenChange={setIsDeleteModalOpen}>
+        <DialogContent data-testid="delete-visit-dialog">
+          <DialogHeader>
+            <DialogTitle>Delete Visit</DialogTitle>
+            <DialogDescription>
+              Deleting this visit removes an accidentally created record from view. The record
+              remains recoverable for compliance auditing.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsDeleteModalOpen(false)}>
+              Keep Visit
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

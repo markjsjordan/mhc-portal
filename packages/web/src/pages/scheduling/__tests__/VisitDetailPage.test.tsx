@@ -9,6 +9,10 @@ import type { Visit } from '../../../verticals/scheduling-visits/types';
 // Mock permissions
 let mockCan = vi.fn().mockReturnValue(true);
 let mockHasAnyRole = vi.fn().mockReturnValue(true);
+let mockSectionAccess: Record<string, { canWrite: boolean; readOnly: boolean }> = {
+  visits: { canWrite: true, readOnly: false },
+  scheduling: { canWrite: true, readOnly: false },
+};
 
 vi.mock('@/core/hooks', () => ({
   usePermissions: () => ({
@@ -20,6 +24,11 @@ vi.mock('@/core/hooks', () => ({
     post: vi.fn().mockResolvedValue({}),
     put: vi.fn().mockResolvedValue({}),
   }),
+}));
+
+vi.mock('@/core/hooks/permissions', () => ({
+  useSectionAccess: (section: string) =>
+    mockSectionAccess[section] ?? { canWrite: true, readOnly: false },
 }));
 
 // Mock visit hook
@@ -93,6 +102,10 @@ describe('VisitDetailPage', () => {
     });
     mockCan = vi.fn().mockReturnValue(true);
     mockHasAnyRole = vi.fn().mockReturnValue(true);
+    mockSectionAccess = {
+      visits: { canWrite: true, readOnly: false },
+      scheduling: { canWrite: true, readOnly: false },
+    };
   });
 
   const renderPage = (visitId = 'vis-123') => {
@@ -508,5 +521,124 @@ describe('VisitDetailPage', () => {
 
     expect(mockRefetch).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('edit-visit-button')).toBeInTheDocument();
+  });
+
+  describe('Cancel Visit and Delete Visit buttons (wdvf3adqme)', () => {
+    const baseScheduledVisit: Visit = {
+      id: 'vis-123',
+      visitNumber: 'VIS-2026-001',
+      clientId: 'client-1',
+      clientName: 'Margaret Thompson',
+      scheduledDate: '2026-10-25',
+      scheduledStartTime: '18:10',
+      scheduledEndTime: '21:10',
+      scheduledDuration: 180,
+      visitType: 'CONCIERGE',
+      status: 'SCHEDULED',
+      assignedCaregiverId: 'cg-1',
+      assignedCaregiverName: 'Sarah Jenkins',
+      address: {
+        line1: '123 Main St',
+        city: 'Portland',
+        state: 'OR',
+        postalCode: '97201',
+      },
+    };
+
+    const mockRole = (role: string) => {
+      mockHasAnyRole = vi.fn((roles: string[]) => roles.includes(role));
+    };
+
+    it.each(['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_ADMIN', 'ADMIN', 'ADMINISTRATOR', 'COORDINATOR'])(
+      'renders Cancel Visit (warning) and Delete Visit (destructive) near Edit Visit for %s',
+      (role) => {
+        mockVisitData = { ...baseScheduledVisit };
+        mockRole(role);
+
+        renderPage('vis-123');
+
+        const editBtn = screen.getByTestId('edit-visit-button');
+        const cancelBtn = screen.getByTestId('cancel-visit-button');
+        const deleteBtn = screen.getByTestId('delete-visit-button');
+
+        expect(editBtn).toBeInTheDocument();
+        expect(cancelBtn).toBeInTheDocument();
+        expect(deleteBtn).toBeInTheDocument();
+        expect(cancelBtn).toBeEnabled();
+        expect(deleteBtn).toBeEnabled();
+        expect(cancelBtn.className).toContain('amber');
+        expect(deleteBtn.className).toContain('destructive');
+      }
+    );
+
+    it.each(['CAREGIVER', 'FAMILY', 'SCHEDULER'])(
+      'hides Cancel Visit and Delete Visit for %s even when visits:update / schedules:* is granted',
+      (role) => {
+        mockVisitData = { ...baseScheduledVisit };
+        mockCan = vi.fn().mockReturnValue(true);
+        mockRole(role);
+
+        renderPage('vis-123');
+
+        expect(screen.queryByTestId('cancel-visit-button')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('delete-visit-button')).not.toBeInTheDocument();
+      }
+    );
+
+    it('hides Cancel Visit and Delete Visit when visits section is read-only', () => {
+      mockVisitData = { ...baseScheduledVisit };
+      mockRole('ORG_ADMIN');
+      mockSectionAccess = {
+        visits: { canWrite: false, readOnly: true },
+        scheduling: { canWrite: false, readOnly: true },
+      };
+
+      renderPage('vis-123');
+
+      expect(screen.queryByTestId('cancel-visit-button')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('delete-visit-button')).not.toBeInTheDocument();
+    });
+
+    it('disables Cancel Visit and Delete Visit for COMPLETED visits and EVV-clocked visits', () => {
+      mockRole('COORDINATOR');
+      mockVisitData = { ...baseScheduledVisit, status: 'COMPLETED' };
+
+      const { unmount } = renderPage('vis-123');
+      expect(screen.getByTestId('cancel-visit-button')).toBeDisabled();
+      expect(screen.getByTestId('delete-visit-button')).toBeDisabled();
+      unmount();
+
+      mockVisitData = {
+        ...baseScheduledVisit,
+        status: 'IN_PROGRESS',
+        actualStartTime: '2026-10-25T18:10:00Z',
+      };
+      renderPage('vis-123');
+      expect(screen.getByTestId('cancel-visit-button')).toBeDisabled();
+      expect(screen.getByTestId('delete-visit-button')).toBeDisabled();
+    });
+
+    it('disables Cancel Visit (but allows Delete Visit) for already CANCELLED visits without clock-in', () => {
+      mockRole('COORDINATOR');
+      mockVisitData = { ...baseScheduledVisit, status: 'CANCELLED' };
+
+      renderPage('vis-123');
+      expect(screen.getByTestId('cancel-visit-button')).toBeDisabled();
+      expect(screen.getByTestId('delete-visit-button')).toBeEnabled();
+    });
+
+    it('opens confirmation dialogs when clicking Cancel Visit and Delete Visit', () => {
+      mockRole('ORG_ADMIN');
+      mockVisitData = { ...baseScheduledVisit };
+
+      renderPage('vis-123');
+
+      fireEvent.click(screen.getByTestId('cancel-visit-button'));
+      expect(screen.getByTestId('cancel-visit-dialog')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep Visit' }));
+
+      fireEvent.click(screen.getByTestId('delete-visit-button'));
+      expect(screen.getByTestId('delete-visit-dialog')).toBeInTheDocument();
+    });
   });
 });
