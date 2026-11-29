@@ -1,7 +1,12 @@
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '@/core/hooks';
-import { createVisitApiService, type UpdateVisitPayload, type CreateVisitNotePayload } from '../services/visit-api';
+import {
+  createVisitApiService,
+  type UpdateVisitPayload,
+  type UpdatePatternPayload,
+  type CreateVisitNotePayload,
+} from '../services/visit-api';
 import type { VisitSearchFilters } from '../types';
 
 export const useVisitApi = () => {
@@ -160,6 +165,33 @@ export const useUpdateVisit = () => {
   return useMutation({
     mutationFn: ({ visitId, data }: { visitId: string; data: UpdateVisitPayload }) =>
       visitApi.updateVisit(visitId, data),
+    onSuccess: async (_, { visitId }) => {
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'detail', visitId] });
+      await queryClient.invalidateQueries({ queryKey: ['visits'] });
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'calendar'] });
+    },
+  });
+};
+
+/**
+ * Hook to cancel a scheduled visit (sets status to CANCELLED, preserves record)
+ */
+export interface CancelVisitVariables {
+  visitId: string;
+  options?: {
+    reason?: string;
+    notes?: string;
+    updateMode?: UpdatePatternPayload['updateMode'];
+  };
+}
+
+export const useCancelVisit = () => {
+  const queryClient = useQueryClient();
+  const visitApi = useVisitApi();
+
+  return useMutation({
+    mutationFn: ({ visitId, options }: CancelVisitVariables) =>
+      visitApi.updateVisitStatus(visitId, 'CANCELLED', options),
     onSuccess: async (_, { visitId }) => {
       await queryClient.invalidateQueries({ queryKey: ['visits', 'detail', visitId] });
       await queryClient.invalidateQueries({ queryKey: ['visits'] });

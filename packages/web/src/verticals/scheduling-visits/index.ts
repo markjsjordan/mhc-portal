@@ -9,8 +9,9 @@ export { VisitList, CalendarView } from './pages';
 export { VisitCard, EditVisitModal, VisitClockControl, VisitNotesSection } from './components';
 
 // Hooks
-export { useVisits, useVisit, useUpdateVisit, useVisitNotes, useCreateVisitNote, useMyVisits, useVisitApi, useCalendarVisits, useCaregiverAvailability } from './hooks/useVisits';
-export type { UpdateVisitPayload, VisitNoteItem, VisitNoteType, CreateVisitNotePayload } from './services/visit-api';
+export { useVisits, useVisit, useUpdateVisit, useCancelVisit, useVisitNotes, useCreateVisitNote, useMyVisits, useVisitApi, useCalendarVisits, useCaregiverAvailability } from './hooks/useVisits';
+export type { CancelVisitVariables } from './hooks/useVisits';
+export type { UpdateVisitPayload, UpdatePatternPayload, VisitNoteItem, VisitNoteType, CreateVisitNotePayload } from './services/visit-api';
 
 
 // Configuration

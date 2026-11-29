@@ -120,7 +120,11 @@ export interface VisitApiService {
   createVisitNote(visitId: string, payload: CreateVisitNotePayload): Promise<VisitNoteItem>;
   createVisit(data: CreateVisitPayload): Promise<Visit>;
   updateVisit(visitId: string, data: UpdateVisitPayload): Promise<Visit>;
-  updateVisitStatus(visitId: string, status: string, options?: { reason?: string; notes?: string }): Promise<Visit>;
+  updateVisitStatus(
+    visitId: string,
+    status: string,
+    options?: { reason?: string; notes?: string; updateMode?: UpdatePatternPayload['updateMode'] }
+  ): Promise<Visit>;
   searchVisits(filters: { clientId?: string; startDate?: string; endDate?: string; status?: string }): Promise<Visit[]>;
   createPattern(data: CreatePatternPayload): Promise<{
     pattern: unknown;
@@ -330,7 +334,7 @@ export const createVisitApiService = (apiClient: ApiClient): VisitApiService => 
     async updateVisitStatus(
       visitId: string,
       status: string,
-      options?: { reason?: string; notes?: string }
+      options?: { reason?: string; notes?: string; updateMode?: UpdatePatternPayload['updateMode'] }
     ): Promise<Visit> {
       const response = await apiClient.patch<{ success: boolean; data: Visit }>(
         `/api/visits/${visitId}/status`,
