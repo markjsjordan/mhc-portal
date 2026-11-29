@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { VisitDetailPage } from '../VisitDetailPage';
@@ -26,6 +26,7 @@ vi.mock('@/core/hooks', () => ({
 let mockVisitData: Visit | null = null;
 let mockVisitError: (Error & { status?: number }) | null = null;
 const mockRefetch = vi.fn();
+const mockCancelVisitMutateAsync = vi.fn().mockResolvedValue({ id: 'vis-123', status: 'CANCELLED' });
 const mockUseClient = vi.fn((_id?: string) => ({ data: undefined }));
 const mockUseCaregiver = vi.fn((_id?: string) => ({ data: undefined }));
 vi.mock('../../../verticals/client-demographics', () => ({
@@ -47,6 +48,10 @@ vi.mock('../../../verticals/scheduling-visits', () => ({
   }),
   useUpdateVisit: () => ({
     mutateAsync: vi.fn(),
+    isPending: false,
+  }),
+  useCancelVisit: () => ({
+    mutateAsync: mockCancelVisitMutateAsync,
     isPending: false,
   }),
   EditVisitModal: ({
@@ -508,5 +513,147 @@ describe('VisitDetailPage', () => {
 
     expect(mockRefetch).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('edit-visit-button')).toBeInTheDocument();
+  });
+
+  it('opens confirmation dialog and cancels a single visit on confirm', async () => {
+    mockCancelVisitMutateAsync.mockClear();
+    mockRefetch.mockClear();
+    mockVisitData = {
+      id: 'vis-123',
+      organizationId: 'org-1',
+      branchId: 'br-1',
+      clientId: 'client-1',
+      visitNumber: 'VIS-2026-001',
+      visitType: 'REGULAR',
+      serviceTypeId: 'svc-1',
+      serviceTypeName: 'Personal Care',
+      scheduledDate: '2026-10-25',
+      scheduledStartTime: '09:00',
+      scheduledEndTime: '11:00',
+      scheduledDuration: 120,
+      timezone: 'America/Chicago',
+      status: 'SCHEDULED',
+      isUrgent: false,
+      isPriority: false,
+      requiresSupervision: false,
+      createdAt: '2026-10-01T00:00:00Z',
+      updatedAt: '2026-10-01T00:00:00Z',
+      address: {
+        line1: '123 Main St',
+        city: 'Austin',
+        state: 'TX',
+        postalCode: '78701',
+        country: 'USA',
+      },
+    };
+
+    renderPage('vis-123');
+
+    fireEvent.click(screen.getByTestId('cancel-visit-button'));
+    expect(
+      screen.getByText('Cancel this visit? This will mark the visit as cancelled. The record will be kept.')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('dismiss-cancel-visit-button')).toBeInTheDocument();
+    expect(screen.getByTestId('confirm-cancel-visit-button')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('confirm-cancel-visit-button'));
+
+    await waitFor(() => {
+      expect(mockCancelVisitMutateAsync).toHaveBeenCalledWith({
+        visitId: 'vis-123',
+        options: undefined,
+      });
+    });
+    expect(mockRefetch).toHaveBeenCalled();
+  });
+
+  it('shows series scope modal before confirmation for recurring visits and passes updateMode', async () => {
+    mockCancelVisitMutateAsync.mockClear();
+    mockVisitData = {
+      id: 'vis-series-1',
+      organizationId: 'org-1',
+      branchId: 'br-1',
+      clientId: 'client-1',
+      patternId: 'pat-1',
+      visitNumber: 'VIS-2026-002',
+      visitType: 'REGULAR',
+      serviceTypeId: 'svc-1',
+      serviceTypeName: 'Personal Care',
+      scheduledDate: '2026-10-25',
+      scheduledStartTime: '09:00',
+      scheduledEndTime: '11:00',
+      scheduledDuration: 120,
+      timezone: 'America/Chicago',
+      status: 'SCHEDULED',
+      isUrgent: false,
+      isPriority: false,
+      requiresSupervision: false,
+      createdAt: '2026-10-01T00:00:00Z',
+      updatedAt: '2026-10-01T00:00:00Z',
+      address: {
+        line1: '123 Main St',
+        city: 'Austin',
+        state: 'TX',
+        postalCode: '78701',
+        country: 'USA',
+      },
+    };
+
+    renderPage('vis-series-1');
+
+    fireEvent.click(screen.getByTestId('cancel-visit-button'));
+    expect(screen.getByTestId('cancel-series-scope-dialog')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText(/This and all future visits/i));
+    fireEvent.click(screen.getByTestId('series-scope-continue-button'));
+
+    expect(
+      screen.getByText('Cancel this visit? This will mark the visit as cancelled. The record will be kept.')
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('confirm-cancel-visit-button'));
+
+    await waitFor(() => {
+      expect(mockCancelVisitMutateAsync).toHaveBeenCalledWith({
+        visitId: 'vis-series-1',
+        options: { updateMode: 'ALL_FUTURE' },
+      });
+    });
+  });
+
+  it('hides Cancel Visit button for roles without cancel permission', () => {
+    mockCan.mockReturnValue(false);
+    mockHasAnyRole.mockReturnValue(false);
+    mockVisitData = {
+      id: 'vis-123',
+      organizationId: 'org-1',
+      branchId: 'br-1',
+      clientId: 'client-1',
+      visitNumber: 'VIS-2026-001',
+      visitType: 'REGULAR',
+      serviceTypeId: 'svc-1',
+      serviceTypeName: 'Personal Care',
+      scheduledDate: '2026-10-25',
+      scheduledStartTime: '09:00',
+      scheduledEndTime: '11:00',
+      scheduledDuration: 120,
+      timezone: 'America/Chicago',
+      status: 'SCHEDULED',
+      isUrgent: false,
+      isPriority: false,
+      requiresSupervision: false,
+      createdAt: '2026-10-01T00:00:00Z',
+      updatedAt: '2026-10-01T00:00:00Z',
+      address: {
+        line1: '123 Main St',
+        city: 'Austin',
+        state: 'TX',
+        postalCode: '78701',
+        country: 'USA',
+      },
+    };
+
+    renderPage('vis-123');
+    expect(screen.queryByTestId('cancel-visit-button')).not.toBeInTheDocument();
   });
 });

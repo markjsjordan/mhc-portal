@@ -19,8 +19,16 @@ import {
   Building,
   Edit3,
   Lock,
+  XCircle,
 } from 'lucide-react';
-import { useVisit, EditVisitModal, VisitNotesSection } from '../../verticals/scheduling-visits';
+import { toast } from 'sonner';
+import {
+  useVisit,
+  useCancelVisit,
+  EditVisitModal,
+  VisitNotesSection,
+  type UpdatePatternPayload,
+} from '../../verticals/scheduling-visits';
 import { VisitCompletionSection } from '../../verticals/scheduling-visits/components/VisitCompletionSection';
 import { useClient } from '../../verticals/client-demographics';
 import { useCaregiver } from '../../verticals/caregivers';
@@ -37,6 +45,15 @@ import {
   type VisitTaskItem,
 } from './visitTaskUtils';
 import { Button } from '@/components/ui/button.js';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.js';
 
 const getStatusSubtitle = (status: string) => {
   if (status === 'COMPLETED') return 'EVV Verified & Completed';
@@ -52,6 +69,12 @@ export const VisitDetailPage: React.FC = () => {
   const { data: apiVisit, isLoading, isError, error, refetch } = useVisit(id);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isSeriesScopeModalOpen, setIsSeriesScopeModalOpen] = useState(false);
+  const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
+  const [selectedCancelMode, setSelectedCancelMode] =
+    useState<UpdatePatternPayload['updateMode']>('THIS_VISIT');
+
+  const cancelVisitMutation = useCancelVisit();
 
   const { can, hasAnyRole } = usePermissions();
 
@@ -71,6 +94,21 @@ export const VisitDetailPage: React.FC = () => {
       'SCHEDULER',
       'SUPERVISOR',
     ]));
+
+  const canCancelVisit =
+    canWrite &&
+    (can('visits:cancel') ||
+      can('visits:*') ||
+      can('schedules:*') ||
+      hasAnyRole([
+        'ADMINISTRATOR',
+        'ORG_ADMIN',
+        'SUPER_ADMIN',
+        'BRANCH_ADMIN',
+        'COORDINATOR',
+        'SCHEDULER',
+        'SUPERVISOR',
+      ]));
 
   const visit: Visit | null = apiVisit ?? null;
   const { data: client } = useClient(visit?.clientId);
@@ -259,6 +297,38 @@ export const VisitDetailPage: React.FC = () => {
     }));
   };
 
+  const handleOpenCancelFlow = () => {
+    setSelectedCancelMode('THIS_VISIT');
+    if (visit?.patternId) {
+      setIsSeriesScopeModalOpen(true);
+    } else {
+      setIsCancelDialogOpen(true);
+    }
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!visit) return;
+    try {
+      await cancelVisitMutation.mutateAsync({
+        visitId: visit.id,
+        options: visit.patternId ? { updateMode: selectedCancelMode } : undefined,
+      });
+      setIsCancelDialogOpen(false);
+      toast.success(
+        visit.patternId && selectedCancelMode === 'ALL_FUTURE'
+          ? 'Visit and all future visits in series cancelled.'
+          : 'Visit cancelled successfully.'
+      );
+      void refetch();
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to cancel visit. Please try again.';
+      toast.error(message);
+    }
+  };
+
   if (isLoading && !visit) {
     return (
       <div className="flex flex-col items-center justify-center py-20 bg-white rounded-xl border border-gray-200">
@@ -433,6 +503,18 @@ export const VisitDetailPage: React.FC = () => {
             >
               <Edit3 className="w-4 h-4 mr-1.5" />
               <span>Edit Visit</span>
+            </Button>
+          )}
+          {!isLocked && canCancelVisit && (
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleOpenCancelFlow}
+              className="min-h-[44px]"
+              data-testid="cancel-visit-button"
+            >
+              <XCircle className="w-4 h-4 mr-1.5" />
+              <span>Cancel Visit</span>
             </Button>
           )}
         </div>
@@ -907,6 +989,110 @@ export const VisitDetailPage: React.FC = () => {
           }}
         />
       )}
+
+      {/* Series Scope Modal (fires before confirmation for recurring visits) */}
+      <Dialog open={isSeriesScopeModalOpen} onOpenChange={setIsSeriesScopeModalOpen}>
+        <DialogContent data-testid="cancel-series-scope-dialog">
+          <DialogHeader>
+            <DialogTitle>Cancel Recurring Visit</DialogTitle>
+            <DialogDescription>
+              This visit is part of a recurring series. Choose which visits you want to cancel.
+            </DialogDescription>
+          </DialogHeader>
+          <RadioGroup
+            value={selectedCancelMode}
+            onValueChange={(value) => {
+              if (value === 'THIS_VISIT' || value === 'ALL_FUTURE') {
+                setSelectedCancelMode(value);
+              }
+            }}
+            className="space-y-3 py-2"
+          >
+            <label
+              htmlFor="cancel-scope-this-visit"
+              className="flex items-start gap-3 rounded-lg border p-3 cursor-pointer hover:bg-gray-50"
+            >
+              <RadioGroupItem
+                id="cancel-scope-this-visit"
+                value="THIS_VISIT"
+                className="mt-1"
+              />
+              <div>
+                <div className="text-sm font-medium text-gray-900">This visit only</div>
+                <div className="text-xs text-gray-500">
+                  Only this occurrence will be marked as cancelled.
+                </div>
+              </div>
+            </label>
+            <label
+              htmlFor="cancel-scope-all-future"
+              className="flex items-start gap-3 rounded-lg border p-3 cursor-pointer hover:bg-gray-50"
+            >
+              <RadioGroupItem
+                id="cancel-scope-all-future"
+                value="ALL_FUTURE"
+                className="mt-1"
+              />
+              <div>
+                <div className="text-sm font-medium text-gray-900">This and all future visits</div>
+                <div className="text-xs text-gray-500">
+                  This visit and all upcoming scheduled visits in the series will be cancelled.
+                </div>
+              </div>
+            </label>
+          </RadioGroup>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setIsSeriesScopeModalOpen(false)}
+              data-testid="series-scope-dismiss-button"
+            >
+              Dismiss
+            </Button>
+            <Button
+              onClick={() => {
+                setIsSeriesScopeModalOpen(false);
+                setIsCancelDialogOpen(true);
+              }}
+              data-testid="series-scope-continue-button"
+            >
+              Continue
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Cancel Visit Confirmation Dialog */}
+      <Dialog open={isCancelDialogOpen} onOpenChange={setIsCancelDialogOpen}>
+        <DialogContent data-testid="cancel-visit-dialog">
+          <DialogHeader>
+            <DialogTitle>Cancel Visit</DialogTitle>
+            <DialogDescription>
+              Cancel this visit? This will mark the visit as cancelled. The record will be kept.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setIsCancelDialogOpen(false)}
+              disabled={cancelVisitMutation.isPending}
+              data-testid="dismiss-cancel-visit-button"
+            >
+              Dismiss
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                void handleConfirmCancel();
+              }}
+              disabled={cancelVisitMutation.isPending}
+              data-testid="confirm-cancel-visit-button"
+            >
+              {cancelVisitMutation.isPending ? 'Cancelling...' : 'Confirm Cancel'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
