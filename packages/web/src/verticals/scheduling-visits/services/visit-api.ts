@@ -142,6 +142,10 @@ export interface VisitApiService {
   pausePattern(id: string, reason?: string): Promise<PatternListItem>;
   resumePattern(id: string): Promise<PatternListItem>;
   endPattern(id: string, payload: { reason: string; effectiveDate?: string }): Promise<EndPatternResult>;
+  deleteVisit(
+    visitId: string,
+    options?: { updateMode?: 'THIS_VISIT' | 'ALL_FUTURE' }
+  ): Promise<{ id: string; deletedCount: number; deletedIds: string[]; updateMode: string }>;
 }
 
 export interface CreatePatternPayload {
@@ -304,7 +308,7 @@ export const createVisitApiService = (apiClient: ApiClient): VisitApiService => 
       const response = await apiClient.get<{ success: boolean; data: VisitNoteItem[] }>(
         `/api/visits/${visitId}/notes`
       );
-      return response.data ?? [];
+      return response.data;
     },
 
     async createVisitNote(visitId: string, payload: CreateVisitNotePayload): Promise<VisitNoteItem> {
@@ -466,6 +470,20 @@ export const createVisitApiService = (apiClient: ApiClient): VisitApiService => 
         pattern: response.data,
         retainedFutureVisits: response.retainedFutureVisits ?? 0,
       };
+    },
+
+    async deleteVisit(
+      visitId: string,
+      options?: { updateMode?: 'THIS_VISIT' | 'ALL_FUTURE' }
+    ): Promise<{ id: string; deletedCount: number; deletedIds: string[]; updateMode: string }> {
+      const url = options?.updateMode
+        ? `/api/visits/${visitId}?updateMode=${encodeURIComponent(options.updateMode)}`
+        : `/api/visits/${visitId}`;
+      const response = await apiClient.delete<{
+        success: boolean;
+        data: { id: string; deletedCount: number; deletedIds: string[]; updateMode: string };
+      }>(url);
+      return response.data;
     },
   };
 };
