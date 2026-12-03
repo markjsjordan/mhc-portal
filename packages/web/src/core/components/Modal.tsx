@@ -29,16 +29,18 @@ export const Modal: React.FC<ModalProps> = ({
 }) => {
   return (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-lg">
         {title && (
-          <DialogHeader>
+          <DialogHeader className="shrink-0">
             <DialogTitle className="flex items-center gap-2">
               {icon}
               <span>{title}</span>
             </DialogTitle>
           </DialogHeader>
         )}
-        <div className="modal-body">{children}</div>
+        <div className="modal-body min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+          {children}
+        </div>
       </DialogContent>
     </Dialog>
   );
