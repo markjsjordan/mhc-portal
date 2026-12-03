@@ -668,9 +668,30 @@ describe('Organization Routes', () => {
         expect(anyReadable).toBe(true);
       });
 
-      it('GET returns NONE everywhere for a CAREGIVER-role user without a link', async () => {
+      it('GET returns CAREGIVER role defaults for a team-assigned CAREGIVER without a portal link (wdvf3ae20c)', async () => {
         vi.mocked(mockDb.query)
           .mockResolvedValueOnce(targetRow as never)
+          .mockResolvedValueOnce({ rows: [] } as never) // caregiver link
+          .mockResolvedValueOnce({ rows: [] } as never) // family links
+          .mockResolvedValueOnce({ rows: [] } as never) // client link
+          .mockResolvedValueOnce({ rows: [] } as never); // overrides
+        const res = await request(buildOrgTestApp(['ORG_ADMIN'], orgId)).get(
+          `/api/organizations/${orgId}/users/${targetUserId}/section-access`
+        );
+        expect(res.status).toBe(200);
+        const anyReadable = Object.values(res.body.data.roleDefaults).some(isReadable);
+        expect(anyReadable).toBe(true);
+        expect(res.body.data.roleDefaults.visits).toEqual({ read: true, write: true });
+        expect(res.body.data.roleDefaults.clients).toEqual({ read: true, write: false });
+      });
+
+      it('GET returns NONE everywhere for a FAMILY-role user without an ACTIVE link', async () => {
+        const familyRow = {
+          rows: [{ id: targetUserId, roles: ['FAMILY'], permissions: [], branch_ids: [] }],
+        };
+        vi.mocked(mockDb.query)
+          .mockResolvedValueOnce(familyRow as never)
+          .mockResolvedValueOnce({ rows: [] } as never)
           .mockResolvedValueOnce({ rows: [] } as never)
           .mockResolvedValueOnce({ rows: [] } as never)
           .mockResolvedValueOnce({ rows: [] } as never);

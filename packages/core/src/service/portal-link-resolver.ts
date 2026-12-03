@@ -81,8 +81,8 @@ export async function resolvePortalLinks(
 
 /**
  * Derives effective roles from staff roles and resolved portal links:
- * - Drops 'CAREGIVER', 'FAMILY', and 'CLIENT' from users.roles
- * - Adds 'CAREGIVER' if caregiverId is set
+ * - Drops 'FAMILY' and 'CLIENT' from users.roles (portal-derived roles only)
+ * - Preserves 'CAREGIVER' from users.roles (assignable team role) and also adds 'CAREGIVER' if caregiverId is set
  * - Adds 'FAMILY' if familyMemberIds is non-empty
  * - Adds 'CLIENT' if directClientId is set
  */
@@ -91,7 +91,7 @@ export function deriveRoles(
   links: ResolvedPortalLinks
 ): string[] {
   const filteredRoles = staffRoles.filter(
-    (role) => role !== 'CAREGIVER' && role !== 'FAMILY' && role !== 'CLIENT'
+    (role) => role !== 'FAMILY' && role !== 'CLIENT'
   );
 
   if (links.caregiverId !== undefined && links.caregiverId !== '' && !filteredRoles.includes('CAREGIVER')) {
