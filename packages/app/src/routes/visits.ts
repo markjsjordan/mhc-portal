@@ -2810,7 +2810,7 @@ export function createVisitRouter(db: Database): Router {
       const visit = visitCheck.rows[0] as {
         id: string;
         organization_id: string;
-        branch_id: string;
+        branch_id: string | null;
         scheduled_date: Date;
         scheduled_start_time: string;
         scheduled_end_time: string;
@@ -2826,8 +2826,16 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
-      // Check branch access
-      if (context.branchIds.includes(visit.branch_id) === false) {
+      // Check branch access (org-wide admins and users without branch restrictions have org-wide access)
+      const isOrgAdmin = context.roles.some(
+        (r) => r === 'SUPER_ADMIN' || r === 'ORG_ADMIN' || r === 'ADMIN'
+      );
+      if (
+        !isOrgAdmin &&
+        visit.branch_id != null &&
+        context.branchIds.length > 0 &&
+        context.branchIds.includes(visit.branch_id) === false
+      ) {
         res.status(403).json({
           success: false,
           error: 'No access to this branch',
