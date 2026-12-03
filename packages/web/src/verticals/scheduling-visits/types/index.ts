@@ -10,7 +10,7 @@ export interface Visit {
   organizationId: string;
   branchId: string;
   clientId: string;
-  patternId?: string;
+  patternId?: string | null;
   scheduleId?: string;
 
   // Visit identity

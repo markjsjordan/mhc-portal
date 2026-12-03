@@ -4,6 +4,7 @@
  * Handles visit and scheduling endpoints for mobile and web applications
  */
 
+import { randomUUID } from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import {
   Database,
@@ -32,6 +33,12 @@ import { ClientRepository } from '@folkcare/client-demographics';
 import { ComplianceCheckingService, complianceCheckRequestSchema, DocumentationQualityService, HospitalizationRiskService, VitalsAnomalyService, SentimentAnalysisService, ReportGenerationService } from '@folkcare/visit-notes';
 import { VisitDurationPredictionService } from '@folkcare/scheduling-visits';
 import { findServiceType } from './service-types.js';
+import {
+  VisitCompletionService,
+  CompleteVisitSchema,
+  EditVisitCompletionSchema,
+  VisitCompletionError,
+} from '../services/visit-completion-service.js';
 import knex from 'knex';
 import { z } from 'zod';
 
@@ -125,6 +132,70 @@ export function requireSchedulingAccess(action: 'read' | 'update') {
       res.status(403).json({
         success: false,
         error: `Access denied: Scheduling ${action} permission required`,
+        code: 'PERMISSION_DENIED',
+      });
+      return;
+    }
+    next();
+  };
+}
+
+const VISIT_ADMIN_OR_COORDINATOR_ROLES = new Set([
+  'SUPER_ADMIN',
+  'ORG_ADMIN',
+  'BRANCH_ADMIN',
+  'ADMIN',
+  'COORDINATOR',
+]);
+
+type NullableDateValue = string | Date | null;
+
+function rejectDisallowedPatternStatusUpdate(
+  requestedStatus: unknown,
+  context: UserContext,
+  res: Response
+): boolean {
+  if (requestedStatus === undefined) return false;
+  if (requestedStatus !== 'CANCELLED') {
+    res.status(400).json({
+      success: false,
+      error: 'Cannot update pattern status via PUT. Use /pause, /resume, or /end endpoints.',
+      code: 'STATUS_UPDATE_DISALLOWED',
+    });
+    return true;
+  }
+  if (!canManageVisitLifecycle(context, 'cancel')) {
+    res.status(403).json({
+      success: false,
+      error: 'Access denied: Coordinator or Admin role with visits:cancel permission required',
+      code: 'PERMISSION_DENIED',
+    });
+    return true;
+  }
+  return false;
+}
+
+export function canManageVisitLifecycle(
+  context: UserContext,
+  action: 'cancel' | 'delete'
+): boolean {
+  const hasAllowedRole = context.roles.some((r) => VISIT_ADMIN_OR_COORDINATOR_ROLES.has(r));
+  if (!hasAllowedRole) return false;
+  const permService = new PermissionService();
+  return permService.hasPermission(context, `visits:${action}`);
+}
+
+export function requireVisitLifecycleAccess(action: 'cancel' | 'delete') {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const context = getUserContext(req);
+    if (!context.organizationId) {
+      res.status(400).json({ success: false, error: 'Organization ID is required' });
+      return;
+    }
+    if (!canManageVisitLifecycle(context, action)) {
+      res.status(403).json({
+        success: false,
+        error: `Access denied: Coordinator or Admin role with visits:${action} permission required`,
         code: 'PERMISSION_DENIED',
       });
       return;
@@ -367,6 +438,12 @@ export const visitStatusTransitionSchema = z.object({
   status: z.enum(['SCHEDULED', 'COMPLETED', 'CANCELLED', 'NO_SHOW', 'NO_SHOW_CLIENT', 'NO_SHOW_CAREGIVER']),
   reason: z.string().max(1000).optional(),
   notes: z.string().max(2000).optional(),
+  updateMode: z.enum(['THIS_VISIT', 'ALL_FUTURE']).optional(),
+});
+
+export const deleteVisitBodySchema = z.object({
+  updateMode: z.enum(['THIS_VISIT', 'ALL_FUTURE']).optional(),
+  reason: z.string().max(1000).optional(),
 });
 
 export function createVisitRouter(db: Database): Router {
@@ -1597,13 +1674,8 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
-      // Reject updates.status changes through PUT
-      if (req.body?.updates?.status !== undefined) {
-        res.status(400).json({
-          success: false,
-          error: 'Cannot update pattern status via PUT. Use /pause, /resume, or /end endpoints.',
-          code: 'STATUS_UPDATE_DISALLOWED',
-        });
+      // Reject non-CANCELLED updates.status changes through PUT
+      if (rejectDisallowedPatternStatusUpdate(req.body?.updates?.status, context, res)) {
         return;
       }
 
@@ -2136,10 +2208,15 @@ export function createVisitRouter(db: Database): Router {
    * PATCH /api/visits/:id/status
    * Transition a visit's status with lifecycle validation.
    * Allowed transitions: SCHEDULED -> COMPLETED | CANCELLED | NO_SHOW
+   * Role guard: Coordinator + Admin only (visits:cancel).
    */
-  router.patch('/:id/status', requireSchedulingAccess('update'), async (req: Request, res: Response, next: NextFunction) => {
+  router.patch('/:id/status', requireVisitLifecycleAccess('cancel'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const context = getUserContext(req);
+      if (!context.organizationId) {
+        res.status(400).json({ success: false, error: 'Organization context required' });
+        return;
+      }
       const visitId = req.params.id;
       if (!visitId || !isValidUUID(visitId)) {
         res.status(400).json({
@@ -2158,10 +2235,11 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
-      const { status: targetStatus, reason, notes } = parsed.data;
+      const { status: targetStatus, reason, notes, updateMode } = parsed.data;
+      const effectiveMode = updateMode ?? 'THIS_VISIT';
 
       const existingResult = await db.query(
-        'SELECT id, organization_id, status FROM visits WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
+        'SELECT id, organization_id, status, pattern_id, scheduled_date, client_id FROM visits WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
         [visitId, context.organizationId]
       );
 
@@ -2173,7 +2251,14 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
-      const existing = existingResult.rows[0] as { id: string; organization_id: string; status: string };
+      const existing = existingResult.rows[0] as {
+        id: string;
+        organization_id: string;
+        status: string;
+        pattern_id?: string | null;
+        scheduled_date?: NullableDateValue;
+        client_id?: string | null;
+      };
       if (!isValidVisitStatusTransition(existing.status, targetStatus)) {
         res.status(409).json({
           success: false,
@@ -2183,18 +2268,28 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
-      const setClauses = ['status = $1', 'updated_by = $2', 'updated_at = NOW()'];
-      const updateParams: unknown[] = [targetStatus, context.userId];
-      let idx = 3;
+      const statusHistoryEntry = JSON.stringify({
+        id: randomUUID(),
+        fromStatus: existing.status,
+        toStatus: targetStatus,
+        timestamp: new Date().toISOString(),
+        changedBy: context.userId,
+        reason: reason ?? null,
+        notes: notes ?? null,
+        automatic: false,
+      });
 
-      if (targetStatus === 'CANCELLED') {
-        setClauses.push(`cancelled_at = NOW()`, `cancelled_by = $${idx++}`);
-        updateParams.push(context.userId);
-        if (reason) {
-          setClauses.push(`cancellation_reason = $${idx++}`);
-          updateParams.push(reason);
-        }
-      } else if (targetStatus === 'COMPLETED') {
+      const setClauses = [
+        'status = $1',
+        "status_history = COALESCE(status_history, '[]'::jsonb) || jsonb_build_array($2::jsonb)",
+        'updated_by = $3',
+        'updated_at = NOW()',
+        'version = COALESCE(version, 1) + 1',
+      ];
+      const updateParams: unknown[] = [targetStatus, statusHistoryEntry, context.userId];
+      let idx = 4;
+
+      if (targetStatus === 'COMPLETED') {
         setClauses.push(`actual_end_time = COALESCE(actual_end_time, NOW())`);
       }
 
@@ -2212,12 +2307,421 @@ export function createVisitRouter(db: Database): Router {
         updateParams
       );
 
+      let cancelledFutureCount = 0;
+      if (targetStatus === 'CANCELLED' && effectiveMode === 'ALL_FUTURE' && existing.pattern_id) {
+        const seriesHistoryEntry = JSON.stringify({
+          id: randomUUID(),
+          fromStatus: existing.status,
+          toStatus: 'CANCELLED',
+          timestamp: new Date().toISOString(),
+          changedBy: context.userId,
+          reason: reason ?? null,
+          notes: notes ?? null,
+          automatic: false,
+        });
+        const seriesResult = await db.query(
+          `UPDATE visits
+           SET status = 'CANCELLED',
+               status_history = COALESCE(status_history, '[]'::jsonb) || jsonb_build_array($1::jsonb),
+               updated_by = $2,
+               updated_at = NOW(),
+               version = COALESCE(version, 1) + 1
+           WHERE organization_id = $3
+             AND pattern_id = $4
+             AND scheduled_date >= $5
+             AND id != $6
+             AND deleted_at IS NULL
+             AND status IN ('SCHEDULED', 'UNASSIGNED', 'ASSIGNED', 'CONFIRMED')
+             AND actual_start_time IS NULL`,
+          [
+            seriesHistoryEntry,
+            context.userId,
+            context.organizationId,
+            existing.pattern_id,
+            existing.scheduled_date,
+            visitId,
+          ]
+        );
+        cancelledFutureCount = seriesResult.rowCount ?? 0;
+      }
+
+      try {
+        const auditService = new AuditService(db);
+        await auditService.logEvent(context, {
+          eventType: 'DATA_MODIFICATION',
+          resource: 'VISIT',
+          resourceId: visitId,
+          action: targetStatus === 'CANCELLED' ? 'CANCEL' : 'STATUS_UPDATE',
+          result: 'SUCCESS',
+          metadata: {
+            fromStatus: existing.status,
+            toStatus: targetStatus,
+            updateMode: effectiveMode,
+            cancelledFutureCount,
+          },
+        });
+      } catch {
+        // Non-blocking audit logging
+      }
+
       const updatedVisit = await fetchCreatedVisit(db, visitId, updatedResult.rows[0]);
       res.json({
         success: true,
         data: updatedVisit,
+        ...(effectiveMode === 'ALL_FUTURE'
+          ? { meta: { updateMode: effectiveMode, cancelledCount: 1 + cancelledFutureCount } }
+          : {}),
       });
     } catch (error) {
+      next(error);
+    }
+  });
+
+  async function executeSoftDeleteVisits(
+    existing: { id: string; pattern_id?: string | null; scheduled_date?: NullableDateValue },
+    updateMode: 'THIS_VISIT' | 'ALL_FUTURE',
+    deletedBy: string | null,
+    organizationId: string
+  ): Promise<{ deletedIds: string[]; deletedCount: number }> {
+    const deleteResult =
+      updateMode === 'ALL_FUTURE' && existing.pattern_id != null
+        ? await db.query(
+            `UPDATE visits
+             SET deleted_at = NOW(),
+                 deleted_by = $1,
+                 updated_by = COALESCE($1, updated_by),
+                 updated_at = NOW(),
+                 version = COALESCE(version, 1) + 1
+             WHERE organization_id = $2
+               AND deleted_at IS NULL
+               AND (
+                 id = $3
+                 OR (
+                   pattern_id = $4
+                   AND scheduled_date >= $5
+                   AND status NOT IN ('COMPLETED', 'IN_PROGRESS')
+                   AND actual_start_time IS NULL
+                 )
+               )
+             RETURNING id`,
+            [deletedBy, organizationId, existing.id, existing.pattern_id, existing.scheduled_date]
+          )
+        : await db.query(
+            `UPDATE visits
+             SET deleted_at = NOW(),
+                 deleted_by = $1,
+                 updated_by = COALESCE($1, updated_by),
+                 updated_at = NOW(),
+                 version = COALESCE(version, 1) + 1
+             WHERE id = $2 AND organization_id = $3 AND deleted_at IS NULL
+             RETURNING id`,
+            [deletedBy, existing.id, organizationId]
+          );
+
+    const deletedIds = (deleteResult.rows as Array<{ id: string }>).map((r) => r.id);
+    const deletedCount = deletedIds.length > 0 ? deletedIds.length : (deleteResult.rowCount ?? 1);
+    return { deletedIds: deletedIds.length > 0 ? deletedIds : [existing.id], deletedCount };
+  }
+
+  /**
+   * DELETE /api/visits/:id
+   * Soft-delete a visit (sets deleted_at = NOW(), never hard-deletes).
+   * Supports series soft-delete via updateMode: 'THIS_VISIT' | 'ALL_FUTURE'.
+   * Role guard: Coordinator + Admin only (visits:delete).
+   */
+  router.delete('/:id', requireVisitLifecycleAccess('delete'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      const visitId = req.params.id;
+      if (!visitId || !isValidUUID(visitId)) {
+        res.status(400).json({ success: false, error: 'Invalid visit ID format' });
+        return;
+      }
+
+      const rawBody = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const queryUpdateMode = typeof req.query['updateMode'] === 'string' ? req.query['updateMode'] : undefined;
+      const parsed = deleteVisitBodySchema.safeParse({
+        ...rawBody,
+        ...(rawBody.updateMode === undefined && queryUpdateMode !== undefined ? { updateMode: queryUpdateMode } : {}),
+      });
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: parsed.error.issues[0]?.message ?? 'Invalid delete visit payload',
+        });
+        return;
+      }
+
+      const updateMode = parsed.data.updateMode ?? 'THIS_VISIT';
+      const existingResult = await db.query(
+        `SELECT id, organization_id, client_id, pattern_id, scheduled_date, status, actual_start_time
+         FROM visits
+         WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
+        [visitId, context.organizationId]
+      );
+
+      if (existingResult.rows.length === 0) {
+        res.status(404).json({ success: false, error: 'Visit not found' });
+        return;
+      }
+
+      const existing = existingResult.rows[0] as {
+        id: string;
+        organization_id: string;
+        client_id?: string | null;
+        pattern_id?: string | null;
+        scheduled_date?: NullableDateValue;
+      };
+
+      const deletedBy = isValidUUID(context.userId) ? context.userId : null;
+      const { deletedIds, deletedCount } = await executeSoftDeleteVisits(
+        existing,
+        updateMode,
+        deletedBy,
+        context.organizationId ?? ''
+      );
+
+      try {
+        const auditService = new AuditService(db);
+        await auditService.logEvent(context, {
+          eventType: 'DATA_MODIFICATION',
+          resource: 'VISIT',
+          resourceId: visitId,
+          action: 'DELETE',
+          result: 'SUCCESS',
+          metadata: {
+            clientId: existing.client_id ?? null,
+            patternId: existing.pattern_id ?? null,
+            updateMode,
+            deletedCount,
+          },
+        });
+      } catch {
+        // Non-blocking audit logging
+      }
+
+      res.json({
+        success: true,
+        data: {
+          id: visitId,
+          deletedCount,
+          deletedIds,
+          updateMode,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * PATCH /api/visits/:id/complete
+   * E3 (wdvf3adf62): Complete a visit with tasks, observations, adverse events,
+   * time in/out, actual vs scheduled duration, and caregiver PIN/signature confirmation.
+   * Accessible to coordinators/admins OR the assigned caregiver.
+   */
+  router.patch('/:id/complete', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      if (!context.organizationId || !context.userId) {
+        res.status(401).json({ success: false, error: 'Unauthorized' });
+        return;
+      }
+
+      const visitId = req.params.id;
+      if (!visitId || !isValidUUID(visitId)) {
+        res.status(400).json({ success: false, error: 'Invalid visit ID format' });
+        return;
+      }
+
+      const isElevated = hasSchedulingAccess(context, 'update');
+      const isCaregiver = context.roles.includes('CAREGIVER');
+      if (!isElevated && !isCaregiver) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied: Caregiver or scheduling update permission required to complete visits',
+          code: 'PERMISSION_DENIED',
+        });
+        return;
+      }
+
+      if (!isElevated && isCaregiver) {
+        const assignCheck = await db.query<{ assigned_caregiver_id: string | null }>(
+          'SELECT assigned_caregiver_id FROM visits WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
+          [visitId, context.organizationId]
+        );
+        if (assignCheck.rows.length === 0) {
+          res.status(404).json({ success: false, error: 'Visit not found' });
+          return;
+        }
+        const assignedCg = assignCheck.rows[0]?.assigned_caregiver_id;
+        if (context.caregiverId && assignedCg && assignedCg !== context.caregiverId) {
+          res.status(403).json({
+            success: false,
+            error: 'Access denied: Caregivers can only complete their own assigned visits',
+            code: 'CAREGIVER_SCOPE_VIOLATION',
+          });
+          return;
+        }
+      }
+
+      const parsed = CompleteVisitSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: parsed.error.issues[0]?.message ?? 'Invalid visit completion payload',
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+
+      const completionService = new VisitCompletionService(db);
+      const completion = await completionService.completeVisit(
+        context.organizationId,
+        visitId,
+        parsed.data,
+        {
+          userId: context.userId,
+          roles: context.roles,
+          caregiverId: context.caregiverId,
+        }
+      );
+
+      res.json({
+        success: true,
+        data: completion,
+      });
+    } catch (error) {
+      if (error instanceof VisitCompletionError) {
+        res.status(error.statusCode).json({
+          success: false,
+          error: error.message,
+          code: error.code,
+        });
+        return;
+      }
+      next(error);
+    }
+  });
+
+  /**
+   * GET /api/visits/:id/completion
+   * E3 (wdvf3adf62): Retrieve visit completion documentation and audit trail.
+   */
+  router.get('/:id/completion', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      if (!context.organizationId) {
+        res.status(401).json({ success: false, error: 'Unauthorized' });
+        return;
+      }
+
+      const visitId = req.params.id;
+      if (!visitId || !isValidUUID(visitId)) {
+        res.status(400).json({ success: false, error: 'Invalid visit ID format' });
+        return;
+      }
+
+      const visitResult = await db.query<{ client_id: string; assigned_caregiver_id: string | null }>(
+        'SELECT client_id, assigned_caregiver_id FROM visits WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
+        [visitId, context.organizationId]
+      );
+
+      const visitRow = visitResult.rows[0];
+      if (!visitRow) {
+        res.status(404).json({ success: false, error: 'Visit not found' });
+        return;
+      }
+
+      const scopeError = checkVisitReadScope(
+        {
+          clientId: visitRow.client_id,
+          assignedCaregiverId: visitRow.assigned_caregiver_id,
+        },
+        context
+      );
+      if (scopeError) {
+        res.status(scopeError.status).json({
+          success: false,
+          error: scopeError.error,
+          code: scopeError.code,
+        });
+        return;
+      }
+
+      const completionService = new VisitCompletionService(db);
+      const completion = await completionService.getCompletion(context.organizationId, visitId);
+      if (!completion) {
+        res.status(404).json({
+          success: false,
+          error: 'Visit completion record not found',
+          code: 'COMPLETION_NOT_FOUND',
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        data: completion,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * PATCH /api/visits/:id/completion
+   * E3 (wdvf3adf62): Coordinator/admin post-submit review & correction of visit completion details.
+   * Appends an immutable edit entry to completion.auditHistory.
+   */
+  router.patch('/:id/completion', requireSchedulingAccess('update'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      if (!context.organizationId) {
+        res.status(400).json({ success: false, error: 'Organization context required' });
+        return;
+      }
+      const visitId = req.params.id;
+      if (!visitId || !isValidUUID(visitId)) {
+        res.status(400).json({ success: false, error: 'Invalid visit ID format' });
+        return;
+      }
+
+      const parsed = EditVisitCompletionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: parsed.error.issues[0]?.message ?? 'Invalid completion edit payload',
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+
+      const completionService = new VisitCompletionService(db);
+      const updated = await completionService.editCompletion(
+        context.organizationId,
+        visitId,
+        parsed.data,
+        {
+          userId: context.userId,
+          roles: context.roles,
+          caregiverId: context.caregiverId,
+        }
+      );
+
+      res.json({
+        success: true,
+        data: updated,
+      });
+    } catch (error) {
+      if (error instanceof VisitCompletionError) {
+        res.status(error.statusCode).json({
+          success: false,
+          error: error.message,
+          code: error.code,
+        });
+        return;
+      }
       next(error);
     }
   });

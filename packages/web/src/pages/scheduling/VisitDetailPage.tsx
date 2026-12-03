@@ -19,13 +19,26 @@ import {
   Building,
   Edit3,
   Lock,
+  Ban,
+  Trash2,
 } from 'lucide-react';
-import { useVisit, EditVisitModal, VisitNotesSection } from '../../verticals/scheduling-visits';
+import {
+  useVisit,
+  EditVisitModal,
+  VisitNotesSection,
+  VisitSeriesScopeModal,
+} from '../../verticals/scheduling-visits';
+import type {
+  VisitSeriesScopeAction,
+  VisitSeriesUpdateMode,
+} from '../../verticals/scheduling-visits';
+import { VisitCompletionSection } from '../../verticals/scheduling-visits/components/VisitCompletionSection';
 import { useClient } from '../../verticals/client-demographics';
 import { useCaregiver } from '../../verticals/caregivers';
 import { Badge } from '@/components/ui/badge.js';
 import { usePermissions } from '@/core/hooks';
 import { useSectionAccess } from '@/core/hooks/permissions';
+import { ADMIN_ROLES } from '@/core/types/auth';
 import { getVisitTypeConfig } from './visitTypeConfig';
 import type { Visit } from '../../verticals/scheduling-visits/types';
 import { useEVVRecord } from '../../verticals/time-tracking-evv/hooks/useEVVRecords';
@@ -36,6 +49,20 @@ import {
   type VisitTaskItem,
 } from './visitTaskUtils';
 import { Button } from '@/components/ui/button.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.js';
+
+const VISIT_CANCEL_DELETE_ROLES = [
+  ...ADMIN_ROLES,
+  'ADMINISTRATOR',
+  'COORDINATOR',
+];
 
 const getStatusSubtitle = (status: string) => {
   if (status === 'COMPLETED') return 'EVV Verified & Completed';
@@ -51,10 +78,16 @@ export const VisitDetailPage: React.FC = () => {
   const { data: apiVisit, isLoading, isError, error, refetch } = useVisit(id);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  // Series scope (wdvf3adqmh): recurring visits pick THIS_VISIT vs ALL_FUTURE before the confirm dialog.
+  const [scopeModalAction, setScopeModalAction] = useState<VisitSeriesScopeAction | null>(null);
+  const [seriesUpdateMode, setSeriesUpdateMode] = useState<VisitSeriesUpdateMode>();
 
   const { can, hasAnyRole } = usePermissions();
 
   const { canWrite, readOnly } = useSectionAccess('visits');
+  const { canWrite: canWriteScheduling } = useSectionAccess('scheduling');
   const canEditVisit =
     canWrite &&
     (can('schedules:update') ||
@@ -71,7 +104,32 @@ export const VisitDetailPage: React.FC = () => {
       'SUPERVISOR',
     ]));
 
+  const canCancelOrDeleteVisit =
+    !readOnly &&
+    (canWrite || canWriteScheduling) &&
+    hasAnyRole(VISIT_CANCEL_DELETE_ROLES);
+
   const visit: Visit | null = apiVisit ?? null;
+
+  // null patternId = standalone visit; only a truthy patternId is a series member.
+  const handleInitiateAction = (action: VisitSeriesScopeAction) => {
+    setSeriesUpdateMode(undefined);
+    if (visit?.patternId) {
+      setScopeModalAction(action);
+    } else if (action === 'cancel') {
+      setIsCancelModalOpen(true);
+    } else {
+      setIsDeleteModalOpen(true);
+    }
+  };
+
+  const handleScopeConfirm = (updateMode: VisitSeriesUpdateMode) => {
+    const action = scopeModalAction;
+    setScopeModalAction(null);
+    setSeriesUpdateMode(updateMode);
+    if (action === 'cancel') setIsCancelModalOpen(true);
+    else if (action === 'delete') setIsDeleteModalOpen(true);
+  };
   const { data: client } = useClient(visit?.clientId);
   const { data: caregiver } = useCaregiver(visit?.assignedCaregiverId ?? undefined);
 
@@ -80,6 +138,23 @@ export const VisitDetailPage: React.FC = () => {
     return (
       visit.status === 'COMPLETED' ||
       visit.status === 'CANCELLED' ||
+      Boolean(visit.actualStartTime)
+    );
+  }, [visit]);
+
+  const isCancelDisabled = useMemo(() => {
+    if (!visit) return true;
+    return (
+      visit.status === 'CANCELLED' ||
+      visit.status === 'COMPLETED' ||
+      Boolean(visit.actualStartTime)
+    );
+  }, [visit]);
+
+  const isDeleteDisabled = useMemo(() => {
+    if (!visit) return true;
+    return (
+      visit.status === 'COMPLETED' ||
       Boolean(visit.actualStartTime)
     );
   }, [visit]);
@@ -393,7 +468,7 @@ export const VisitDetailPage: React.FC = () => {
           Back to Scheduling
         </Button>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           {caregiverPhone && (
             <a
               href={`tel:${caregiverPhone}`}
@@ -433,6 +508,42 @@ export const VisitDetailPage: React.FC = () => {
               <Edit3 className="w-4 h-4 mr-1.5" />
               <span>Edit Visit</span>
             </Button>
+          )}
+          {canCancelOrDeleteVisit && (
+            <>
+              <Button
+                variant="warning"
+                size="sm"
+                onClick={() => handleInitiateAction('cancel')}
+                disabled={isCancelDisabled}
+                title={
+                  isCancelDisabled
+                    ? 'Completed, cancelled, or EVV-clocked visits cannot be cancelled'
+                    : 'Cancel this visit (keeps record for billing and audit)'
+                }
+                className="min-h-[44px]"
+                data-testid="cancel-visit-button"
+              >
+                <Ban className="w-4 h-4 mr-1.5" />
+                <span>Cancel Visit</span>
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => handleInitiateAction('delete')}
+                disabled={isDeleteDisabled}
+                title={
+                  isDeleteDisabled
+                    ? 'Completed or EVV-clocked visits cannot be deleted under EVV audit retention mandates'
+                    : 'Delete this visit (soft-deletes accidental record)'
+                }
+                className="min-h-[44px]"
+                data-testid="delete-visit-button"
+              >
+                <Trash2 className="w-4 h-4 mr-1.5" />
+                <span>Delete Visit</span>
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -878,6 +989,20 @@ export const VisitDetailPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Visit Documentation & Completion Section (E3 / wdvf3adf62) */}
+      <VisitCompletionSection
+        visit={visit}
+        initialTasks={tasks.map((t) => ({
+          id: t.id,
+          title: t.title,
+          completed: Boolean(t.completed),
+        }))}
+        canEditCompletion={canEditVisit}
+        onCompleted={() => {
+          void refetch();
+        }}
+      />
+
       {/* Visit Notes & Comments Section */}
       <VisitNotesSection visitId={visit.id} />
 
@@ -890,6 +1015,50 @@ export const VisitDetailPage: React.FC = () => {
           onSaved={() => {
             void refetch();
           }}
+        />
+      )}
+
+      {/* Cancel Visit Confirmation Dialog */}
+      <Dialog open={isCancelModalOpen} onOpenChange={setIsCancelModalOpen}>
+        <DialogContent data-testid="cancel-visit-dialog" data-update-mode={seriesUpdateMode}>
+          <DialogHeader>
+            <DialogTitle>Cancel Visit</DialogTitle>
+            <DialogDescription>
+              Cancelling this visit marks it as cancelled while keeping the record for billing,
+              audit, and documentation.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsCancelModalOpen(false)}>
+              Keep Visit
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Visit Confirmation Dialog */}
+      <Dialog open={isDeleteModalOpen} onOpenChange={setIsDeleteModalOpen}>
+        <DialogContent data-testid="delete-visit-dialog" data-update-mode={seriesUpdateMode}>
+          <DialogHeader>
+            <DialogTitle>Delete Visit</DialogTitle>
+            <DialogDescription>
+              Deleting this visit removes an accidentally created record from view. The record
+              remains recoverable for compliance auditing.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsDeleteModalOpen(false)}>
+              Keep Visit
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {scopeModalAction !== null && (
+        <VisitSeriesScopeModal
+          isOpen
+          action={scopeModalAction}
+          onConfirm={handleScopeConfirm}
+          onClose={() => setScopeModalAction(null)}
         />
       )}
     </div>

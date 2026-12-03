@@ -287,7 +287,7 @@ function AppRoutes() {
       <Route
         path="/clients/new/intake"
         element={
-          <ProtectedRoute permission="clients:write">
+          <ProtectedRoute anyPermissions={['clients:create', 'clients:write']}>
             <AppShell>
               <ClientIntakeWorkflow />
             </AppShell>
@@ -297,7 +297,7 @@ function AppRoutes() {
       <Route
         path="/clients/:id/edit"
         element={
-          <ProtectedRoute permission="clients:write">
+          <ProtectedRoute anyPermissions={['clients:update', 'clients:write']}>
             <AppShell>
               <ClientEditPage />
             </AppShell>
@@ -1015,7 +1015,7 @@ function App() {
         <OnlineStatus />
         <DemoModeBar />
         <AppRoutes />
-        <Toaster position="top-right" />
+        <Toaster position="bottom-right" />
         <UpdatePrompt />
       </BrowserRouter>
       <React.Suspense fallback={null}>

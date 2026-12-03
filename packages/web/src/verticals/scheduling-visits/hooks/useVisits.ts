@@ -1,7 +1,12 @@
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '@/core/hooks';
-import { createVisitApiService, type UpdateVisitPayload, type CreateVisitNotePayload } from '../services/visit-api';
+import {
+  createVisitApiService,
+  type UpdateVisitPayload,
+  type UpdatePatternPayload,
+  type CreateVisitNotePayload,
+} from '../services/visit-api';
 import type { VisitSearchFilters } from '../types';
 
 export const useVisitApi = () => {
@@ -169,6 +174,33 @@ export const useUpdateVisit = () => {
 };
 
 /**
+ * Hook to cancel a scheduled visit (sets status to CANCELLED, preserves record)
+ */
+export interface CancelVisitVariables {
+  visitId: string;
+  options?: {
+    reason?: string;
+    notes?: string;
+    updateMode?: UpdatePatternPayload['updateMode'];
+  };
+}
+
+export const useCancelVisit = () => {
+  const queryClient = useQueryClient();
+  const visitApi = useVisitApi();
+
+  return useMutation({
+    mutationFn: ({ visitId, options }: CancelVisitVariables) =>
+      visitApi.updateVisitStatus(visitId, 'CANCELLED', options),
+    onSuccess: async (_, { visitId }) => {
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'detail', visitId] });
+      await queryClient.invalidateQueries({ queryKey: ['visits'] });
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'calendar'] });
+    },
+  });
+};
+
+/**
  * Hook to fetch notes/comments for a visit
  */
 export const useVisitNotes = (visitId: string | undefined) => {
@@ -194,6 +226,30 @@ export const useCreateVisitNote = () => {
       visitApi.createVisitNote(visitId, payload),
     onSuccess: async (_, { visitId }) => {
       await queryClient.invalidateQueries({ queryKey: ['visits', 'notes', visitId] });
+    },
+  });
+};
+
+/**
+ * Hook to soft-delete a visit (Coordinator/Admin only).
+ * On success, invalidates visit detail, list, and calendar queries.
+ */
+export const useDeleteVisit = () => {
+  const queryClient = useQueryClient();
+  const visitApi = useVisitApi();
+
+  return useMutation({
+    mutationFn: ({
+      visitId,
+      updateMode,
+    }: {
+      visitId: string;
+      updateMode?: 'THIS_VISIT' | 'ALL_FUTURE';
+    }) => visitApi.deleteVisit(visitId, { updateMode }),
+    onSuccess: async (_, { visitId }) => {
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'detail', visitId] });
+      await queryClient.invalidateQueries({ queryKey: ['visits'] });
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'calendar'] });
     },
   });
 };

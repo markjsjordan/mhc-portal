@@ -9,3 +9,9 @@ export { VisitClockControl } from './VisitClockControl';
 export * from './calendar';
 export { VisitDetailsPanel } from './VisitDetailsPanel';
 export { VisitNotesSection } from './VisitNotesSection';
+export {
+  VisitSeriesScopeModal,
+  type VisitSeriesScopeAction,
+  type VisitSeriesUpdateMode,
+  type VisitSeriesScopeModalProps,
+} from './VisitSeriesScopeModal.js';
