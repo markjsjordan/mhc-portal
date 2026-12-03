@@ -34,7 +34,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Badge } from '@/components/ui/badge.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
 import { formatDate } from '@/core/utils';
-import { useVisit } from '../hooks/useVisits';
+import { useVisit, useCancelVisit, useDeleteVisit } from '../hooks/useVisits';
 import { useClient } from '@/verticals/client-demographics/hooks';
 import { useCaregiver } from '@/verticals/caregivers';
 import { usePermissions } from '@/core/hooks';
@@ -177,6 +177,9 @@ export const VisitDetail: React.FC = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+
+  const cancelVisitMutation = useCancelVisit();
+  const deleteVisitMutation = useDeleteVisit();
 
   const { can, hasAnyRole } = usePermissions();
   const { canWrite, readOnly } = useSectionAccess('visits');
@@ -827,8 +830,36 @@ export const VisitDetail: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsCancelModalOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setIsCancelModalOpen(false)}
+              disabled={cancelVisitMutation.isPending}
+              data-testid="dismiss-cancel-visit-button"
+            >
               Keep Visit
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={cancelVisitMutation.isPending}
+              data-testid="confirm-cancel-visit-button"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    await cancelVisitMutation.mutateAsync({ visitId: visit.id });
+                    setIsCancelModalOpen(false);
+                    toast.success('Visit cancelled successfully.');
+                    void refetch();
+                  } catch (err) {
+                    const message =
+                      err instanceof Error && err.message
+                        ? err.message
+                        : 'Failed to cancel visit. Please try again.';
+                    toast.error(message);
+                  }
+                })();
+              }}
+            >
+              {cancelVisitMutation.isPending ? 'Cancelling...' : 'Confirm Cancel'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -845,8 +876,36 @@ export const VisitDetail: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsDeleteModalOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setIsDeleteModalOpen(false)}
+              disabled={deleteVisitMutation.isPending}
+              data-testid="delete-confirm-cancel"
+            >
               Keep Visit
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteVisitMutation.isPending}
+              data-testid="delete-confirm-submit"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    await deleteVisitMutation.mutateAsync({ visitId: visit.id });
+                    setIsDeleteModalOpen(false);
+                    toast.success('Visit deleted.');
+                    Promise.resolve(navigate('/scheduling')).catch(() => {});
+                  } catch (err) {
+                    const message =
+                      err instanceof Error && err.message
+                        ? err.message
+                        : 'Failed to delete visit. Please try again.';
+                    toast.error(message);
+                  }
+                })();
+              }}
+            >
+              {deleteVisitMutation.isPending ? 'Deleting...' : 'Delete Visit'}
             </Button>
           </DialogFooter>
         </DialogContent>
