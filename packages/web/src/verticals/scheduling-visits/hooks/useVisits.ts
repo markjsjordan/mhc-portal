@@ -169,6 +169,31 @@ export const useUpdateVisit = () => {
 };
 
 /**
+ * Hook to assign a caregiver to a scheduled visit
+ */
+export const useAssignCaregiver = () => {
+  const queryClient = useQueryClient();
+  const visitApi = useVisitApi();
+
+  return useMutation({
+    mutationFn: ({
+      visitId,
+      caregiverId,
+      checkConflicts = true,
+    }: {
+      visitId: string;
+      caregiverId: string;
+      checkConflicts?: boolean;
+    }) => visitApi.assignCaregiver(visitId, caregiverId, checkConflicts),
+    onSuccess: async (_, { visitId }) => {
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'detail', visitId] });
+      await queryClient.invalidateQueries({ queryKey: ['visits'] });
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'calendar'] });
+    },
+  });
+};
+
+/**
  * Hook to fetch notes/comments for a visit
  */
 export const useVisitNotes = (visitId: string | undefined) => {

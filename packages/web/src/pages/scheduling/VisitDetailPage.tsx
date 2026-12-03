@@ -20,7 +20,7 @@ import {
   Edit3,
   Lock,
 } from 'lucide-react';
-import { useVisit, EditVisitModal, VisitNotesSection } from '../../verticals/scheduling-visits';
+import { useVisit, EditVisitModal, MatchAssignCaregiverModal, VisitNotesSection } from '../../verticals/scheduling-visits';
 import { VisitCompletionSection } from '../../verticals/scheduling-visits/components/VisitCompletionSection';
 import { useClient } from '../../verticals/client-demographics';
 import { useCaregiver } from '../../verticals/caregivers';
@@ -52,6 +52,7 @@ export const VisitDetailPage: React.FC = () => {
   const { data: apiVisit, isLoading, isError, error, refetch } = useVisit(id);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isMatchModalOpen, setIsMatchModalOpen] = useState(false);
 
   const { can, hasAnyRole } = usePermissions();
 
@@ -718,7 +719,7 @@ export const VisitDetailPage: React.FC = () => {
                 <Button
                   size="sm"
                   onClick={() => {
-                    Promise.resolve(navigate('/shift-matching')).catch(() => {});
+                    setIsMatchModalOpen(true);
                   }}
                 >
                   Match & Assign Caregiver
@@ -903,6 +904,18 @@ export const VisitDetailPage: React.FC = () => {
           isOpen={isEditModalOpen}
           onClose={() => setIsEditModalOpen(false)}
           onSaved={() => {
+            void refetch();
+          }}
+        />
+      )}
+      {/* Match & Assign Caregiver Modal */}
+      {isMatchModalOpen && (
+        <MatchAssignCaregiverModal
+          visit={visit}
+          clientName={clientFullName}
+          isOpen={isMatchModalOpen}
+          onClose={() => setIsMatchModalOpen(false)}
+          onAssigned={() => {
             void refetch();
           }}
         />

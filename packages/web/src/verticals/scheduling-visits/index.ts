@@ -6,10 +6,10 @@
 export { VisitList, CalendarView } from './pages';
 
 // Components
-export { VisitCard, EditVisitModal, VisitClockControl, VisitNotesSection } from './components';
+export { VisitCard, EditVisitModal, MatchAssignCaregiverModal, VisitClockControl, VisitNotesSection } from './components';
 
 // Hooks
-export { useVisits, useVisit, useUpdateVisit, useVisitNotes, useCreateVisitNote, useMyVisits, useVisitApi, useCalendarVisits, useCaregiverAvailability } from './hooks/useVisits';
+export { useVisits, useVisit, useUpdateVisit, useAssignCaregiver, useVisitNotes, useCreateVisitNote, useMyVisits, useVisitApi, useCalendarVisits, useCaregiverAvailability } from './hooks/useVisits';
 export type { UpdateVisitPayload, VisitNoteItem, VisitNoteType, CreateVisitNotePayload } from './services/visit-api';
 
 

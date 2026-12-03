@@ -5,6 +5,7 @@ export { SupervisionAlertBanner } from './SupervisionAlertBanner';
 export { SummaryCard } from './SummaryCard';
 export { VisitFilters } from './VisitFilters';
 export { EditVisitModal } from './EditVisitModal';
+export { MatchAssignCaregiverModal } from './MatchAssignCaregiverModal';
 export { VisitClockControl } from './VisitClockControl';
 export * from './calendar';
 export { VisitDetailsPanel } from './VisitDetailsPanel';
