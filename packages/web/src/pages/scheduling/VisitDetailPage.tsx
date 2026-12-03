@@ -22,8 +22,11 @@ import {
   Ban,
   Trash2,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   useVisit,
+  useCancelVisit,
+  useDeleteVisit,
   EditVisitModal,
   VisitNotesSection,
   VisitSeriesScopeModal,
@@ -83,6 +86,9 @@ export const VisitDetailPage: React.FC = () => {
   // Series scope (wdvf3adqmh): recurring visits pick THIS_VISIT vs ALL_FUTURE before the confirm dialog.
   const [scopeModalAction, setScopeModalAction] = useState<VisitSeriesScopeAction | null>(null);
   const [seriesUpdateMode, setSeriesUpdateMode] = useState<VisitSeriesUpdateMode>();
+
+  const cancelVisitMutation = useCancelVisit();
+  const deleteVisitMutation = useDeleteVisit();
 
   const { can, hasAnyRole } = usePermissions();
 
@@ -331,6 +337,52 @@ export const VisitDetailPage: React.FC = () => {
           : undefined,
       },
     }));
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!visit) return;
+    try {
+      await cancelVisitMutation.mutateAsync({
+        visitId: visit.id,
+        options: visit.patternId && seriesUpdateMode ? { updateMode: seriesUpdateMode } : undefined,
+      });
+      setIsCancelModalOpen(false);
+      toast.success(
+        visit.patternId && seriesUpdateMode === 'ALL_FUTURE'
+          ? 'Visit and all future visits in series cancelled.'
+          : 'Visit cancelled successfully.'
+      );
+      void refetch();
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to cancel visit. Please try again.';
+      toast.error(message);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!visit) return;
+    try {
+      await deleteVisitMutation.mutateAsync({
+        visitId: visit.id,
+        updateMode: visit.patternId ? seriesUpdateMode : undefined,
+      });
+      setIsDeleteModalOpen(false);
+      toast.success(
+        visit.patternId && seriesUpdateMode === 'ALL_FUTURE'
+          ? 'Visit and all future visits in series deleted.'
+          : 'Visit deleted.'
+      );
+      Promise.resolve(navigate('/scheduling')).catch(() => {});
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to delete visit. Please try again.';
+      toast.error(message);
+    }
   };
 
   if (isLoading && !visit) {
@@ -1029,8 +1081,23 @@ export const VisitDetailPage: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsCancelModalOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setIsCancelModalOpen(false)}
+              disabled={cancelVisitMutation.isPending}
+              data-testid="dismiss-cancel-visit-button"
+            >
               Keep Visit
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                void handleConfirmCancel();
+              }}
+              disabled={cancelVisitMutation.isPending}
+              data-testid="confirm-cancel-visit-button"
+            >
+              {cancelVisitMutation.isPending ? 'Cancelling...' : 'Confirm Cancel'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1047,8 +1114,23 @@ export const VisitDetailPage: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsDeleteModalOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setIsDeleteModalOpen(false)}
+              disabled={deleteVisitMutation.isPending}
+              data-testid="delete-confirm-cancel"
+            >
               Keep Visit
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                void handleConfirmDelete();
+              }}
+              disabled={deleteVisitMutation.isPending}
+              data-testid="delete-confirm-submit"
+            >
+              {deleteVisitMutation.isPending ? 'Deleting...' : 'Delete Visit'}
             </Button>
           </DialogFooter>
         </DialogContent>

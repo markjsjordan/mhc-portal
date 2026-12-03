@@ -35,6 +35,8 @@ vi.mock('@/core/hooks/permissions', () => ({
 let mockVisitData: Visit | null = null;
 let mockVisitError: (Error & { status?: number }) | null = null;
 const mockRefetch = vi.fn();
+const mockCancelVisitMutateAsync = vi.fn().mockResolvedValue(undefined);
+const mockDeleteVisitMutateAsync = vi.fn().mockResolvedValue(undefined);
 const mockUseClient = vi.fn((_id?: string) => ({ data: undefined }));
 const mockUseCaregiver = vi.fn((_id?: string) => ({ data: undefined }));
 vi.mock('../../../verticals/client-demographics', () => ({
@@ -56,6 +58,14 @@ vi.mock('../../../verticals/scheduling-visits', () => ({
   }),
   useUpdateVisit: () => ({
     mutateAsync: vi.fn(),
+    isPending: false,
+  }),
+  useCancelVisit: () => ({
+    mutateAsync: mockCancelVisitMutateAsync,
+    isPending: false,
+  }),
+  useDeleteVisit: () => ({
+    mutateAsync: mockDeleteVisitMutateAsync,
     isPending: false,
   }),
   EditVisitModal: ({
@@ -660,10 +670,44 @@ describe('VisitDetailPage', () => {
 
       fireEvent.click(screen.getByTestId('cancel-visit-button'));
       expect(screen.getByTestId('cancel-visit-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('confirm-cancel-visit-button')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Keep Visit' }));
 
       fireEvent.click(screen.getByTestId('delete-visit-button'));
       expect(screen.getByTestId('delete-visit-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('delete-confirm-submit')).toBeInTheDocument();
+    });
+
+    it('invokes useCancelVisit when Confirm Cancel is clicked', async () => {
+      mockCancelVisitMutateAsync.mockClear();
+      mockRole('ORG_ADMIN');
+      mockVisitData = { ...baseScheduledVisit };
+
+      renderPage('vis-123');
+
+      fireEvent.click(screen.getByTestId('cancel-visit-button'));
+      fireEvent.click(screen.getByTestId('confirm-cancel-visit-button'));
+
+      expect(mockCancelVisitMutateAsync).toHaveBeenCalledWith({
+        visitId: 'vis-123',
+        options: undefined,
+      });
+    });
+
+    it('invokes useDeleteVisit when Delete Visit is confirmed', async () => {
+      mockDeleteVisitMutateAsync.mockClear();
+      mockRole('ORG_ADMIN');
+      mockVisitData = { ...baseScheduledVisit };
+
+      renderPage('vis-123');
+
+      fireEvent.click(screen.getByTestId('delete-visit-button'));
+      fireEvent.click(screen.getByTestId('delete-confirm-submit'));
+
+      expect(mockDeleteVisitMutateAsync).toHaveBeenCalledWith({
+        visitId: 'vis-123',
+        updateMode: undefined,
+      });
     });
   });
 });
