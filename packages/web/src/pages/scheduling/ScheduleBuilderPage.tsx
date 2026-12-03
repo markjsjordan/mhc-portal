@@ -128,9 +128,6 @@ const DEFAULT_SERVICE_TYPES: ServiceTypeOption[] = [
   { id: '00000000-0000-4000-8000-00000005ec01', code: 'PC', name: 'Personal Care' },
   { id: '00000000-0000-4000-8000-00000005ec02', code: 'HHA', name: 'Home Health Aide' },
   { id: '00000000-0000-4000-8000-00000005ec03', code: 'SN', name: 'Skilled Nursing' },
-  { id: '00000000-0000-4000-8000-00000005ec04', code: 'PT', name: 'Physical Therapy' },
-  { id: '00000000-0000-4000-8000-00000005ec05', code: 'OT', name: 'Occupational Therapy' },
-  { id: '00000000-0000-4000-8000-00000005ec06', code: 'ST', name: 'Speech Therapy' },
 ];
 
 export default function ScheduleBuilderPage() {
