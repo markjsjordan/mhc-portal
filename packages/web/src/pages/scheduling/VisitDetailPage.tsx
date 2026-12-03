@@ -28,6 +28,7 @@ import {
   useCancelVisit,
   useDeleteVisit,
   EditVisitModal,
+  MatchAssignCaregiverModal,
   VisitNotesSection,
   VisitSeriesScopeModal,
 } from '../../verticals/scheduling-visits';
@@ -83,6 +84,7 @@ export const VisitDetailPage: React.FC = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isMatchModalOpen, setIsMatchModalOpen] = useState(false);
   // Series scope (wdvf3adqmh): recurring visits pick THIS_VISIT vs ALL_FUTURE before the confirm dialog.
   const [scopeModalAction, setScopeModalAction] = useState<VisitSeriesScopeAction | null>(null);
   const [seriesUpdateMode, setSeriesUpdateMode] = useState<VisitSeriesUpdateMode>();
@@ -880,7 +882,7 @@ export const VisitDetailPage: React.FC = () => {
                 <Button
                   size="sm"
                   onClick={() => {
-                    Promise.resolve(navigate('/shift-matching')).catch(() => {});
+                    setIsMatchModalOpen(true);
                   }}
                 >
                   Match & Assign Caregiver
@@ -1141,6 +1143,19 @@ export const VisitDetailPage: React.FC = () => {
           action={scopeModalAction}
           onConfirm={handleScopeConfirm}
           onClose={() => setScopeModalAction(null)}
+        />
+      )}
+
+      {/* Match & Assign Caregiver Modal */}
+      {isMatchModalOpen && (
+        <MatchAssignCaregiverModal
+          visit={visit}
+          clientName={clientFullName}
+          isOpen={isMatchModalOpen}
+          onClose={() => setIsMatchModalOpen(false)}
+          onAssigned={() => {
+            void refetch();
+          }}
         />
       )}
     </div>
