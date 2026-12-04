@@ -91,6 +91,7 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
   const [searchQuery, setSearchQuery] = useState('');
   const [availableOnly, setAvailableOnly] = useState(true);
   const [assigningId, setAssigningId] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
 
   const visitDateKey = useMemo(() => {
     if (!visit.scheduledDate) return;
@@ -192,6 +193,7 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
 
   const handleAssign = async (row: CaregiverMatchRow) => {
     setAssigningId(row.caregiver.id);
+    setAssignError(null);
     try {
       const updated = await assignCaregiverMutation.mutateAsync({
         visitId: visit.id,
@@ -206,6 +208,7 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Failed to assign caregiver';
+      setAssignError(message);
       toast.error(message);
     } finally {
       setAssigningId(null);
@@ -400,6 +403,17 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
             </Label>
           </div>
         </div>
+
+        {/* Inline Assignment Error */}
+        {assignError && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+            <span>{assignError}</span>
+          </div>
+        )}
 
         {/* Caregiver List */}
         <div className="flex-1 overflow-y-auto min-h-[240px] max-h-[400px] border border-gray-200 rounded-lg divide-y divide-gray-100">
