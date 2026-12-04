@@ -554,7 +554,13 @@ const useCaregiverAssignment = (
         return true;
       } catch (error) {
         console.error('Error assigning caregiver:', error);
-        toast.error('Failed to assign caregiver');
+        const isBranchError =
+          error instanceof Error && error.message.includes('No access to this branch');
+        toast.error(
+          isBranchError
+            ? 'You do not have permission to modify visits in this branch.'
+            : 'Failed to assign caregiver'
+        );
         return false;
       }
     },
