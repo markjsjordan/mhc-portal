@@ -13,9 +13,9 @@ describe('version utilities', () => {
     });
 
     it('falls back to default version when empty or dev', () => {
-      expect(formatAppVersion(undefined)).toBe('v1.5.0');
-      expect(formatAppVersion('')).toBe('v1.5.0');
-      expect(formatAppVersion('dev')).toBe('v1.5.0');
+      expect(formatAppVersion(undefined)).toBe('v1.6.0');
+      expect(formatAppVersion('')).toBe('v1.6.0');
+      expect(formatAppVersion('dev')).toBe('v1.6.0');
     });
   });
 
