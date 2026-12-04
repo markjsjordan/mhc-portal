@@ -705,7 +705,10 @@ export function createVisitRouter(db: Database): Router {
 
         // Ensure user has access to requested branches
         const userBranchIds: string[] = context.branchIds ?? [];
-        const unauthorizedBranches = branchIds.filter(id => userBranchIds.includes(id) === false);
+        const unauthorizedBranches =
+          userBranchIds.length > 0
+            ? branchIds.filter(id => userBranchIds.includes(id) === false)
+            : [];
         if (unauthorizedBranches.length > 0) {
           res.status(403).json({
             success: false,
@@ -1340,7 +1343,12 @@ export function createVisitRouter(db: Database): Router {
 
       // Branch scope check for non-org admins
       const isOrgAdmin = context.roles.some((r) => r === 'SUPER_ADMIN' || r === 'ORG_ADMIN');
-      if (!isOrgAdmin && result.pattern.branchId && !context.branchIds.includes(result.pattern.branchId)) {
+      if (
+        !isOrgAdmin &&
+        context.branchIds.length > 0 &&
+        result.pattern.branchId &&
+        !context.branchIds.includes(result.pattern.branchId)
+      ) {
         res.status(403).json({
           success: false,
           error: 'Access denied: Pattern outside branch scope',
@@ -2827,7 +2835,11 @@ export function createVisitRouter(db: Database): Router {
       }
 
       // Check branch access
-      if (context.branchIds.includes(visit.branch_id) === false) {
+      if (
+        context.branchIds.length > 0 &&
+        visit.branch_id &&
+        context.branchIds.includes(visit.branch_id) === false
+      ) {
         res.status(403).json({
           success: false,
           error: 'No access to this branch',
