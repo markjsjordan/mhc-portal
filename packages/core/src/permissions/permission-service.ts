@@ -115,6 +115,7 @@ export class PermissionService {
         'visits:cancel',
         'visits:delete',
         'care-plans:*',
+        'tasks:*',
         'compliance:read',
         'messages:*',
       ])

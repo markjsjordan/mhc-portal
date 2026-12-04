@@ -43,6 +43,11 @@ describe('PermissionService', () => {
       expect(permissionService.hasPermission(caregiverContext, 'clients:read')).toBe(true);
       expect(permissionService.hasPermission(caregiverContext, 'schedules:read')).toBe(true);
       expect(permissionService.hasPermission(caregiverContext, 'billing:write')).toBe(false);
+
+      const coordinatorContext = createMockUserContext({ roles: ['COORDINATOR'], permissions: [] });
+      expect(permissionService.hasPermission(coordinatorContext, 'tasks:read')).toBe(true);
+      expect(permissionService.hasPermission(coordinatorContext, 'tasks:update')).toBe(true);
+      expect(permissionService.hasPermission(coordinatorContext, 'tasks:*')).toBe(true);
     });
 
     it('should have all required roles defined', () => {

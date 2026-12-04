@@ -182,7 +182,9 @@ export const VisitDetailPage: React.FC = () => {
   const { data: carePlanTasksResult } = useTasks(
     visit?.id && visit.clientId
       ? { visitId: visit.id, clientId: visit.clientId }
-      : undefined
+      : undefined,
+    false,
+    Boolean(visit?.id && visit.clientId)
   );
 
   // Dynamic task checklist derived from visit care plan / service type / visit tasks
