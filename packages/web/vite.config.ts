@@ -14,7 +14,7 @@ const pkgJson = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
 ) as { version?: string };
 
-// Derive version from git tag first, then env vars, then package.json
+// Derive version from env vars first, then package.json, then git tag
 function getVersionFromGit(): string | undefined {
   try {
     return execSync('git describe --tags --abbrev=0', { stdio: ['ignore', 'pipe', 'ignore'] })
@@ -29,8 +29,8 @@ function getVersionFromGit(): string | undefined {
 const appVersion =
   process.env.VITE_APP_VERSION ||
   process.env.REACT_APP_VERSION ||
-  getVersionFromGit() ||
   pkgJson.version ||
+  getVersionFromGit() ||
   '1.6.0';
 
 export default defineConfig({
