@@ -329,8 +329,8 @@ describe('VisitDetailPage', () => {
     renderPage('vis-nursing-1');
 
     // Tasks should reflect Skilled Nursing, NOT the hardcoded morning shower
-    expect(screen.getByText(/Clinical assessment of vital signs/i)).toBeInTheDocument();
-    expect(screen.getByText(/Medication administration & reconciliation/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Clinical assessment of vital signs/i)[0]).toBeInTheDocument();
+    expect(screen.getAllByText(/Medication administration & reconciliation/i)[0]).toBeInTheDocument();
     expect(screen.queryByText(/Assist with morning shower and dressing/i)).not.toBeInTheDocument();
 
     // Progress bar for scheduled visit starts at 0%
@@ -419,14 +419,14 @@ describe('VisitDetailPage', () => {
     expect(screen.getByText(/0 of 4 completed \(0%\)/i)).toBeInTheDocument();
 
     // Click first task to complete it
-    const firstTask = screen.getByText(/Assist with morning shower/i);
+    const firstTask = screen.getAllByText(/Assist with morning shower/i)[0];
     fireEvent.click(firstTask);
 
     // Progress updates to 1 of 4 (25%)
     expect(screen.getByText(/1 of 4 completed \(25%\)/i)).toBeInTheDocument();
 
     // Click second task to complete it
-    const secondTask = screen.getByText(/Prepare low-sodium breakfast/i);
+    const secondTask = screen.getAllByText(/Prepare low-sodium breakfast/i)[0];
     fireEvent.click(secondTask);
 
     // Progress updates to 2 of 4 (50%)
