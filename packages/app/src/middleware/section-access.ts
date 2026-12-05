@@ -45,6 +45,7 @@ export const EXEMPT_PREFIXES: readonly string[] = [
   'users/password',
   'users/preferences',
   'users/me',
+  'caregivers/me',
   'health',
   'csrf-token',
   'invitations',
