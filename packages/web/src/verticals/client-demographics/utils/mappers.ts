@@ -1,4 +1,4 @@
-import type { Client } from '../types/client';
+import type { Allergy, Client } from '../types/client';
 
 type BathingLevel = 'independent' | 'assistance' | 'dependent';
 
@@ -68,6 +68,8 @@ export interface IntakeData {
     frequency: string;
   }>;
   allergies: string[];
+  allergyDetails?: Allergy[];
+  noKnownAllergies?: boolean;
   dietaryNeeds: string;
 
   // Step 3: Care Plan
@@ -169,7 +171,9 @@ export function mapClientToIntakeData(client: Client): Partial<IntakeData> {
     cognitive: 'normal',
     conditions: [],
     medications: [],
-    allergies: [],
+    allergies: (client.allergies ?? []).map((a) => a.allergen),
+    allergyDetails: client.allergies ?? [],
+    noKnownAllergies: Boolean(client.noKnownAllergies),
     dietaryNeeds: '',
     serviceTypes: [],
     visitFrequency: 'weekly' as const,

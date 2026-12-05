@@ -40,6 +40,15 @@ const emergencyContactSchema = z.object({
   notes: z.string().optional(),
 });
 
+const allergySchema = z.object({
+  id: z.string().min(1).optional(),
+  allergen: z.string().trim().min(1, 'Allergen name required').max(200),
+  type: z.enum(['MEDICATION', 'FOOD', 'ENVIRONMENTAL', 'OTHER']).default('OTHER'),
+  reaction: z.string().trim().max(500).default(''),
+  severity: z.enum(['MILD', 'MODERATE', 'SEVERE', 'LIFE_THREATENING']).default('MODERATE'),
+  notes: z.string().max(1000).optional(),
+});
+
 const createClientSchema = z.object({
   organizationId: uuidSchema,
   branchId: uuidSchema.optional(),
@@ -59,6 +68,8 @@ const createClientSchema = z.object({
   email: z.string().email().optional(),
   primaryAddress: addressSchema.optional(),
   emergencyContacts: z.array(emergencyContactSchema).optional(),
+  allergies: z.array(allergySchema).optional(),
+  noKnownAllergies: z.boolean().optional(),
   referralSource: z.string().max(200).optional(),
   intakeDate: z.coerce.date().optional(),
   status: z
@@ -72,7 +83,13 @@ const createClientSchema = z.object({
       'DECEASED',
     ])
     .optional(),
-});
+}).refine(
+  (data) => !(data.noKnownAllergies === true && data.allergies && data.allergies.length > 0),
+  {
+    message: 'Cannot mark No Known Allergies (NKDA) while active allergies are listed',
+    path: ['noKnownAllergies'],
+  }
+);
 
 const updateClientSchema = z
   .object({
@@ -87,6 +104,8 @@ const updateClientSchema = z
     email: z.string().email().optional(),
     primaryAddress: addressSchema.optional(),
     emergencyContacts: z.array(emergencyContactSchema).optional(),
+    allergies: z.array(allergySchema).optional(),
+    noKnownAllergies: z.boolean().optional(),
     status: z
       .enum([
         'INQUIRY',
@@ -100,7 +119,14 @@ const updateClientSchema = z
       .optional(),
     notes: z.string().optional(),
   })
-  .partial();
+  .partial()
+  .refine(
+    (data) => !(data.noKnownAllergies === true && data.allergies && data.allergies.length > 0),
+    {
+      message: 'Cannot mark No Known Allergies (NKDA) while active allergies are listed',
+      path: ['noKnownAllergies'],
+    }
+  );
 
 export class ClientValidator {
   validateCreate(input: CreateClientInput): ValidationResult {

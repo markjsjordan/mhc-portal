@@ -160,6 +160,13 @@ export class ClientService {
     if (input.primaryPhone !== undefined) client.primaryPhone = input.primaryPhone;
     if (input.email !== undefined) client.email = input.email;
     if (input.referralSource !== undefined) client.referralSource = input.referralSource;
+    if (input.noKnownAllergies === true) {
+      client.noKnownAllergies = true;
+      client.allergies = [];
+    } else {
+      if (input.allergies !== undefined) client.allergies = input.allergies;
+      if (input.noKnownAllergies !== undefined) client.noKnownAllergies = input.noKnownAllergies;
+    }
 
     // Create in database
     const created = await this.repository.create(client, context);
@@ -303,8 +310,22 @@ export class ClientService {
       }
     }
 
+    // Normalize allergy / NKDA consistency and preserve existing customFields
+    const effectiveUpdates: Partial<Client> = { ...updates };
+    if (updates.noKnownAllergies === true) {
+      effectiveUpdates.allergies = [];
+    } else if (updates.allergies && updates.allergies.length > 0 && updates.noKnownAllergies === undefined) {
+      effectiveUpdates.noKnownAllergies = false;
+    }
+    if (effectiveUpdates.noKnownAllergies !== undefined) {
+      effectiveUpdates.customFields = {
+        ...existing.customFields,
+        noKnownAllergies: effectiveUpdates.noKnownAllergies,
+      };
+    }
+
     // Apply updates
-    const updated = await this.repository.update(id, updates, context);
+    const updated = await this.repository.update(id, effectiveUpdates, context);
 
     if (
       updates.status &&

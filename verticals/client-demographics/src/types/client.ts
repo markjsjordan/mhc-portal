@@ -272,6 +272,7 @@ export interface Client extends Entity, SoftDeletable {
   // Risk and safety
   riskFlags: RiskFlag[];
   allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   specialInstructions?: string;
   accessInstructions?: string;
 
@@ -514,6 +515,8 @@ export interface CreateClientInput {
   email?: string;
   primaryAddress?: Address;
   emergencyContacts?: EmergencyContact[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   referralSource?: string;
   intakeDate?: Date;
   status?: ClientStatus;
@@ -536,6 +539,8 @@ export interface UpdateClientInput {
   emergencyContacts?: EmergencyContact[];
   authorizedContacts?: AuthorizedContact[];
   riskFlags?: RiskFlag[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   status?: ClientStatus;
   notes?: string;
 }

@@ -2,6 +2,17 @@
 export type Gender = 'MALE' | 'FEMALE' | 'NON_BINARY' | 'OTHER' | 'PREFER_NOT_TO_SAY';
 export type ClientStatus = 'INQUIRY' | 'PENDING_INTAKE' | 'ACTIVE' | 'INACTIVE' | 'ON_HOLD' | 'DISCHARGED' | 'DECEASED';
 export type ContactMethod = 'PHONE' | 'EMAIL' | 'SMS' | 'MAIL' | 'IN_PERSON';
+export type AllergyType = 'MEDICATION' | 'FOOD' | 'ENVIRONMENTAL' | 'OTHER';
+export type AllergySeverity = 'MILD' | 'MODERATE' | 'SEVERE' | 'LIFE_THREATENING';
+
+export interface Allergy {
+  id: string;
+  allergen: string;
+  type: AllergyType;
+  reaction: string;
+  severity: AllergySeverity;
+  notes?: string;
+}
 
 export interface Phone {
   number: string;
@@ -49,6 +60,8 @@ export interface Client {
   preferredContactMethod?: ContactMethod;
   primaryAddress: Address;
   emergencyContacts: EmergencyContact[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   status: ClientStatus;
   intakeDate?: string;
   dischargeDate?: string;
@@ -70,6 +83,8 @@ export interface CreateClientInput {
   email?: string;
   primaryAddress?: Address;
   emergencyContacts?: EmergencyContact[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   status?: ClientStatus;
 }
 
@@ -85,6 +100,8 @@ export interface UpdateClientInput {
   email?: string;
   primaryAddress?: Address;
   emergencyContacts?: EmergencyContact[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   status?: ClientStatus;
 }
 

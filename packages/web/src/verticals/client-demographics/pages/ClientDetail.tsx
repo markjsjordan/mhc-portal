@@ -54,6 +54,18 @@ export const ClientDetail: React.FC = () => {
     .filter(Boolean)
     .join(' ');
 
+  const allergies = client.allergies ?? [];
+  const hasAllergies = allergies.length > 0;
+  const hasSevereAllergy = allergies.some(
+    (a) => a.severity === 'LIFE_THREATENING' || a.severity === 'SEVERE'
+  );
+  let allergyCardClassName: string | undefined;
+  if (hasAllergies) {
+    allergyCardClassName = hasSevereAllergy
+      ? 'border-red-300 bg-red-50/40'
+      : 'border-amber-300 bg-amber-50/40';
+  }
+
   return (
     <div className="space-y-6">
       <div className="w-full flex items-center">
@@ -133,6 +145,79 @@ export const ClientDetail: React.FC = () => {
                   </div>
                 )}
               </dl>
+            </CardContent>
+          </Card>
+
+          <Card className={allergyCardClassName}>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-lg font-medium flex items-center gap-2">
+                  <AlertTriangle
+                    className={
+                      hasAllergies
+                        ? 'h-5 w-5 text-red-600'
+                        : 'h-5 w-5 text-gray-400'
+                    }
+                  />
+                  Allergies
+                </CardTitle>
+                {hasAllergies && (
+                  <Badge variant="destructive">
+                    {allergies.length}{' '}
+                    {allergies.length === 1 ? 'Allergy' : 'Allergies'}
+                  </Badge>
+                )}
+                {!hasAllergies && client.noKnownAllergies && (
+                  <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
+                    NKDA — No Known Allergies
+                  </Badge>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {hasAllergies && (
+                <ul className="space-y-3">
+                  {allergies.map((allergy) => (
+                    <li
+                      key={allergy.id}
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-md border border-red-200 bg-white p-3"
+                    >
+                      <div>
+                        <p className="text-sm font-semibold text-gray-900">{allergy.allergen}</p>
+                        {allergy.reaction && (
+                          <p className="text-xs text-gray-600 mt-0.5">
+                            Reaction: {allergy.reaction}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline" className="text-xs">
+                          {allergy.type}
+                        </Badge>
+                        <Badge
+                          variant={
+                            allergy.severity === 'LIFE_THREATENING' ||
+                            allergy.severity === 'SEVERE'
+                              ? 'destructive'
+                              : 'secondary'
+                          }
+                          className="text-xs"
+                        >
+                          {allergy.severity.replace('_', ' ')}
+                        </Badge>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!hasAllergies && client.noKnownAllergies && (
+                <p className="text-sm text-emerald-800">
+                  Client has no known drug, food, or environmental allergies (NKDA).
+                </p>
+              )}
+              {!hasAllergies && !client.noKnownAllergies && (
+                <p className="text-sm text-gray-500">No allergies recorded on file.</p>
+              )}
             </CardContent>
           </Card>
 

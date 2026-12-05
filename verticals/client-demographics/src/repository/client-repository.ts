@@ -225,7 +225,13 @@ export class ClientRepository extends Repository<Client> {
 
     const customFields = row['custom_fields'];
     if (customFields !== undefined && customFields !== null) {
-      entity.customFields = this.parseJsonField(customFields) as typeof entity.customFields;
+      const parsed = this.parseJsonField(customFields) as Record<string, unknown> | undefined;
+      if (parsed) {
+        entity.customFields = parsed;
+        if (typeof parsed['noKnownAllergies'] === 'boolean') {
+          entity.noKnownAllergies = parsed['noKnownAllergies'];
+        }
+      }
     }
   }
 
@@ -346,8 +352,13 @@ export class ClientRepository extends Repository<Client> {
     if (entity.dischargeReason !== undefined) row['discharge_reason'] = entity.dischargeReason;
     if (entity.referralSource !== undefined) row['referral_source'] = entity.referralSource;
     if (entity.notes !== undefined) row['notes'] = entity.notes;
-    if (entity.customFields !== undefined)
-      row['custom_fields'] = JSON.stringify(entity.customFields);
+    if (entity.customFields !== undefined || entity.noKnownAllergies !== undefined) {
+      const mergedCustomFields: Record<string, unknown> = {
+        ...entity.customFields,
+        ...(entity.noKnownAllergies !== undefined ? { noKnownAllergies: entity.noKnownAllergies } : {}),
+      };
+      row['custom_fields'] = JSON.stringify(mergedCustomFields);
+    }
   }
 
   /**

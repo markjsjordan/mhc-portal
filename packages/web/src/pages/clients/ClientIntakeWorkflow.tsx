@@ -2,7 +2,13 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useCreateClient, useClients, useUpdateClient, useBranches } from '@/verticals/client-demographics/hooks';
-import type { CreateClientInput, UpdateClientInput } from '@/verticals/client-demographics/types';
+import type {
+  Allergy,
+  AllergySeverity,
+  AllergyType,
+  CreateClientInput,
+  UpdateClientInput,
+} from '@/verticals/client-demographics/types';
 import { useAuth } from '@/core/hooks';
 import { US_STATES } from '@/core/constants/us-states';
 
@@ -107,6 +113,8 @@ interface IntakeData {
     frequency: string;
   }>;
   allergies: string[];
+  allergyDetails?: Allergy[];
+  noKnownAllergies?: boolean;
   dietaryNeeds: string;
 
   // Step 3: Care Plan
@@ -181,6 +189,8 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
       emergencyContacts: [{ name: '', relationship: '', phone: '' }],
       medications: [],
       allergies: [],
+      allergyDetails: [],
+      noKnownAllergies: false,
       conditions: [],
       tasks: [],
       preferredTimes: [],
@@ -235,6 +245,60 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
     setIntakeData((prev) => ({
       ...prev,
       medications: [...(prev.medications ?? []), { name: '', dosage: '', frequency: '' }],
+    }));
+  };
+
+  const addAllergy = () => {
+    const newAllergy: Allergy = {
+      id: crypto.randomUUID(),
+      allergen: '',
+      type: 'MEDICATION',
+      reaction: '',
+      severity: 'MODERATE',
+    };
+    setIntakeData((prev) => ({
+      ...prev,
+      noKnownAllergies: false,
+      allergyDetails: [...(prev.allergyDetails ?? []), newAllergy],
+    }));
+  };
+
+  const removeAllergy = (index: number) => {
+    setIntakeData((prev) => {
+      const next = (prev.allergyDetails ?? []).filter((_, i) => i !== index);
+      return {
+        ...prev,
+        allergyDetails: next,
+        allergies: next.map((a) => a.allergen).filter(Boolean),
+      };
+    });
+  };
+
+  const updateAllergyField = <K extends keyof Allergy>(
+    index: number,
+    field: K,
+    value: Allergy[K]
+  ) => {
+    setIntakeData((prev) => {
+      const next = [...(prev.allergyDetails ?? [])];
+      if (next[index]) {
+        next[index] = { ...next[index], [field]: value };
+      }
+      return {
+        ...prev,
+        allergyDetails: next,
+        ...(field === 'allergen'
+          ? { allergies: next.map((a) => a.allergen).filter(Boolean) }
+          : {}),
+      };
+    });
+  };
+
+  const toggleNoKnownAllergies = (checked: boolean) => {
+    setIntakeData((prev) => ({
+      ...prev,
+      noKnownAllergies: checked,
+      ...(checked ? { allergyDetails: [], allergies: [] } : {}),
     }));
   };
 
@@ -396,6 +460,20 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
         canMakeHealthcareDecisions: false,
       }));
 
+    const noKnownAllergiesInput = Boolean(intakeData.noKnownAllergies);
+    const allergiesInput: Allergy[] = noKnownAllergiesInput
+      ? []
+      : (intakeData.allergyDetails ?? [])
+          .filter((a) => a.allergen.trim().length > 0)
+          .map((a) => ({
+            id: a.id || crypto.randomUUID(),
+            allergen: a.allergen.trim(),
+            type: a.type,
+            reaction: a.reaction.trim(),
+            severity: a.severity,
+            ...(a.notes?.trim() ? { notes: a.notes.trim() } : {}),
+          }));
+
     try {
       if (isEditMode && clientId) {
         // Update mode
@@ -407,6 +485,8 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
           primaryPhone: phoneInput,
           primaryAddress: addressInput,
           emergencyContacts: emergencyContactsInput,
+          allergies: allergiesInput,
+          noKnownAllergies: noKnownAllergiesInput,
         };
 
         const updatedClient = await updateClient.mutateAsync({
@@ -431,6 +511,8 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
           primaryPhone: phoneInput,
           primaryAddress: addressInput,
           emergencyContacts: emergencyContactsInput,
+          allergies: allergiesInput,
+          noKnownAllergies: noKnownAllergiesInput,
           status: 'PENDING_INTAKE',
         };
 
@@ -969,6 +1051,135 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
               >
                 + Add Medication
               </Button>
+            </div>
+
+            <div className="mb-4 mt-8 md:mt-10">
+              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
+                Allergies
+              </h3>
+              <div className="flex items-center space-x-2 mb-4 p-3 rounded-lg bg-gray-50 border border-gray-200">
+                <Checkbox
+                  id="no-known-allergies"
+                  checked={Boolean(intakeData.noKnownAllergies)}
+                  onCheckedChange={(checked) => toggleNoKnownAllergies(Boolean(checked))}
+                />
+                <Label htmlFor="no-known-allergies" className="text-sm font-medium text-gray-800 cursor-pointer">
+                  No Known Allergies (NKDA / NKA)
+                </Label>
+              </div>
+
+              {!intakeData.noKnownAllergies && (
+                <>
+                  {(intakeData.allergyDetails ?? []).map((allergy, index) => (
+                    <div
+                      key={allergy.id || index}
+                      className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200 items-end"
+                    >
+                      <div className="md:col-span-3 min-w-0">
+                        <Label htmlFor={`allergy-name-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                          Allergen
+                        </Label>
+                        <Input
+                          id={`allergy-name-${index}`}
+                          type="text"
+                          className="w-full min-h-[44px]"
+                          value={allergy.allergen}
+                          onChange={(e) => updateAllergyField(index, 'allergen', e.target.value)}
+                          placeholder="e.g., Penicillin, Peanuts, Latex"
+                        />
+                      </div>
+                      <div className="md:col-span-2 min-w-0">
+                        <Label htmlFor={`allergy-type-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                          Type
+                        </Label>
+                        <Select
+                          value={allergy.type}
+                          onValueChange={(val) => {
+                            const next = [...(intakeData.allergyDetails ?? [])];
+                            if (next[index]) {
+                              next[index] = { ...next[index], type: val as AllergyType };
+                            }
+                            updateData('allergyDetails', next);
+                          }}
+                        >
+                          <SelectTrigger id={`allergy-type-${index}`} className="w-full min-h-[44px]">
+                            <SelectValue placeholder="Type" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="MEDICATION">Medication</SelectItem>
+                            <SelectItem value="FOOD">Food</SelectItem>
+                            <SelectItem value="ENVIRONMENTAL">Environmental</SelectItem>
+                            <SelectItem value="OTHER">Other</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="md:col-span-2 min-w-0">
+                        <Label htmlFor={`allergy-severity-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                          Severity
+                        </Label>
+                        <Select
+                          value={allergy.severity}
+                          onValueChange={(val) => {
+                            const next = [...(intakeData.allergyDetails ?? [])];
+                            if (next[index]) {
+                              next[index] = { ...next[index], severity: val as AllergySeverity };
+                            }
+                            updateData('allergyDetails', next);
+                          }}
+                        >
+                          <SelectTrigger id={`allergy-severity-${index}`} className="w-full min-h-[44px]">
+                            <SelectValue placeholder="Severity" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="MILD">Mild</SelectItem>
+                            <SelectItem value="MODERATE">Moderate</SelectItem>
+                            <SelectItem value="SEVERE">Severe</SelectItem>
+                            <SelectItem value="LIFE_THREATENING">Life-Threatening</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="md:col-span-4 min-w-0">
+                        <Label htmlFor={`allergy-reaction-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                          Reaction
+                        </Label>
+                        <Input
+                          id={`allergy-reaction-${index}`}
+                          type="text"
+                          className="w-full min-h-[44px]"
+                          value={allergy.reaction}
+                          onChange={(e) => {
+                            const next = [...(intakeData.allergyDetails ?? [])];
+                            if (next[index]) {
+                              next[index] = { ...next[index], reaction: e.target.value };
+                            }
+                            updateData('allergyDetails', next);
+                          }}
+                          placeholder="e.g., Hives, Anaphylaxis"
+                        />
+                      </div>
+                      <div className="md:col-span-1 flex justify-end">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="min-h-[44px] text-red-600 hover:text-red-700 hover:bg-red-50"
+                          onClick={() => removeAllergy(index)}
+                          aria-label={`Remove allergy ${allergy.allergen || index + 1}`}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full sm:w-auto min-h-[44px]"
+                    onClick={addAllergy}
+                  >
+                    + Add Allergy
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         )}

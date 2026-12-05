@@ -337,4 +337,101 @@ describe('ClientValidator', () => {
       vi.useRealTimers();
     });
   });
+
+  describe('allergies and NKDA validation', () => {
+    const validBaseCreate = {
+      organizationId: '123e4567-e89b-12d3-a456-426614174000',
+      firstName: 'Jane',
+      lastName: 'Doe',
+      dateOfBirth: new Date('1950-06-15'),
+    };
+
+    it('should accept valid structured allergies on create', () => {
+      const result = validator.validateCreate({
+        ...validBaseCreate,
+        allergies: [
+          {
+            id: 'a1',
+            allergen: 'Penicillin',
+            type: 'MEDICATION',
+            reaction: 'Hives and swelling',
+            severity: 'SEVERE',
+          },
+          {
+            id: 'a2',
+            allergen: 'Peanuts',
+            type: 'FOOD',
+            reaction: 'Anaphylaxis',
+            severity: 'LIFE_THREATENING',
+          },
+        ],
+        noKnownAllergies: false,
+      });
+
+      expect(result.success).toBe(true);
+    });
+
+    it('should accept noKnownAllergies (NKDA) with empty allergies on create and update', () => {
+      const createRes = validator.validateCreate({
+        ...validBaseCreate,
+        noKnownAllergies: true,
+        allergies: [],
+      });
+      expect(createRes.success).toBe(true);
+
+      const updateRes = validator.validateUpdate({
+        noKnownAllergies: true,
+        allergies: [],
+      });
+      expect(updateRes.success).toBe(true);
+    });
+
+    it('should reject contradictory noKnownAllergies=true with active allergies', () => {
+      const createRes = validator.validateCreate({
+        ...validBaseCreate,
+        noKnownAllergies: true,
+        allergies: [
+          {
+            id: 'a1',
+            allergen: 'Latex',
+            type: 'ENVIRONMENTAL',
+            reaction: 'Rash',
+            severity: 'MILD',
+          },
+        ],
+      });
+      expect(createRes.success).toBe(false);
+      expect(createRes.errors?.[0]?.path).toBe('noKnownAllergies');
+
+      const updateRes = validator.validateUpdate({
+        noKnownAllergies: true,
+        allergies: [
+          {
+            id: 'a1',
+            allergen: 'Sulfa',
+            type: 'MEDICATION',
+            reaction: 'Rash',
+            severity: 'MODERATE',
+          },
+        ],
+      });
+      expect(updateRes.success).toBe(false);
+      expect(updateRes.errors?.[0]?.path).toBe('noKnownAllergies');
+    });
+
+    it('should reject an allergy with blank allergen name', () => {
+      const result = validator.validateUpdate({
+        allergies: [
+          {
+            id: 'a1',
+            allergen: '   ',
+            type: 'MEDICATION',
+            reaction: 'Rash',
+            severity: 'MILD',
+          },
+        ],
+      });
+      expect(result.success).toBe(false);
+    });
+  });
 });
