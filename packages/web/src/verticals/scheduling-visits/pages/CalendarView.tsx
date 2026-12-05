@@ -50,7 +50,6 @@ import {
   MobileAgendaView,
   MobileFilterDrawer,
   ReassignVisitModal,
-  VisitDetailsPanel,
 } from '../components';
 import { CalendarVisitActionModal } from '../components/calendar/CalendarVisitActionModal.js';
 const ScheduleBackupsModal = React.lazy(() => import('../components/ScheduleBackupsModal.js').then(m => ({ default: m.ScheduleBackupsModal })));
@@ -855,7 +854,6 @@ export const CalendarView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   // State for visit selection and quick actions
-  const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null);
   const [selectedVisitForAction, setSelectedVisitForAction] = useState<Visit | null>(null);
 
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -1086,25 +1084,8 @@ export const CalendarView: React.FC = () => {
   const { handleEventDrop, handleEventResize } = useCalendarDragDrop(checkAndAssignCaregiver, refetch);
 
   const handleSelectEvent = useCallback((event: CalendarEvent) => {
-    setSelectedVisitId(event.resource.id);
     setSelectedVisitForAction(event.resource);
   }, []);
-
-  const orderedEvents = useMemo(
-    () => [...events].sort((a, b) => a.start.getTime() - b.start.getTime()),
-    [events]
-  );
-  const selectedIndex =
-    selectedVisitId != null ? orderedEvents.findIndex((e) => e.id === selectedVisitId) : -1;
-  const closePanel = useCallback(() => setSelectedVisitId(null), []);
-  const goPrevious = useCallback(() => {
-    const prev = orderedEvents[selectedIndex - 1];
-    if (prev) setSelectedVisitId(prev.id);
-  }, [orderedEvents, selectedIndex]);
-  const goNext = useCallback(() => {
-    const next = orderedEvents[selectedIndex + 1];
-    if (next) setSelectedVisitId(next.id);
-  }, [orderedEvents, selectedIndex]);
 
   const handleSelectSlot = useCallback((slotInfo: SlotInfo) => {
     setCreateVisitSlotInfo(slotInfo);
@@ -1496,7 +1477,6 @@ export const CalendarView: React.FC = () => {
               visits={filteredVisits}
               caregiverColorMap={caregiverColorMap}
               onSelectVisit={(visit) => {
-                setSelectedVisitId(visit.id);
                 setSelectedVisitForAction(visit);
               }}
               onReassignVisit={(visit) => setReassignVisit(visit)}
@@ -1729,21 +1709,6 @@ export const CalendarView: React.FC = () => {
           onViewDetails={(id) => {
             Promise.resolve(navigate(`/visits/${id}`)).catch(() => {});
           }}
-        />
-      )}
-
-      {/* Visit details side panel */}
-      {selectedVisitId != null && !selectedVisitForAction && (
-        <VisitDetailsPanel
-          visitId={selectedVisitId}
-          onClose={closePanel}
-          onPrevious={selectedIndex > 0 ? goPrevious : undefined}
-          onNext={
-            selectedIndex >= 0 && selectedIndex < orderedEvents.length - 1 ? goNext : undefined
-          }
-          positionLabel={
-            selectedIndex >= 0 ? `${selectedIndex + 1} of ${orderedEvents.length}` : undefined
-          }
         />
       )}
 

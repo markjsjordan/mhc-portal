@@ -316,8 +316,9 @@ describe('CalendarView', () => {
     const eventElement = screen.getByTestId('calendar-event-visit-1');
     await user.click(eventElement);
 
-    // Modal opens with visit details
+    // Modal opens with visit details and does not mount VisitDetailsPanel
     expect(screen.getByTestId('visit-action-modal')).toBeInTheDocument();
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
     expect(screen.getByText('Eleanor Vance')).toBeInTheDocument();
     expect(screen.getByText('Personal Care')).toBeInTheDocument();
 
@@ -335,6 +336,28 @@ describe('CalendarView', () => {
       expect(mockCheckConflicts).toHaveBeenCalledWith('visit-1', 'cg-1');
       expect(mockAssignCaregiver).toHaveBeenCalledWith('visit-1', 'cg-1', false);
     });
+
+    // Modal closes cleanly without mounting a duplicate VisitDetailsPanel drawer
+    await waitFor(() => {
+      expect(screen.queryByTestId('visit-action-modal')).not.toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
+  });
+
+  it('closes visit-action-modal without opening a second VisitDetailsPanel drawer (wdvf3ae4x8)', async () => {
+    const user = userEvent.setup();
+    render(<CalendarView />);
+
+    await user.click(screen.getByTestId('calendar-event-visit-1'));
+    expect(screen.getByTestId('visit-action-modal')).toBeInTheDocument();
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
+
+    // Click the modal close (X) button
+    const closeButton = screen.getByRole('button', { name: /close/i });
+    await user.click(closeButton);
+
+    expect(screen.queryByTestId('visit-action-modal')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
   });
 
   it('navigates to full visit details from the quick action modal', async () => {
