@@ -32,6 +32,29 @@ export interface EmergencyContact {
   notes?: string;
 }
 
+export interface MedicalDiagnosis {
+  code?: string;
+  description: string;
+  isPrimary?: boolean;
+  notes?: string;
+}
+
+export interface ClientAssessmentData {
+  adls?: Record<string, string>;
+  iadls?: Record<string, string>;
+  mobility?: string;
+  cognitive?: string;
+  conditions?: string[];
+  medicalDiagnoses?: MedicalDiagnosis[];
+  medications?: Array<{
+    name: string;
+    dosage: string;
+    frequency: string;
+  }>;
+  allergies?: string[];
+  dietaryNeeds?: string;
+}
+
 export interface Client {
   id: string;
   organizationId: string;
@@ -49,6 +72,7 @@ export interface Client {
   preferredContactMethod?: ContactMethod;
   primaryAddress: Address;
   emergencyContacts: EmergencyContact[];
+  assessmentData?: ClientAssessmentData;
   status: ClientStatus;
   intakeDate?: string;
   dischargeDate?: string;
@@ -70,6 +94,7 @@ export interface CreateClientInput {
   email?: string;
   primaryAddress?: Address;
   emergencyContacts?: EmergencyContact[];
+  assessmentData?: ClientAssessmentData;
   status?: ClientStatus;
 }
 
@@ -85,6 +110,7 @@ export interface UpdateClientInput {
   email?: string;
   primaryAddress?: Address;
   emergencyContacts?: EmergencyContact[];
+  assessmentData?: ClientAssessmentData;
   status?: ClientStatus;
 }
 

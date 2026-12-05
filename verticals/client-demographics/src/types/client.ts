@@ -263,6 +263,7 @@ export interface Client extends Entity, SoftDeletable {
   pharmacy?: Pharmacy;
   insurance?: Insurance[];
   medicalRecordNumber?: string;
+  assessmentData?: ClientAssessmentData;
 
   // Service information
   programs: ProgramEnrollment[];
@@ -498,6 +499,29 @@ export interface Allergy {
   notes?: string;
 }
 
+export interface MedicalDiagnosis {
+  code?: string; // Optional ICD-10-CM code (e.g., "I10", "E11.9")
+  description: string;
+  isPrimary?: boolean;
+  notes?: string;
+}
+
+export interface ClientAssessmentData {
+  adls?: Record<string, string>;
+  iadls?: Record<string, string>;
+  mobility?: string;
+  cognitive?: string;
+  conditions?: string[];
+  medicalDiagnoses?: MedicalDiagnosis[];
+  medications?: Array<{
+    name: string;
+    dosage: string;
+    frequency: string;
+  }>;
+  allergies?: string[];
+  dietaryNeeds?: string;
+}
+
 /**
  * Client creation input (subset of full Client)
  */
@@ -514,6 +538,7 @@ export interface CreateClientInput {
   email?: string;
   primaryAddress?: Address;
   emergencyContacts?: EmergencyContact[];
+  assessmentData?: ClientAssessmentData;
   referralSource?: string;
   intakeDate?: Date;
   status?: ClientStatus;
@@ -536,6 +561,7 @@ export interface UpdateClientInput {
   emergencyContacts?: EmergencyContact[];
   authorizedContacts?: AuthorizedContact[];
   riskFlags?: RiskFlag[];
+  assessmentData?: ClientAssessmentData;
   status?: ClientStatus;
   notes?: string;
 }

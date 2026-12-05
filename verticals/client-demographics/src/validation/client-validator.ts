@@ -40,6 +40,35 @@ const emergencyContactSchema = z.object({
   notes: z.string().optional(),
 });
 
+export const medicalDiagnosisSchema = z.object({
+  code: z.string().trim().max(20, 'ICD-10 code must be 20 characters or fewer').optional(),
+  description: z.string().trim().min(1, 'Diagnosis description is required').max(300),
+  isPrimary: z.boolean().optional(),
+  notes: z.string().trim().max(1000).optional(),
+});
+
+export const assessmentDataSchema = z
+  .object({
+    adls: z.record(z.string(), z.string()).optional(),
+    iadls: z.record(z.string(), z.string()).optional(),
+    mobility: z.string().max(100).optional(),
+    cognitive: z.string().max(100).optional(),
+    conditions: z.array(z.string().max(200)).optional(),
+    medicalDiagnoses: z.array(medicalDiagnosisSchema).optional(),
+    medications: z
+      .array(
+        z.object({
+          name: z.string().max(200),
+          dosage: z.string().max(100),
+          frequency: z.string().max(100),
+        })
+      )
+      .optional(),
+    allergies: z.array(z.string().max(200)).optional(),
+    dietaryNeeds: z.string().max(1000).optional(),
+  })
+  .passthrough();
+
 const createClientSchema = z.object({
   organizationId: uuidSchema,
   branchId: uuidSchema.optional(),
@@ -59,6 +88,7 @@ const createClientSchema = z.object({
   email: z.string().email().optional(),
   primaryAddress: addressSchema.optional(),
   emergencyContacts: z.array(emergencyContactSchema).optional(),
+  assessmentData: assessmentDataSchema.optional(),
   referralSource: z.string().max(200).optional(),
   intakeDate: z.coerce.date().optional(),
   status: z
@@ -87,6 +117,7 @@ const updateClientSchema = z
     email: z.string().email().optional(),
     primaryAddress: addressSchema.optional(),
     emergencyContacts: z.array(emergencyContactSchema).optional(),
+    assessmentData: assessmentDataSchema.optional(),
     status: z
       .enum([
         'INQUIRY',

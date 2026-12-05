@@ -14,7 +14,7 @@ const US_50_STATE_CODES = [
   'SD','TN','TX','UT','VT','VA','WA','WV','WI','WY',
 ] as const;
 const INTAKE_STATES = US_STATES.filter((s) => (US_50_STATE_CODES as readonly string[]).includes(s.code));
-import type { Client } from '@/verticals/client-demographics/types/client';
+import type { Client, ClientAssessmentData, MedicalDiagnosis } from '@/verticals/client-demographics/types/client';
 import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
 import {
@@ -101,6 +101,7 @@ interface IntakeData {
   mobility: 'ambulatory' | 'walker' | 'wheelchair' | 'bedbound';
   cognitive: 'normal' | 'mild' | 'moderate' | 'severe';
   conditions: string[];
+  medicalDiagnoses: MedicalDiagnosis[];
   medications: Array<{
     name: string;
     dosage: string;
@@ -182,6 +183,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
       medications: [],
       allergies: [],
       conditions: [],
+      medicalDiagnoses: [],
       tasks: [],
       preferredTimes: [],
       serviceTypes: [],
@@ -236,6 +238,55 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
       ...prev,
       medications: [...(prev.medications ?? []), { name: '', dosage: '', frequency: '' }],
     }));
+  };
+
+  const addMedicalDiagnosis = () => {
+    setIntakeData((prev) => {
+      const existing = prev.medicalDiagnoses ?? [];
+      return {
+        ...prev,
+        medicalDiagnoses: [
+          ...existing,
+          { code: '', description: '', isPrimary: existing.length === 0, notes: '' },
+        ],
+      };
+    });
+  };
+
+  const removeMedicalDiagnosis = (index: number) => {
+    setIntakeData((prev) => {
+      const next = (prev.medicalDiagnoses ?? []).filter((_, i) => i !== index);
+      return { ...prev, medicalDiagnoses: next };
+    });
+  };
+
+  const updateMedicalDiagnosis = (
+    index: number,
+    field: 'code' | 'description' | 'notes',
+    value: string
+  ) => {
+    setIntakeData((prev) => {
+      const next = [...(prev.medicalDiagnoses ?? [])];
+      if (next[index]) {
+        next[index] = { ...next[index], [field]: value };
+      }
+      return { ...prev, medicalDiagnoses: next };
+    });
+  };
+
+  const setPrimaryMedicalDiagnosis = (index: number, isPrimary: boolean) => {
+    setIntakeData((prev) => {
+      const next = (prev.medicalDiagnoses ?? []).map((diag, i) => {
+        let nextPrimary = diag.isPrimary;
+        if (i === index) {
+          nextPrimary = isPrimary;
+        } else if (isPrimary) {
+          nextPrimary = false;
+        }
+        return { ...diag, isPrimary: nextPrimary };
+      });
+      return { ...prev, medicalDiagnoses: next };
+    });
   };
 
   const toggleTask = (task: string) => {
@@ -396,6 +447,29 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
         canMakeHealthcareDecisions: false,
       }));
 
+    const medicalDiagnosesInput: MedicalDiagnosis[] = (intakeData.medicalDiagnoses ?? [])
+      .filter((d) => d.description.trim() !== '')
+      .map((d) => ({
+        ...(blankToUndefined(d.code) ? { code: blankToUndefined(d.code) } : {}),
+        description: d.description.trim(),
+        ...(d.isPrimary !== undefined ? { isPrimary: d.isPrimary } : {}),
+        ...(blankToUndefined(d.notes) ? { notes: blankToUndefined(d.notes) } : {}),
+      }));
+
+    const assessmentDataInput: ClientAssessmentData = {
+      adls: intakeData.adls,
+      iadls: intakeData.iadls,
+      mobility: intakeData.mobility,
+      cognitive: intakeData.cognitive,
+      conditions: intakeData.conditions ?? [],
+      medicalDiagnoses: medicalDiagnosesInput,
+      medications: (intakeData.medications ?? []).filter((m) => m.name.trim() !== ''),
+      allergies: intakeData.allergies ?? [],
+      ...(blankToUndefined(intakeData.dietaryNeeds)
+        ? { dietaryNeeds: blankToUndefined(intakeData.dietaryNeeds) }
+        : {}),
+    };
+
     try {
       if (isEditMode && clientId) {
         // Update mode
@@ -407,6 +481,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
           primaryPhone: phoneInput,
           primaryAddress: addressInput,
           emergencyContacts: emergencyContactsInput,
+          assessmentData: assessmentDataInput,
         };
 
         const updatedClient = await updateClient.mutateAsync({
@@ -431,6 +506,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
           primaryPhone: phoneInput,
           primaryAddress: addressInput,
           emergencyContacts: emergencyContactsInput,
+          assessmentData: assessmentDataInput,
           status: 'PENDING_INTAKE',
         };
 
@@ -903,6 +979,93 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                   </Select>
                 </div>
               </div>
+            </div>
+
+            <div className="mb-8 md:mb-10">
+              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
+                Medical Diagnoses
+              </h3>
+              {(intakeData.medicalDiagnoses ?? []).map((diagnosis, index) => (
+                <div
+                  key={index}
+                  className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-3"
+                >
+                  <div className="flex flex-col md:flex-row gap-3 md:gap-4">
+                    <div className="w-full md:w-36 shrink-0">
+                      <Label htmlFor={`diag-code-${index}`} className="block text-xs font-medium text-gray-500 mb-1">
+                        ICD-10 Code (optional)
+                      </Label>
+                      <Input
+                        id={`diag-code-${index}`}
+                        type="text"
+                        className="w-full min-h-[44px]"
+                        value={diagnosis.code ?? ''}
+                        onChange={(e) => updateMedicalDiagnosis(index, 'code', e.target.value)}
+                        placeholder="e.g., I10"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <Label htmlFor={`diag-desc-${index}`} className="block text-xs font-medium text-gray-500 mb-1">
+                        Diagnosis Description *
+                      </Label>
+                      <Input
+                        id={`diag-desc-${index}`}
+                        type="text"
+                        className="w-full min-h-[44px]"
+                        value={diagnosis.description}
+                        onChange={(e) => updateMedicalDiagnosis(index, 'description', e.target.value)}
+                        placeholder="e.g., Essential hypertension"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <Label htmlFor={`diag-notes-${index}`} className="block text-xs font-medium text-gray-500 mb-1">
+                        Notes (optional)
+                      </Label>
+                      <Input
+                        id={`diag-notes-${index}`}
+                        type="text"
+                        className="w-full min-h-[44px]"
+                        value={diagnosis.notes ?? ''}
+                        onChange={(e) => updateMedicalDiagnosis(index, 'notes', e.target.value)}
+                        placeholder="Clinical notes or onset details"
+                      />
+                    </div>
+                    <div className="flex items-center gap-4 pt-2 sm:pt-5">
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id={`diag-primary-${index}`}
+                          checked={Boolean(diagnosis.isPrimary)}
+                          onCheckedChange={(checked) =>
+                            setPrimaryMedicalDiagnosis(index, checked === true)
+                          }
+                        />
+                        <Label htmlFor={`diag-primary-${index}`} className="text-sm cursor-pointer">
+                          Primary
+                        </Label>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-red-600 hover:text-red-700 hover:bg-red-50 min-h-[44px]"
+                        onClick={() => removeMedicalDiagnosis(index)}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto min-h-[44px]"
+                onClick={addMedicalDiagnosis}
+              >
+                + Add Diagnosis
+              </Button>
             </div>
 
             <div className="mb-4">

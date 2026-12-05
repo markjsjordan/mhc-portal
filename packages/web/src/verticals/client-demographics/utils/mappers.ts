@@ -1,4 +1,4 @@
-import type { Client } from '../types/client';
+import type { Client, MedicalDiagnosis } from '../types/client';
 
 type BathingLevel = 'independent' | 'assistance' | 'dependent';
 
@@ -62,6 +62,7 @@ export interface IntakeData {
   mobility: 'ambulatory' | 'walker' | 'wheelchair' | 'bedbound';
   cognitive: 'normal' | 'mild' | 'moderate' | 'severe';
   conditions: string[];
+  medicalDiagnoses: MedicalDiagnosis[];
   medications: Array<{
     name: string;
     dosage: string;
@@ -110,6 +111,8 @@ export interface IntakeData {
  * Handles type conversions and provides sensible defaults for missing fields
  */
 export function mapClientToIntakeData(client: Client): Partial<IntakeData> {
+  const assessment = client.assessmentData;
+
   return {
     // Demographics
     firstName: client.firstName,
@@ -152,25 +155,26 @@ export function mapClientToIntakeData(client: Client): Partial<IntakeData> {
       validTo: '',
     },
     adls: {
-      bathing: 'independent',
-      dressing: 'independent',
-      toileting: 'independent',
-      transferring: 'independent',
-      feeding: 'independent',
+      bathing: (assessment?.adls?.bathing as BathingLevel | undefined) ?? 'independent',
+      dressing: (assessment?.adls?.dressing as BathingLevel | undefined) ?? 'independent',
+      toileting: (assessment?.adls?.toileting as BathingLevel | undefined) ?? 'independent',
+      transferring: (assessment?.adls?.transferring as BathingLevel | undefined) ?? 'independent',
+      feeding: (assessment?.adls?.feeding as BathingLevel | undefined) ?? 'independent',
     },
     iadls: {
-      housekeeping: 'independent',
-      laundry: 'independent',
-      mealPrep: 'independent',
-      medication: 'independent',
-      transportation: 'independent',
+      housekeeping: (assessment?.iadls?.housekeeping as BathingLevel | undefined) ?? 'independent',
+      laundry: (assessment?.iadls?.laundry as BathingLevel | undefined) ?? 'independent',
+      mealPrep: (assessment?.iadls?.mealPrep as BathingLevel | undefined) ?? 'independent',
+      medication: (assessment?.iadls?.medication as BathingLevel | undefined) ?? 'independent',
+      transportation: (assessment?.iadls?.transportation as BathingLevel | undefined) ?? 'independent',
     },
-    mobility: 'ambulatory',
-    cognitive: 'normal',
-    conditions: [],
-    medications: [],
-    allergies: [],
-    dietaryNeeds: '',
+    mobility: (assessment?.mobility as IntakeData['mobility'] | undefined) ?? 'ambulatory',
+    cognitive: (assessment?.cognitive as IntakeData['cognitive'] | undefined) ?? 'normal',
+    conditions: assessment?.conditions ?? [],
+    medicalDiagnoses: assessment?.medicalDiagnoses ?? [],
+    medications: assessment?.medications ?? [],
+    allergies: assessment?.allergies ?? [],
+    dietaryNeeds: assessment?.dietaryNeeds ?? '',
     serviceTypes: [],
     visitFrequency: 'weekly' as const,
     visitDuration: 1,

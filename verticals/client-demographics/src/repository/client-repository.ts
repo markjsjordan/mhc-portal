@@ -227,6 +227,19 @@ export class ClientRepository extends Repository<Client> {
     if (customFields !== undefined && customFields !== null) {
       entity.customFields = this.parseJsonField(customFields) as typeof entity.customFields;
     }
+
+    const assessmentData = row['assessment_data'];
+    if (assessmentData !== undefined && assessmentData !== null) {
+      entity.assessmentData = this.parseJsonField(assessmentData) as typeof entity.assessmentData;
+    } else if (
+      entity.customFields &&
+      typeof entity.customFields === 'object' &&
+      'assessmentData' in entity.customFields &&
+      entity.customFields['assessmentData'] !== undefined &&
+      entity.customFields['assessmentData'] !== null
+    ) {
+      entity.assessmentData = entity.customFields['assessmentData'] as typeof entity.assessmentData;
+    }
   }
 
   /**
@@ -346,8 +359,13 @@ export class ClientRepository extends Repository<Client> {
     if (entity.dischargeReason !== undefined) row['discharge_reason'] = entity.dischargeReason;
     if (entity.referralSource !== undefined) row['referral_source'] = entity.referralSource;
     if (entity.notes !== undefined) row['notes'] = entity.notes;
-    if (entity.customFields !== undefined)
-      row['custom_fields'] = JSON.stringify(entity.customFields);
+    if (entity.customFields !== undefined || entity.assessmentData !== undefined) {
+      const mergedCustomFields: Record<string, unknown> = {
+        ...(entity.customFields ?? {}),
+        ...(entity.assessmentData !== undefined ? { assessmentData: entity.assessmentData } : {}),
+      };
+      row['custom_fields'] = JSON.stringify(mergedCustomFields);
+    }
   }
 
   /**

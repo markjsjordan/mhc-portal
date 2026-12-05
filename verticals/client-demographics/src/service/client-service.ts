@@ -160,6 +160,7 @@ export class ClientService {
     if (input.primaryPhone !== undefined) client.primaryPhone = input.primaryPhone;
     if (input.email !== undefined) client.email = input.email;
     if (input.referralSource !== undefined) client.referralSource = input.referralSource;
+    if (input.assessmentData !== undefined) client.assessmentData = input.assessmentData;
 
     // Create in database
     const created = await this.repository.create(client, context);
@@ -301,6 +302,14 @@ export class ClientService {
         console.error('Geocoding error during client update:', error);
         (updates as Partial<Client>).geocodingFailed = true;
       }
+    }
+
+    // Preserve existing customFields when updating assessmentData
+    if (updates.assessmentData !== undefined) {
+      (updates as Partial<Client>).customFields = {
+        ...(existing.customFields ?? {}),
+        assessmentData: updates.assessmentData,
+      };
     }
 
     // Apply updates

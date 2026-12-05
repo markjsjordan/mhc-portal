@@ -248,6 +248,68 @@ describe('ClientValidator', () => {
         expect.objectContaining({ path: 'email', message: expect.stringContaining('email') })
       );
     });
+
+    it('should validate update input with structured medicalDiagnoses in assessmentData', () => {
+      const validInput: UpdateClientInput = {
+        assessmentData: {
+          mobility: 'walker',
+          cognitive: 'mild',
+          conditions: ['Hypertension'],
+          medicalDiagnoses: [
+            {
+              code: 'I10',
+              description: 'Essential (primary) hypertension',
+              isPrimary: true,
+              notes: 'Controlled with medication',
+            },
+            {
+              description: 'Type 2 diabetes mellitus',
+              isPrimary: false,
+            },
+          ],
+        },
+      };
+
+      const result = validator.validateUpdate(validInput);
+
+      expect(result.success).toBe(true);
+    });
+
+    it('should remain backwards-compatible with assessmentData containing only conditions', () => {
+      const legacyInput: UpdateClientInput = {
+        assessmentData: {
+          conditions: ['Arthritis', 'COPD'],
+        },
+      };
+
+      const result = validator.validateUpdate(legacyInput);
+
+      expect(result.success).toBe(true);
+    });
+
+    it('should reject medicalDiagnosis with blank description', () => {
+      const invalidInput: UpdateClientInput = {
+        assessmentData: {
+          medicalDiagnoses: [
+            {
+              code: 'I10',
+              description: '   ',
+              isPrimary: true,
+            },
+          ],
+        },
+      };
+
+      const result = validator.validateUpdate(invalidInput);
+
+      expect(result.success).toBe(false);
+      expect(result.errors).toContainEqual(
+        expect.objectContaining({
+          path: 'assessmentData.medicalDiagnoses.0.description',
+          message: 'Diagnosis description is required',
+        })
+      );
+    });
   });
 
   describe('validateSSN', () => {
