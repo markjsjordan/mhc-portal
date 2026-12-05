@@ -279,6 +279,7 @@ export interface Client extends Entity, SoftDeletable {
   // Risk and safety
   riskFlags: RiskFlag[];
   allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   specialInstructions?: string;
   accessInstructions?: string;
 
@@ -515,6 +516,21 @@ export interface Allergy {
   notes?: string;
 }
 
+export type CodeStatus =
+  | 'full_code'
+  | 'dnr'
+  | 'dni'
+  | 'dnr_dni'
+  | 'comfort_care'
+  | 'unknown';
+
+export interface MedicalDiagnosis {
+  code?: string; // Optional ICD-10-CM code (e.g., "I10", "E11.9")
+  description: string;
+  isPrimary?: boolean;
+  notes?: string;
+}
+
 export interface ClientConsents {
   careAgreement: boolean;
   hipaa: boolean;
@@ -551,9 +567,13 @@ export interface ClientAssessmentData {
   mobility?: 'ambulatory' | 'walker' | 'wheelchair' | 'bedbound';
   cognitive?: 'normal' | 'mild' | 'moderate' | 'severe';
   conditions?: string[];
+  medicalDiagnoses?: MedicalDiagnosis[];
   medications?: Array<{ name: string; dosage: string; frequency: string }>;
   allergies?: string[];
+  noKnownAllergies?: boolean;
   dietaryNeeds?: string;
+  codeStatus?: CodeStatus;
+  codeStatusNotes?: string;
 }
 
 export interface ClientCarePlanSummary {
@@ -586,6 +606,8 @@ export interface CreateClientInput {
   email?: string;
   primaryAddress?: Address;
   emergencyContacts?: EmergencyContact[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   referralSource?: string;
   intakeDate?: Date;
   status?: ClientStatus;
@@ -615,6 +637,8 @@ export interface UpdateClientInput {
   emergencyContacts?: EmergencyContact[];
   authorizedContacts?: AuthorizedContact[];
   riskFlags?: RiskFlag[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   status?: ClientStatus;
   dischargeDate?: Date;
   dischargeReason?: string;

@@ -402,4 +402,148 @@ describe('ClientValidator', () => {
       expect(updateResult.success).toBe(true);
     });
   });
+
+  describe('1.6.0 Care Assessment validation (codeStatus, medicalDiagnoses, allergies/NKDA)', () => {
+    const baseCreateInput: CreateClientInput = {
+      organizationId: '123e4567-e89b-12d3-a456-426614174000',
+      branchId: '123e4567-e89b-12d3-a456-426614174001',
+      firstName: 'Jane',
+      lastName: 'Doe',
+      dateOfBirth: new Date('1950-01-01'),
+      primaryAddress: {
+        type: 'HOME',
+        line1: '123 Main St',
+        city: 'Austin',
+        state: 'TX',
+        postalCode: '78701',
+        country: 'US',
+      },
+    };
+
+    it('should accept valid codeStatus and codeStatusNotes on create and update', () => {
+      const createRes = validator.validateCreate({
+        ...baseCreateInput,
+        assessmentData: {
+          codeStatus: 'dnr_dni',
+          codeStatusNotes: 'Signed Texas OOH-DNR on file in kitchen',
+        },
+      });
+      expect(createRes.success).toBe(true);
+
+      const updateRes = validator.validateUpdate({
+        assessmentData: {
+          codeStatus: 'comfort_care',
+          codeStatusNotes: 'Hospice comfort measures only',
+        },
+      });
+      expect(updateRes.success).toBe(true);
+    });
+
+    it('should reject invalid codeStatus value or overly long codeStatusNotes', () => {
+      const invalidCode = validator.validateUpdate({
+        assessmentData: {
+          codeStatus: 'invalid_status' as never,
+        },
+      });
+      expect(invalidCode.success).toBe(false);
+
+      const longNotes = validator.validateUpdate({
+        assessmentData: {
+          codeStatus: 'dnr',
+          codeStatusNotes: 'x'.repeat(1001),
+        },
+      });
+      expect(longNotes.success).toBe(false);
+    });
+
+    it('should accept valid medicalDiagnoses array on create and update', () => {
+      const res = validator.validateCreate({
+        ...baseCreateInput,
+        assessmentData: {
+          medicalDiagnoses: [
+            { code: 'I10', description: 'Essential (primary) hypertension', isPrimary: true },
+            { code: 'E11.9', description: 'Type 2 diabetes mellitus without complications', isPrimary: false, notes: 'Diet controlled' },
+          ],
+        },
+      });
+      expect(res.success).toBe(true);
+    });
+
+    it('should reject medicalDiagnosis with empty description or oversized ICD-10 code', () => {
+      const emptyDesc = validator.validateUpdate({
+        assessmentData: {
+          medicalDiagnoses: [{ code: 'I10', description: '   ' }],
+        },
+      });
+      expect(emptyDesc.success).toBe(false);
+
+      const longCode = validator.validateUpdate({
+        assessmentData: {
+          medicalDiagnoses: [{ code: 'X'.repeat(21), description: 'Hypertension' }],
+        },
+      });
+      expect(longCode.success).toBe(false);
+    });
+
+    it('should accept structured allergies or NKDA independently', () => {
+      const withAllergies = validator.validateCreate({
+        ...baseCreateInput,
+        allergies: [
+          {
+            id: 'alg-1',
+            allergen: 'Penicillin',
+            type: 'MEDICATION',
+            reaction: 'Anaphylaxis',
+            severity: 'LIFE_THREATENING',
+          },
+        ],
+        noKnownAllergies: false,
+      });
+      expect(withAllergies.success).toBe(true);
+
+      const withNkda = validator.validateCreate({
+        ...baseCreateInput,
+        allergies: [],
+        noKnownAllergies: true,
+      });
+      expect(withNkda.success).toBe(true);
+    });
+
+    it('should reject setting NKDA=true when active allergies are present', () => {
+      const createConflict = validator.validateCreate({
+        ...baseCreateInput,
+        noKnownAllergies: true,
+        allergies: [
+          {
+            id: 'alg-1',
+            allergen: 'Latex',
+            type: 'ENVIRONMENTAL',
+            reaction: 'Rash',
+            severity: 'MODERATE',
+          },
+        ],
+      });
+      expect(createConflict.success).toBe(false);
+      expect(createConflict.errors).toContainEqual(
+        expect.objectContaining({
+          path: 'noKnownAllergies',
+          message: expect.stringContaining('NKDA'),
+        })
+      );
+
+      const updateConflict = validator.validateUpdate({
+        noKnownAllergies: true,
+        allergies: [
+          {
+            id: 'alg-2',
+            allergen: 'Peanuts',
+            type: 'FOOD',
+            reaction: 'Hives',
+            severity: 'SEVERE',
+          },
+        ],
+      });
+      expect(updateConflict.success).toBe(false);
+    });
+  });
 });

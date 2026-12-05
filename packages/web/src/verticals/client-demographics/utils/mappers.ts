@@ -1,4 +1,4 @@
-import type { Client } from '../types/client';
+import type { Allergy, Client, CodeStatus, MedicalDiagnosis } from '../types/client';
 
 type BathingLevel = 'independent' | 'assistance' | 'dependent';
 
@@ -71,13 +71,18 @@ export interface IntakeData {
   mobility: 'ambulatory' | 'walker' | 'wheelchair' | 'bedbound';
   cognitive: 'normal' | 'mild' | 'moderate' | 'severe';
   conditions: string[];
+  medicalDiagnoses: MedicalDiagnosis[];
   medications: Array<{
     name: string;
     dosage: string;
     frequency: string;
   }>;
   allergies: string[];
+  allergyDetails: Allergy[];
+  noKnownAllergies: boolean;
   dietaryNeeds: string;
+  codeStatus: CodeStatus | '';
+  codeStatusNotes: string;
 
   // Step 3: Care Plan
   serviceTypes: string[];
@@ -202,9 +207,24 @@ export function mapClientToIntakeData(client: Client | ClientWire): Partial<Inta
     mobility: client.assessmentData?.mobility ?? 'ambulatory',
     cognitive: client.assessmentData?.cognitive ?? 'normal',
     conditions: client.assessmentData?.conditions ?? [],
+    medicalDiagnoses: client.assessmentData?.medicalDiagnoses ?? [],
     medications: client.assessmentData?.medications ?? [],
-    allergies: client.assessmentData?.allergies ?? [],
+    allergies:
+      client.assessmentData?.allergies ??
+      (client.allergies ? client.allergies.map((a) => a.allergen) : []),
+    allergyDetails: (client.allergies ?? []).map((a) => ({
+      ...(a.id !== undefined ? { id: a.id } : {}),
+      allergen: a.allergen,
+      type: a.type ?? 'OTHER',
+      reaction: a.reaction ?? '',
+      severity: a.severity ?? 'MODERATE',
+      ...(a.notes !== undefined ? { notes: a.notes } : {}),
+    })),
+    noKnownAllergies:
+      client.noKnownAllergies ?? client.assessmentData?.noKnownAllergies ?? false,
     dietaryNeeds: client.assessmentData?.dietaryNeeds ?? '',
+    codeStatus: client.assessmentData?.codeStatus ?? '',
+    codeStatusNotes: client.assessmentData?.codeStatusNotes ?? '',
     // Lane 4: Care Plan
     serviceTypes: client.carePlanSummary?.serviceTypes ?? [],
     visitFrequency: client.carePlanSummary?.visitFrequency ?? '',

@@ -83,40 +83,74 @@ const authorizationInfoSchema = z.object({
 
 const adlLevelSchema = z.enum(['independent', 'assistance', 'dependent']);
 
-const assessmentDataSchema = z.object({
-  adls: z
-    .object({
-      bathing: adlLevelSchema.optional(),
-      dressing: adlLevelSchema.optional(),
-      toileting: adlLevelSchema.optional(),
-      transferring: adlLevelSchema.optional(),
-      feeding: adlLevelSchema.optional(),
-    })
-    .optional(),
-  iadls: z
-    .object({
-      housekeeping: adlLevelSchema.optional(),
-      laundry: adlLevelSchema.optional(),
-      mealPrep: adlLevelSchema.optional(),
-      medication: adlLevelSchema.optional(),
-      transportation: adlLevelSchema.optional(),
-    })
-    .optional(),
-  mobility: z.enum(['ambulatory', 'walker', 'wheelchair', 'bedbound']).optional(),
-  cognitive: z.enum(['normal', 'mild', 'moderate', 'severe']).optional(),
-  conditions: z.array(z.string()).optional(),
-  medications: z
-    .array(
-      z.object({
-        name: z.string(),
-        dosage: z.string(),
-        frequency: z.string(),
-      })
-    )
-    .optional(),
-  allergies: z.array(z.string()).optional(),
-  dietaryNeeds: z.string().optional(),
+export const codeStatusSchema = z.enum([
+  'full_code',
+  'dnr',
+  'dni',
+  'dnr_dni',
+  'comfort_care',
+  'unknown',
+]);
+
+export const medicalDiagnosisSchema = z.object({
+  code: z.string().trim().max(20, 'ICD-10 code must be 20 characters or fewer').optional(),
+  description: z.string().trim().min(1, 'Diagnosis description is required').max(300),
+  isPrimary: z.boolean().optional(),
+  notes: z.string().trim().max(1000).optional(),
 });
+
+export const allergySchema = z.object({
+  id: z.string().min(1).optional(),
+  allergen: z.string().trim().min(1, 'Allergen name required').max(200),
+  type: z.enum(['MEDICATION', 'FOOD', 'ENVIRONMENTAL', 'OTHER']).default('OTHER'),
+  reaction: z.string().trim().max(500).default(''),
+  severity: z.enum(['MILD', 'MODERATE', 'SEVERE', 'LIFE_THREATENING']).default('MODERATE'),
+  notes: z.string().max(1000).optional(),
+});
+
+export const assessmentDataSchema = z
+  .object({
+    adls: z
+      .object({
+        bathing: adlLevelSchema.optional(),
+        dressing: adlLevelSchema.optional(),
+        toileting: adlLevelSchema.optional(),
+        transferring: adlLevelSchema.optional(),
+        feeding: adlLevelSchema.optional(),
+      })
+      .optional(),
+    iadls: z
+      .object({
+        housekeeping: adlLevelSchema.optional(),
+        laundry: adlLevelSchema.optional(),
+        mealPrep: adlLevelSchema.optional(),
+        medication: adlLevelSchema.optional(),
+        transportation: adlLevelSchema.optional(),
+      })
+      .optional(),
+    mobility: z.enum(['ambulatory', 'walker', 'wheelchair', 'bedbound']).optional(),
+    cognitive: z.enum(['normal', 'mild', 'moderate', 'severe']).optional(),
+    conditions: z.array(z.string()).optional(),
+    medicalDiagnoses: z.array(medicalDiagnosisSchema).optional(),
+    medications: z
+      .array(
+        z.object({
+          name: z.string(),
+          dosage: z.string(),
+          frequency: z.string(),
+        })
+      )
+      .optional(),
+    allergies: z.array(z.string()).optional(),
+    noKnownAllergies: z.boolean().optional(),
+    dietaryNeeds: z.string().optional(),
+    codeStatus: codeStatusSchema.optional(),
+    codeStatusNotes: z
+      .string()
+      .max(1000, 'Code status notes must be 1000 characters or fewer')
+      .optional(),
+  })
+  .passthrough();
 
 const carePlanSummarySchema = z.object({
   serviceTypes: z.array(z.string()).optional(),
@@ -159,6 +193,8 @@ const createClientSchema = z.object({
   email: z.string().email().optional(),
   primaryAddress: addressSchema,
   emergencyContacts: z.array(emergencyContactSchema).optional(),
+  allergies: z.array(allergySchema).optional(),
+  noKnownAllergies: z.boolean().optional(),
   referralSource: z.string().max(200).optional(),
   intakeDate: z.coerce.date().optional(),
   status: z
@@ -179,7 +215,13 @@ const createClientSchema = z.object({
   assessmentData: assessmentDataSchema.optional(),
   carePlanSummary: carePlanSummarySchema.optional(),
   visitSchedule: visitScheduleSchema.optional(),
-});
+}).refine(
+  (data) => !(data.noKnownAllergies === true && data.allergies && data.allergies.length > 0),
+  {
+    message: 'Cannot mark No Known Allergies (NKDA) while active allergies are listed',
+    path: ['noKnownAllergies'],
+  }
+);
 
 const updateClientSchema = z
   .object({
@@ -194,6 +236,8 @@ const updateClientSchema = z
     email: z.string().email().optional(),
     primaryAddress: addressSchema.optional(),
     emergencyContacts: z.array(emergencyContactSchema).optional(),
+    allergies: z.array(allergySchema).optional(),
+    noKnownAllergies: z.boolean().optional(),
     status: z
       .enum([
         'INQUIRY',
@@ -216,7 +260,14 @@ const updateClientSchema = z
     dischargeReason: z.string().max(500).optional(),
     notes: z.string().optional(),
   })
-  .partial();
+  .partial()
+  .refine(
+    (data) => !(data.noKnownAllergies === true && data.allergies && data.allergies.length > 0),
+    {
+      message: 'Cannot mark No Known Allergies (NKDA) while active allergies are listed',
+      path: ['noKnownAllergies'],
+    }
+  );
 
 export class ClientValidator {
   validateCreate(input: CreateClientInput): ValidationResult {

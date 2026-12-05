@@ -187,4 +187,48 @@ describe('mapClientToIntakeData', () => {
     expect(withoutCarePlan.visitFrequency).toBe('');
     expect(withoutCarePlan.visitDuration).toBe('');
   });
+
+  it('maps 1.6.0 care assessment fields (codeStatus, medicalDiagnoses, allergyDetails, noKnownAllergies)', () => {
+    const data = mapClientToIntakeData(
+      makeClient({
+        allergies: [
+          {
+            id: 'alg-1',
+            allergen: 'Sulfa',
+            type: 'MEDICATION',
+            reaction: 'Rash',
+            severity: 'SEVERE',
+          },
+        ],
+        noKnownAllergies: false,
+        assessmentData: {
+          codeStatus: 'dnr',
+          codeStatusNotes: 'On file',
+          medicalDiagnoses: [
+            { code: 'I10', description: 'Essential hypertension', isPrimary: true },
+          ],
+        },
+      })
+    );
+
+    expect(data.codeStatus).toBe('dnr');
+    expect(data.codeStatusNotes).toBe('On file');
+    expect(data.medicalDiagnoses).toEqual([
+      { code: 'I10', description: 'Essential hypertension', isPrimary: true },
+    ]);
+    expect(data.allergyDetails).toEqual([
+      {
+        id: 'alg-1',
+        allergen: 'Sulfa',
+        type: 'MEDICATION',
+        reaction: 'Rash',
+        severity: 'SEVERE',
+      },
+    ]);
+    expect(data.noKnownAllergies).toBe(false);
+
+    const nkdaData = mapClientToIntakeData(makeClient({ allergies: [], noKnownAllergies: true }));
+    expect(nkdaData.noKnownAllergies).toBe(true);
+    expect(nkdaData.allergyDetails).toEqual([]);
+  });
 });

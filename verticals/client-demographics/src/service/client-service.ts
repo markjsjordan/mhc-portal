@@ -173,6 +173,13 @@ export class ClientService {
     if (input.assessmentData !== undefined) client.assessmentData = input.assessmentData;
     if (input.carePlanSummary !== undefined) client.carePlanSummary = input.carePlanSummary;
     if (input.visitSchedule !== undefined) client.visitSchedule = input.visitSchedule;
+    if (input.noKnownAllergies === true) {
+      client.noKnownAllergies = true;
+      client.allergies = [];
+    } else {
+      if (input.allergies !== undefined) client.allergies = input.allergies;
+      if (input.noKnownAllergies !== undefined) client.noKnownAllergies = input.noKnownAllergies;
+    }
 
     // Create in database
     const created = await this.repository.create(client, context);
@@ -361,7 +368,23 @@ export class ClientService {
     }
 
     // Apply updates (consents are stored in client_consents, not clients table)
-    const { consents, ...clientUpdates } = updates;
+    const { consents, ...rawClientUpdates } = updates;
+    const clientUpdates: Partial<Client> = { ...rawClientUpdates };
+    if (rawClientUpdates.noKnownAllergies === true) {
+      clientUpdates.allergies = [];
+    } else if (
+      rawClientUpdates.allergies &&
+      rawClientUpdates.allergies.length > 0 &&
+      rawClientUpdates.noKnownAllergies === undefined
+    ) {
+      clientUpdates.noKnownAllergies = false;
+    }
+    if (clientUpdates.noKnownAllergies !== undefined) {
+      clientUpdates.customFields = {
+        ...existing.customFields,
+        noKnownAllergies: clientUpdates.noKnownAllergies,
+      };
+    }
     const updated = await this.repository.update(id, clientUpdates, context);
 
     if (consents !== undefined) {
