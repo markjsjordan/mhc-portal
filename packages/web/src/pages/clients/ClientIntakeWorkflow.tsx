@@ -14,7 +14,7 @@ const US_50_STATE_CODES = [
   'SD','TN','TX','UT','VT','VA','WA','WV','WI','WY',
 ] as const;
 const INTAKE_STATES = US_STATES.filter((s) => (US_50_STATE_CODES as readonly string[]).includes(s.code));
-import type { Client } from '@/verticals/client-demographics/types/client';
+import type { Client, CodeStatus } from '@/verticals/client-demographics/types/client';
 import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
 import {
@@ -108,6 +108,8 @@ interface IntakeData {
   }>;
   allergies: string[];
   dietaryNeeds: string;
+  codeStatus?: CodeStatus;
+  codeStatusNotes?: string;
 
   // Step 3: Care Plan
   serviceTypes: string[];
@@ -396,6 +398,15 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
         canMakeHealthcareDecisions: false,
       }));
 
+    const codeStatusNotes = blankToUndefined(intakeData.codeStatusNotes);
+    const assessmentDataInput =
+      intakeData.codeStatus !== undefined || codeStatusNotes !== undefined
+        ? {
+            ...(intakeData.codeStatus !== undefined ? { codeStatus: intakeData.codeStatus } : {}),
+            ...(codeStatusNotes !== undefined ? { codeStatusNotes } : {}),
+          }
+        : undefined;
+
     try {
       if (isEditMode && clientId) {
         // Update mode
@@ -407,6 +418,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
           primaryPhone: phoneInput,
           primaryAddress: addressInput,
           emergencyContacts: emergencyContactsInput,
+          ...(assessmentDataInput !== undefined ? { assessmentData: assessmentDataInput } : {}),
         };
 
         const updatedClient = await updateClient.mutateAsync({
@@ -431,6 +443,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
           primaryPhone: phoneInput,
           primaryAddress: addressInput,
           emergencyContacts: emergencyContactsInput,
+          ...(assessmentDataInput !== undefined ? { assessmentData: assessmentDataInput } : {}),
           status: 'PENDING_INTAKE',
         };
 
@@ -969,6 +982,47 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
               >
                 + Add Medication
               </Button>
+            </div>
+
+            <div className="mb-8 md:mb-10">
+              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
+                Code Status &amp; Advance Directives
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5">
+                <div className="flex flex-col">
+                  <Label htmlFor="code-status" className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Code Status
+                  </Label>
+                  <Select
+                    value={intakeData.codeStatus ?? undefined}
+                    onValueChange={(val) => updateData('codeStatus', val as CodeStatus)}
+                  >
+                    <SelectTrigger id="code-status" className="w-full min-h-[44px]">
+                      <SelectValue placeholder="Select code status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="full_code">Full Code</SelectItem>
+                      <SelectItem value="dnr">DNR (Do Not Resuscitate)</SelectItem>
+                      <SelectItem value="dni">DNI (Do Not Intubate)</SelectItem>
+                      <SelectItem value="dnr_dni">DNR/DNI</SelectItem>
+                      <SelectItem value="comfort_care">Comfort Care</SelectItem>
+                      <SelectItem value="unknown">Unknown / Not Documented</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex flex-col">
+                  <Label htmlFor="code-status-notes" className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Advance Directive / POLST Notes (Optional)
+                  </Label>
+                  <Textarea
+                    id="code-status-notes"
+                    rows={3}
+                    placeholder="e.g., Signed POLST on refrigerator, healthcare proxy contact..."
+                    value={intakeData.codeStatusNotes ?? ''}
+                    onChange={(e) => updateData('codeStatusNotes', e.target.value)}
+                  />
+                </div>
+              </div>
             </div>
           </div>
         )}

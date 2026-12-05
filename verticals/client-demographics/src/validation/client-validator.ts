@@ -40,6 +40,22 @@ const emergencyContactSchema = z.object({
   notes: z.string().optional(),
 });
 
+const codeStatusSchema = z.enum([
+  'full_code',
+  'dnr',
+  'dni',
+  'dnr_dni',
+  'comfort_care',
+  'unknown',
+]);
+
+export const assessmentDataSchema = z
+  .object({
+    codeStatus: codeStatusSchema.optional(),
+    codeStatusNotes: z.string().max(1000, 'Code status notes must be 1000 characters or fewer').optional(),
+  })
+  .passthrough();
+
 const createClientSchema = z.object({
   organizationId: uuidSchema,
   branchId: uuidSchema.optional(),
@@ -59,6 +75,7 @@ const createClientSchema = z.object({
   email: z.string().email().optional(),
   primaryAddress: addressSchema.optional(),
   emergencyContacts: z.array(emergencyContactSchema).optional(),
+  assessmentData: assessmentDataSchema.optional(),
   referralSource: z.string().max(200).optional(),
   intakeDate: z.coerce.date().optional(),
   status: z
@@ -87,6 +104,7 @@ const updateClientSchema = z
     email: z.string().email().optional(),
     primaryAddress: addressSchema.optional(),
     emergencyContacts: z.array(emergencyContactSchema).optional(),
+    assessmentData: assessmentDataSchema.optional(),
     status: z
       .enum([
         'INQUIRY',

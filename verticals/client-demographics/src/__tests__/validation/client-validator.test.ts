@@ -337,4 +337,87 @@ describe('ClientValidator', () => {
       vi.useRealTimers();
     });
   });
+
+  describe('assessmentData codeStatus validation', () => {
+    const baseCreateInput: CreateClientInput = {
+      organizationId: '123e4567-e89b-12d3-a456-426614174000',
+      branchId: '123e4567-e89b-12d3-a456-426614174001',
+      firstName: 'John',
+      lastName: 'Doe',
+      dateOfBirth: new Date('1950-01-01'),
+    };
+
+    it.each([
+      'full_code',
+      'dnr',
+      'dni',
+      'dnr_dni',
+      'comfort_care',
+      'unknown',
+    ] as const)('accepts valid codeStatus "%s" on create', (codeStatus) => {
+      const result = validator.validateCreate({
+        ...baseCreateInput,
+        assessmentData: {
+          codeStatus,
+          codeStatusNotes: 'POLST on file in kitchen',
+        },
+      });
+
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects invalid codeStatus on create', () => {
+      const result = validator.validateCreate({
+        ...baseCreateInput,
+        assessmentData: {
+          codeStatus: 'invalid_status' as any,
+        },
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.errors).toContainEqual(
+        expect.objectContaining({ path: 'assessmentData.codeStatus' })
+      );
+    });
+
+    it('rejects codeStatusNotes exceeding 1000 characters', () => {
+      const result = validator.validateCreate({
+        ...baseCreateInput,
+        assessmentData: {
+          codeStatus: 'dnr',
+          codeStatusNotes: 'a'.repeat(1001),
+        },
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.errors).toContainEqual(
+        expect.objectContaining({ path: 'assessmentData.codeStatusNotes' })
+      );
+    });
+
+    it('preserves unknown assessmentData properties for backwards compatibility', () => {
+      const result = validator.validateUpdate({
+        assessmentData: {
+          codeStatus: 'dnr_dni',
+          codeStatusNotes: 'Signed directive on file',
+          mobility: 'walker',
+        },
+      });
+
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects invalid codeStatus on update', () => {
+      const result = validator.validateUpdate({
+        assessmentData: {
+          codeStatus: 'no_code' as any,
+        },
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.errors).toContainEqual(
+        expect.objectContaining({ path: 'assessmentData.codeStatus' })
+      );
+    });
+  });
 });

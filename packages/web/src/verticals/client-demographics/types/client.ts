@@ -2,6 +2,13 @@
 export type Gender = 'MALE' | 'FEMALE' | 'NON_BINARY' | 'OTHER' | 'PREFER_NOT_TO_SAY';
 export type ClientStatus = 'INQUIRY' | 'PENDING_INTAKE' | 'ACTIVE' | 'INACTIVE' | 'ON_HOLD' | 'DISCHARGED' | 'DECEASED';
 export type ContactMethod = 'PHONE' | 'EMAIL' | 'SMS' | 'MAIL' | 'IN_PERSON';
+export type CodeStatus = 'full_code' | 'dnr' | 'dni' | 'dnr_dni' | 'comfort_care' | 'unknown';
+
+export interface ClientAssessmentData {
+  codeStatus?: CodeStatus;
+  codeStatusNotes?: string;
+  [key: string]: unknown;
+}
 
 export interface Phone {
   number: string;
@@ -49,6 +56,7 @@ export interface Client {
   preferredContactMethod?: ContactMethod;
   primaryAddress: Address;
   emergencyContacts: EmergencyContact[];
+  assessmentData?: ClientAssessmentData;
   status: ClientStatus;
   intakeDate?: string;
   dischargeDate?: string;
@@ -70,6 +78,7 @@ export interface CreateClientInput {
   email?: string;
   primaryAddress?: Address;
   emergencyContacts?: EmergencyContact[];
+  assessmentData?: ClientAssessmentData;
   status?: ClientStatus;
 }
 
@@ -85,6 +94,7 @@ export interface UpdateClientInput {
   email?: string;
   primaryAddress?: Address;
   emergencyContacts?: EmergencyContact[];
+  assessmentData?: ClientAssessmentData;
   status?: ClientStatus;
 }
 

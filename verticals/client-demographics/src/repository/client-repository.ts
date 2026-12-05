@@ -200,6 +200,11 @@ export class ClientRepository extends Repository<Client> {
       entity.allergies = this.parseJsonField(allergies) as typeof entity.allergies;
     }
 
+    const assessmentData = row['assessment_data'];
+    if (assessmentData !== undefined && assessmentData !== null) {
+      entity.assessmentData = this.parseJsonField(assessmentData) as typeof entity.assessmentData;
+    }
+
     const specialInstructions = row['special_instructions'] as string | undefined;
     if (specialInstructions !== undefined) entity.specialInstructions = specialInstructions;
   }
@@ -320,6 +325,8 @@ export class ClientRepository extends Repository<Client> {
     if (entity.medicalRecordNumber !== undefined)
       row['medical_record_number'] = entity.medicalRecordNumber;
     if (entity.allergies !== undefined) row['allergies'] = JSON.stringify(entity.allergies);
+    if (entity.assessmentData !== undefined)
+      row['assessment_data'] = JSON.stringify(entity.assessmentData);
     if (entity.riskFlags !== undefined) row['risk_flags'] = JSON.stringify(entity.riskFlags);
     if (entity.specialInstructions !== undefined)
       row['special_instructions'] = entity.specialInstructions;

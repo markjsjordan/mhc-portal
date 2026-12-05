@@ -1,4 +1,4 @@
-import type { Client } from '../types/client';
+import type { Client, CodeStatus } from '../types/client';
 
 type BathingLevel = 'independent' | 'assistance' | 'dependent';
 
@@ -69,6 +69,8 @@ export interface IntakeData {
   }>;
   allergies: string[];
   dietaryNeeds: string;
+  codeStatus?: CodeStatus;
+  codeStatusNotes?: string;
 
   // Step 3: Care Plan
   serviceTypes: string[];
@@ -171,6 +173,8 @@ export function mapClientToIntakeData(client: Client): Partial<IntakeData> {
     medications: [],
     allergies: [],
     dietaryNeeds: '',
+    codeStatus: client.assessmentData?.codeStatus,
+    codeStatusNotes: client.assessmentData?.codeStatusNotes ?? '',
     serviceTypes: [],
     visitFrequency: 'weekly' as const,
     visitDuration: 1,

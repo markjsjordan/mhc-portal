@@ -159,6 +159,7 @@ export class ClientService {
     if (input.gender !== undefined) client.gender = input.gender;
     if (input.primaryPhone !== undefined) client.primaryPhone = input.primaryPhone;
     if (input.email !== undefined) client.email = input.email;
+    if (input.assessmentData !== undefined) client.assessmentData = input.assessmentData;
     if (input.referralSource !== undefined) client.referralSource = input.referralSource;
 
     // Create in database
