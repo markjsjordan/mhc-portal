@@ -32,6 +32,7 @@ import {
   type CaregiverOption,
 } from '../utils/caregiverOptionLabel.js';
 import { VisitTasksField, type VisitTaskItem } from '@/core/components/forms/VisitTasksField.js';
+import { CarePlanTaskQuickPick } from '@/core/components/forms/CarePlanTaskQuickPick.js';
 import { serializeVisitTasksForPayload } from '@/core/components/forms/visitTaskHelpers.js';
 
 export type { CaregiverOption };
@@ -120,6 +121,13 @@ const EditVisitModalContent: React.FC<EditVisitModalContentProps> = ({
 
   const handleTasksChange = (nextTasks: VisitTaskItem[]) => {
     setEditedTasks(nextTasks);
+  };
+
+  const visitClientId =
+    visit.clientId || (visit as unknown as { client_id?: string }).client_id;
+
+  const handleAddCarePlanTasks = (added: VisitTaskItem[]) => {
+    setEditedTasks([...tasks, ...added]);
   };
 
   // Errors state
@@ -494,6 +502,14 @@ const EditVisitModalContent: React.FC<EditVisitModalContentProps> = ({
             value={tasks}
             onChange={handleTasksChange}
             disabled={isLocked}
+            renderHeaderAction={
+              <CarePlanTaskQuickPick
+                clientId={visitClientId}
+                existingTasks={tasks}
+                onAddTasks={handleAddCarePlanTasks}
+                disabled={isLocked}
+              />
+            }
           />
 
           {/* Compliance & Audit Callout */}

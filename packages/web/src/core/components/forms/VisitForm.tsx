@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from '@/components/ui/select.js';
 import { VisitTasksField, type VisitTaskItem } from './VisitTasksField.js';
+import { CarePlanTaskQuickPick } from './CarePlanTaskQuickPick.js';
 import { serializeVisitTasksForPayload } from './visitTaskHelpers.js';
 
 interface ClientItem {
@@ -475,6 +476,23 @@ export const VisitForm: React.FC<VisitFormProps> = ({
         value={tasks}
         onChange={setTasks}
         disabled={isSubmitting}
+        renderHeaderAction={
+          <CarePlanTaskQuickPick
+            clientId={formData.clientId || undefined}
+            existingTasks={tasks}
+            onAddTasks={(added) => {
+              setTasks((prev) => {
+                const isSingleEmptyPlaceholder =
+                  prev.length === 1 &&
+                  !prev[0]?.name.trim() &&
+                  !prev[0]?.id &&
+                  !prev[0]?.templateId;
+                return isSingleEmptyPlaceholder ? [...added] : [...prev, ...added];
+              });
+            }}
+            disabled={isSubmitting}
+          />
+        }
       />
 
       {/* Submit Button */}
