@@ -307,4 +307,132 @@ describe('EditVisitModal', () => {
       expect(formatCaregiverOptionLabel({ id: 'cg-12345678-abcd' })).toBe('Caregiver cg-12345');
     });
   });
+
+  describe('availability-aware caregiver assignment', () => {
+    it('fetches availability range, annotates options, and sorts Available caregivers to the top', async () => {
+      mockGet.mockImplementation(async (url: string) => {
+        if (url.startsWith('/api/caregivers')) {
+          return [
+            { id: 'cg-789', first_name: 'Sarah', last_name: 'Jenkins', status: 'ACTIVE' },
+            { id: 'cg-999', first_name: 'Alex', last_name: 'Rivera', status: 'ACTIVE' },
+            { id: 'cg-555', first_name: 'Jordan', last_name: 'Lee', status: 'ACTIVE' },
+          ];
+        }
+        if (url.startsWith('/api/visits/caregivers/availability/range')) {
+          return {
+            data: [
+              { caregiverId: 'cg-789', isOnPto: true },
+              {
+                caregiverId: 'cg-999',
+                days: [{ date: '2026-10-25', windows: [{ startTime: '08:00', endTime: '22:00' }] }],
+                remainingWeeklyHours: 12,
+              },
+              {
+                caregiverId: 'cg-555',
+                days: [{ date: '2026-10-25', windows: [{ startTime: '08:00', endTime: '12:00' }] }],
+              },
+            ],
+          };
+        }
+        return [];
+      });
+
+      renderModal();
+
+      await waitFor(() => {
+        expect(mockGet).toHaveBeenCalledWith(
+          '/api/visits/caregivers/availability/range?startDate=2026-10-25&endDate=2026-10-25'
+        );
+      });
+
+      // Sarah (cg-789) is pre-selected and On PTO -> inline warning should show
+      await waitFor(() => {
+        expect(screen.getByTestId('availability-warning')).toBeInTheDocument();
+        expect(screen.getByText(/Caregiver is On PTO/i)).toBeInTheDocument();
+      });
+
+      // Open caregiver dropdown and verify annotations + sort order (Alex Available before Jordan Outside Availability before Sarah On PTO)
+      const caregiverSelect = screen.getByLabelText(/Assigned Caregiver/i);
+      fireEvent.click(caregiverSelect);
+
+      const options = await screen.findAllByRole('option');
+      const labels = options.map((opt) => opt.textContent);
+      expect(labels).toEqual([
+        '-- Unassigned --',
+        'Alex Rivera (ACTIVE) — Available',
+        'Jordan Lee (ACTIVE) — Outside Availability',
+        'Sarah Jenkins (ACTIVE) — On PTO',
+      ]);
+    });
+
+    it('shows inline overtime risk warning while still allowing override save', async () => {
+      mockGet.mockImplementation(async (url: string) => {
+        if (url.startsWith('/api/caregivers')) {
+          return [
+            { id: 'cg-789', first_name: 'Sarah', last_name: 'Jenkins', status: 'ACTIVE' },
+          ];
+        }
+        if (url.startsWith('/api/visits/caregivers/availability/range')) {
+          return {
+            data: [
+              {
+                caregiverId: 'cg-789',
+                days: [{ date: '2026-10-25', windows: [{ startTime: '08:00', endTime: '22:00' }] }],
+                weeklyScheduledHours: 39,
+                maxWeeklyHours: 40,
+              },
+            ],
+          };
+        }
+        return [];
+      });
+
+      mockMutateAsync.mockResolvedValueOnce(mockVisit);
+      renderModal();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('availability-warning')).toBeInTheDocument();
+        expect(screen.getByText(/Overtime Risk Detected/i)).toBeInTheDocument();
+      });
+
+      const saveBtn = screen.getByTestId('save-visit-button');
+      expect(saveBtn).not.toBeDisabled();
+      fireEvent.click(saveBtn);
+
+      await waitFor(() => {
+        expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('falls back gracefully when availability range endpoint fails', async () => {
+      mockGet.mockImplementation(async (url: string) => {
+        if (url.startsWith('/api/caregivers')) {
+          return [
+            { id: 'cg-789', first_name: 'Sarah', last_name: 'Jenkins', status: 'ACTIVE' },
+          ];
+        }
+        if (url.startsWith('/api/visits/caregivers/availability/range')) {
+          throw new Error('Availability service unavailable');
+        }
+        return [];
+      });
+
+      renderModal();
+
+      await waitFor(() => {
+        expect(mockGet).toHaveBeenCalledWith(
+          '/api/visits/caregivers/availability/range?startDate=2026-10-25&endDate=2026-10-25'
+        );
+      });
+
+      // Dropdown still works without crashing and no availability warning is shown
+      expect(screen.queryByTestId('availability-warning')).not.toBeInTheDocument();
+      const caregiverSelect = screen.getByLabelText(/Assigned Caregiver/i);
+      await waitFor(() => {
+        expect(caregiverSelect).not.toBeDisabled();
+      });
+      fireEvent.click(caregiverSelect);
+      expect(await screen.findByRole('option', { name: 'Sarah Jenkins (ACTIVE)' })).toBeInTheDocument();
+    });
+  });
 });
