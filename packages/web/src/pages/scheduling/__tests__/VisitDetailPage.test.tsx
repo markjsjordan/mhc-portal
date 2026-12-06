@@ -336,14 +336,13 @@ describe('VisitDetailPage', () => {
     // Progress bar for scheduled visit starts at 0%
     expect(screen.getByText(/0 of 4 completed \(0%\)/i)).toBeInTheDocument();
 
-    // EVV verification reflects SCHEDULED status with planned method
-    expect(screen.getByText('PENDING')).toBeInTheDocument();
-    expect(screen.getByText('GPS Mobile App (Planned)')).toBeInTheDocument();
-    expect(screen.getByText('Pending arrival')).toBeInTheDocument();
-    expect(screen.getByText('Pending')).toBeInTheDocument(); // actual check-in
+    // EVV is not displayed on visit detail
+    expect(screen.queryByText(/EVV Verification Status/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/GPS Mobile App/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Geofence Status/i)).not.toBeInTheDocument();
   });
 
-  it('dynamically renders EVV records, verified status, and completed progress for COMPLETED visits', () => {
+  it('does not display EVV records and renders completed progress for COMPLETED visits', () => {
     mockVisitData = {
       id: 'vis-completed-1',
       visitNumber: 'VST-COMP-01',
@@ -379,11 +378,11 @@ describe('VisitDetailPage', () => {
 
     renderPage('vis-completed-1');
 
-    // EVV status is VERIFIED
-    expect(screen.getByText('VERIFIED')).toBeInTheDocument();
-    expect(screen.getByText('GPS Mobile App')).toBeInTheDocument();
-    expect(screen.getByText(/Within 100m \(14m dist\)/i)).toBeInTheDocument();
-    expect(screen.getByText('08:24 AM')).toBeInTheDocument();
+    // EVV UI is not rendered even when background EVV data exists on the visit
+    expect(screen.queryByText(/EVV Verification Status/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('VERIFIED')).not.toBeInTheDocument();
+    expect(screen.queryByText('GPS Mobile App')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Within 100m/i)).not.toBeInTheDocument();
 
     // All tasks completed for COMPLETED visit
     expect(screen.getByText(/4 of 4 completed \(100%\)/i)).toBeInTheDocument();

@@ -187,7 +187,7 @@ const EditVisitModalContent: React.FC<EditVisitModalContentProps> = ({
     e.preventDefault();
 
     if (isLocked) {
-      toast.error('Completed or EVV-verified visits cannot be modified.');
+      toast.error('Completed or in-progress visits cannot be modified.');
       return;
     }
 
@@ -267,7 +267,7 @@ const EditVisitModalContent: React.FC<EditVisitModalContentProps> = ({
             <div className="text-xs space-y-1">
               <p className="font-bold text-sm">Visit Record Locked</p>
               <p className="text-amber-800 leading-relaxed">
-                This visit has been verified, completed, or has active field execution under 21st Century Cures Act §12006 EVV mandates. Post-visit modifications are locked to preserve clinical and audit integrity.
+                This visit has been completed or has active field execution. Post-visit modifications are locked to preserve clinical and audit integrity.
               </p>
             </div>
           </div>
@@ -464,7 +464,7 @@ const EditVisitModalContent: React.FC<EditVisitModalContentProps> = ({
           <div className="rounded-xl p-3.5 bg-primary/5 border border-primary/20 text-foreground text-xs flex items-start gap-2.5">
             <ShieldAlert className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              <strong>HIPAA & EVV Audit Trail:</strong> Modifying a scheduled visit generates an immutable revision audit log recording your identity, timestamp, and field differences.
+              <strong>HIPAA Audit Trail:</strong> Modifying a scheduled visit generates an immutable revision audit log recording your identity, timestamp, and field differences.
             </p>
           </div>
 

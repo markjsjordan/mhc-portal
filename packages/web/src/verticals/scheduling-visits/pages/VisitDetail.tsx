@@ -130,14 +130,6 @@ const DEFAULT_INITIAL_ASSESSMENT_CHECKLIST: ChecklistItem[] = [
     completed: true,
   },
   {
-    id: 'chk-evv',
-    category: 'Consents & Regulatory Mandates',
-    title: 'EVV Geofence Calibration & Location Verification',
-    description: 'Verify service delivery coordinates within state geofence parameters.',
-    regulatoryCode: '21st Century Cures Act §12006',
-    completed: true,
-  },
-  {
     id: 'chk-careplan',
     category: 'Care Plan Establishment',
     title: 'Synthesize Intake Findings into Draft Care Plan Tasks',
@@ -389,7 +381,7 @@ export const VisitDetail: React.FC = () => {
                 disabled={isCancelDisabled}
                 title={
                   isCancelDisabled
-                    ? 'Completed, cancelled, or EVV-clocked visits cannot be cancelled'
+                    ? 'Completed, cancelled, or in-progress visits cannot be cancelled'
                     : 'Cancel this visit (keeps record for billing and audit)'
                 }
                 className="min-h-[44px]"
@@ -405,7 +397,7 @@ export const VisitDetail: React.FC = () => {
                 disabled={isDeleteDisabled}
                 title={
                   isDeleteDisabled
-                    ? 'Completed or EVV-clocked visits cannot be deleted under EVV audit retention mandates'
+                    ? 'Completed or in-progress visits cannot be deleted to preserve audit records'
                     : 'Delete this visit (soft-deletes accidental record)'
                 }
                 className="min-h-[44px]"
@@ -445,7 +437,7 @@ export const VisitDetail: React.FC = () => {
             <p className="font-bold text-sm">Visit Record Locked ({VISIT_STATUS_LABELS[visit.status]})</p>
             <p className="text-amber-800 leading-relaxed">
               {visit.status === 'COMPLETED'
-                ? 'This visit has been verified and completed under 21st Century Cures Act §12006 EVV mandates. Post-visit modifications are locked to preserve audit integrity. Corrections require a supervisor unlock or Visit Maintenance Unlock Request (VMUR).'
+                ? 'This visit has been completed. Post-visit modifications are locked to preserve clinical and audit integrity.'
                 : 'This visit has been cancelled or has active field execution and cannot be edited. Please schedule a new visit if further care is required.'}
             </p>
           </div>

@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Key,
-  Compass,
   FileText,
   Printer,
   Calendar,
@@ -45,11 +44,9 @@ import { useSectionAccess } from '@/core/hooks/permissions';
 import { ADMIN_ROLES } from '@/core/types/auth';
 import { getVisitTypeConfig } from './visitTypeConfig';
 import type { Visit } from '../../verticals/scheduling-visits/types';
-import { useEVVRecord } from '../../verticals/time-tracking-evv/hooks/useEVVRecords';
 import { useTasks } from '../../verticals/care-plans/hooks/use-care-plans';
 import {
   deriveVisitTasks,
-  formatTimeString,
   type VisitTaskItem,
 } from './visitTaskUtils';
 import { Button } from '@/components/ui/button.js';
@@ -69,7 +66,7 @@ const VISIT_CANCEL_DELETE_ROLES = [
 ];
 
 const getStatusSubtitle = (status: string) => {
-  if (status === 'COMPLETED') return 'EVV Verified & Completed';
+  if (status === 'COMPLETED') return 'Visit Completed';
   if (status === 'IN_PROGRESS') return 'Currently Active in Field';
   if (status === 'UNASSIGNED') return 'Caregiver Staffing Needed';
   return 'Scheduled for Care Delivery';
@@ -167,18 +164,6 @@ export const VisitDetailPage: React.FC = () => {
     );
   }, [visit]);
 
-  const effectiveEvvRecordId = (visit as { evvRecordId?: string } | undefined)?.evvRecordId;
-  const { data: evvRecord } = useEVVRecord(effectiveEvvRecordId);
-  const evvData = (visit as {
-    evv?: {
-      verificationMethod?: string;
-      clockInTime?: string;
-      clockOutTime?: string;
-      distanceMeters?: number;
-      geofenceStatus?: string;
-    };
-  } | undefined)?.evv;
-
   const { data: carePlanTasksResult } = useTasks(
     visit?.id && visit.clientId
       ? { visitId: visit.id, clientId: visit.clientId }
@@ -210,122 +195,6 @@ export const VisitDetailPage: React.FC = () => {
       return t;
     });
   }, [derivedTasks, taskOverrides, visit?.id]);
-
-  const clockInDisplay = useMemo(() => {
-    if (evvRecord?.clockInTime) return formatTimeString(evvRecord.clockInTime);
-    if (evvData?.clockInTime) return formatTimeString(evvData.clockInTime);
-    if (visit?.actualStartTime) return formatTimeString(visit.actualStartTime);
-    if (visit?.status === 'SCHEDULED' || visit?.status === 'UNASSIGNED') return 'Pending';
-    return 'Not started';
-  }, [evvRecord, evvData, visit]);
-
-  const clockOutDisplay = useMemo(() => {
-    if (evvRecord?.clockOutTime) return formatTimeString(evvRecord.clockOutTime);
-    if (evvData?.clockOutTime) return formatTimeString(evvData.clockOutTime);
-    if (visit?.actualEndTime) return formatTimeString(visit.actualEndTime);
-    if (visit?.status === 'IN_PROGRESS') return 'In progress';
-    if (visit?.status === 'SCHEDULED' || visit?.status === 'UNASSIGNED') return 'Pending';
-    return 'Not completed';
-  }, [evvRecord, evvData, visit]);
-
-  const evvMethodDisplay = useMemo(() => {
-    const clockIn = evvRecord?.clockInVerification as { method?: string; locationCaptured?: boolean } | undefined;
-    if (clockIn?.locationCaptured === false) {
-      return 'Location not captured';
-    }
-    const evvRecordAny = evvRecord as { verificationMethod?: string } | undefined;
-    const method =
-      clockIn?.method ??
-      evvRecordAny?.verificationMethod ??
-      evvData?.verificationMethod ??
-      (evvRecord?.verificationLevel === 'FULL' ? 'GPS' : evvRecord?.verificationLevel);
-    if (method === 'GPS' || method === 'FULL') return 'GPS Mobile App';
-    if (method === 'PHONE' || method === 'TELEPHONY') return 'Telephony (IVR)';
-    if (method === 'MANUAL') return 'Manual Override';
-    if (method === 'BIOMETRIC') return 'Biometric Verification';
-    if (visit?.status === 'SCHEDULED' || visit?.status === 'UNASSIGNED') return 'GPS Mobile App (Planned)';
-    return 'GPS Mobile App';
-  }, [evvRecord, evvData, visit]);
-
-  const geofenceDisplay = useMemo(() => {
-    if (evvRecord?.clockInVerification?.locationCaptured === false) {
-      return {
-        text: 'Location not captured',
-        isCompliant: true,
-      };
-    }
-
-    const distance =
-      evvRecord?.clockInVerification?.distanceFromAddress ??
-      evvData?.distanceMeters;
-
-    if (typeof distance === 'number') {
-      const isWithin =
-        evvRecord?.clockInVerification?.isWithinGeofence ??
-        (distance <= 100);
-      return {
-        text: isWithin
-          ? `Within 100m (${Math.round(distance)}m dist)`
-          : `Outside 100m (${Math.round(distance)}m dist)`,
-        isCompliant: isWithin,
-      };
-    }
-
-    if (evvRecord?.clockInVerification?.isWithinGeofence !== undefined) {
-      return {
-        text: evvRecord.clockInVerification.isWithinGeofence ? 'Within 100m (Verified)' : 'Geofence Exception',
-        isCompliant: evvRecord.clockInVerification.isWithinGeofence,
-      };
-    }
-
-    if (evvData?.geofenceStatus === 'VERIFIED') {
-      return { text: 'Within 100m (Verified)', isCompliant: true };
-    }
-    if (evvData?.geofenceStatus === 'OUT_OF_BOUNDS') {
-      return { text: 'Outside Geofence (Exception)', isCompliant: false };
-    }
-
-    if (visit?.status === 'COMPLETED') {
-      return { text: 'Within 100m (Verified)', isCompliant: true };
-    }
-
-    if (visit?.status === 'SCHEDULED' || visit?.status === 'UNASSIGNED') {
-      return { text: 'Pending arrival', isCompliant: true };
-    }
-
-    return { text: 'Within 100m', isCompliant: true };
-  }, [evvRecord, evvData, visit]);
-
-  const evvBadge = useMemo(() => {
-    if (visit?.status === 'COMPLETED') {
-      return {
-        label: 'VERIFIED',
-        className: 'bg-emerald-600 text-white',
-      };
-    }
-    if (visit?.status === 'IN_PROGRESS') {
-      return {
-        label: 'IN PROGRESS',
-        className: 'bg-indigo-600 text-white',
-      };
-    }
-    if (visit?.status === 'CANCELLED') {
-      return {
-        label: 'CANCELLED',
-        className: 'bg-red-100 text-red-800 border border-red-200',
-      };
-    }
-    if (visit?.status === 'UNASSIGNED') {
-      return {
-        label: 'UNASSIGNED',
-        className: 'bg-amber-100 text-amber-800 border border-amber-200',
-      };
-    }
-    return {
-      label: 'PENDING',
-      className: 'bg-amber-100 text-amber-800 border border-amber-200',
-    };
-  }, [visit]);
 
   const handleToggleTask = (taskId: string) => {
     const currentTask = tasks.find((t) => t.id === taskId);
@@ -574,7 +443,7 @@ export const VisitDetailPage: React.FC = () => {
                 disabled={isCancelDisabled}
                 title={
                   isCancelDisabled
-                    ? 'Completed, cancelled, or EVV-clocked visits cannot be cancelled'
+                    ? 'Completed, cancelled, or in-progress visits cannot be cancelled'
                     : 'Cancel this visit (keeps record for billing and audit)'
                 }
                 className="min-h-[44px]"
@@ -590,7 +459,7 @@ export const VisitDetailPage: React.FC = () => {
                 disabled={isDeleteDisabled}
                 title={
                   isDeleteDisabled
-                    ? 'Completed or EVV-clocked visits cannot be deleted under EVV audit retention mandates'
+                    ? 'Completed or in-progress visits cannot be deleted to preserve audit records'
                     : 'Delete this visit (soft-deletes accidental record)'
                 }
                 className="min-h-[44px]"
@@ -604,7 +473,7 @@ export const VisitDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Locked Notice if completed, cancelled, or EVV active */}
+      {/* Locked Notice if completed, cancelled, or in progress */}
       {isLocked && (
         <div
           role="status"
@@ -616,7 +485,7 @@ export const VisitDetailPage: React.FC = () => {
             <p className="font-bold text-sm">Visit Record Locked ({statusStyle.label})</p>
             <p className="text-amber-800 leading-relaxed">
               {visit.status === 'COMPLETED'
-                ? 'This visit has been verified and completed under 21st Century Cures Act §12006 EVV mandates. Post-visit modifications are locked to preserve audit integrity. Corrections require a supervisor unlock or Visit Maintenance Unlock Request (VMUR).'
+                ? 'This visit has been completed. Post-visit modifications are locked to preserve clinical and audit integrity.'
                 : 'This visit has been cancelled or has active field execution and cannot be edited. Please schedule a new visit if further care is required.'}
             </p>
           </div>
@@ -907,66 +776,17 @@ export const VisitDetailPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Column 3: EVV Details & Tasks Checklist */}
+        {/* Column 3: Tasks Checklist */}
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden flex flex-col">
           <div className="p-5 border-b border-gray-200 bg-gray-50/70">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-emerald-600" />
-              <h3 className="font-bold text-gray-900 text-base">EVV & Task Execution</h3>
+              <h3 className="font-bold text-gray-900 text-base">Task Execution</h3>
             </div>
-            <p className="text-xs text-gray-500 mt-0.5">21st Century Cures Act compliance</p>
+            <p className="text-xs text-gray-500 mt-0.5">Visit care tasks and completion tracking</p>
           </div>
 
           <div className="p-5 space-y-5 flex-1">
-            {/* EVV Telephony/GPS Details */}
-            <div className="bg-emerald-50/60 rounded-xl p-4 border border-emerald-200 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-                  <Compass className="w-4 h-4 text-emerald-700" />
-                  EVV Verification Status
-                </span>
-                <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${evvBadge.className}`}>
-                  {evvBadge.label}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs pt-1">
-                <div>
-                  <span className="text-gray-500 block text-[11px]">Method</span>
-                  <span className="font-semibold text-gray-800">{evvMethodDisplay}</span>
-                </div>
-                <div>
-                  <span className="text-gray-500 block text-[11px]">Geofence Status</span>
-                  <span className={`font-semibold ${geofenceDisplay.isCompliant ? 'text-emerald-700' : 'text-amber-700'}`}>
-                    {geofenceDisplay.text}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-gray-500 block text-[11px]">Scheduled Start</span>
-                  <span className="font-semibold text-gray-800">{visit.scheduledStartTime}</span>
-                </div>
-                <div>
-                  <span className="text-gray-500 block text-[11px]">Actual Check-In</span>
-                  <span className={`font-semibold ${clockInDisplay !== 'Not started' && clockInDisplay !== 'Pending' ? 'text-emerald-700' : 'text-gray-500'}`}>
-                    {clockInDisplay}
-                  </span>
-                </div>
-                {clockOutDisplay && clockOutDisplay !== 'Not completed' && clockOutDisplay !== 'Pending' && (
-                  <div>
-                    <span className="text-gray-500 block text-[11px]">Actual Check-Out</span>
-                    <span className="font-semibold text-gray-800">{clockOutDisplay}</span>
-                  </div>
-                )}
-              </div>
-
-              {(visit.actualDuration ?? evvRecord?.totalDuration) && (
-                <p className="text-[11px] text-emerald-800 pt-1 border-t border-emerald-200/60">
-                  Logged Duration: <strong>{visit.actualDuration ?? evvRecord?.totalDuration} minutes</strong> (Scheduled:{' '}
-                  {visit.scheduledDuration} min)
-                </p>
-              )}
-            </div>
-
             {/* Tasks Checklist with Interactive Completion Tracking */}
             <div>
               <div className="flex items-center justify-between mb-2">
