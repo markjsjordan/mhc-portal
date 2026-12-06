@@ -31,6 +31,13 @@ import {
   formatCaregiverOptionLabel,
   type CaregiverOption,
 } from '../utils/caregiverOptionLabel.js';
+import {
+  extractAvailabilityRecords,
+  evaluateCaregiverAvailabilityStatus,
+  getAvailabilitySortRank,
+  type CaregiverAvailabilityRecord,
+  type CaregiverAvailabilityStatus,
+} from '../utils/caregiverAvailabilityStatus.js';
 import { VisitTasksField, type VisitTaskItem } from '@/core/components/forms/VisitTasksField.js';
 import { CarePlanTaskQuickPick } from '@/core/components/forms/CarePlanTaskQuickPick.js';
 import { serializeVisitTasksForPayload } from '@/core/components/forms/visitTaskHelpers.js';
@@ -197,6 +204,98 @@ const EditVisitModalContent: React.FC<EditVisitModalContentProps> = ({
     },
     enabled: Boolean(assignedCaregiverId) && !isLocked,
   });
+
+  // Fetch caregiver availability for the scheduled date (graceful fallback if unavailable)
+  const { data: availabilityMap = new Map<string, CaregiverAvailabilityRecord>() } = useQuery<
+    Map<string, CaregiverAvailabilityRecord>
+  >({
+    queryKey: ['visits', 'caregiver-availability-range', scheduledDate],
+    queryFn: async () => {
+      if (!scheduledDate || !/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate)) {
+        return new Map<string, CaregiverAvailabilityRecord>();
+      }
+      try {
+        const response = await apiClient.get<unknown>(
+          `/api/visits/caregivers/availability/range?startDate=${encodeURIComponent(scheduledDate)}&endDate=${encodeURIComponent(scheduledDate)}`
+        );
+        return extractAvailabilityRecords(response);
+      } catch (err) {
+        console.warn('Could not fetch caregiver availability range', err);
+        return new Map<string, CaregiverAvailabilityRecord>();
+      }
+    },
+    enabled: !isLocked && Boolean(scheduledDate),
+  });
+
+  // Annotate and sort caregivers by availability status (Available first)
+  const sortedCaregiverOptions = useMemo(() => {
+    return caregivers
+      .map((cg, index) => {
+        const availabilityStatus = evaluateCaregiverAvailabilityStatus({
+          record: availabilityMap.get(cg.id),
+          scheduledDate,
+          startTime: scheduledStartTime,
+          endTime: calculatedEndTime,
+          durationMinutes: duration,
+          hasVisitConflict:
+            cg.id === assignedCaregiverId && Boolean(conflictCheck?.hasConflicts),
+        });
+        return {
+          caregiver: cg,
+          availabilityStatus,
+          originalIndex: index,
+        };
+      })
+      .sort((a, b) => {
+        const rankDiff =
+          getAvailabilitySortRank(a.availabilityStatus) -
+          getAvailabilitySortRank(b.availabilityStatus);
+        if (rankDiff !== 0) return rankDiff;
+        return a.originalIndex - b.originalIndex;
+      });
+  }, [
+    caregivers,
+    availabilityMap,
+    scheduledDate,
+    scheduledStartTime,
+    calculatedEndTime,
+    duration,
+    assignedCaregiverId,
+    conflictCheck?.hasConflicts,
+  ]);
+
+  const selectedCaregiverAvailabilityStatus: CaregiverAvailabilityStatus | null = useMemo(() => {
+    if (!assignedCaregiverId) return null;
+    const found = sortedCaregiverOptions.find(
+      (item) => item.caregiver.id === assignedCaregiverId
+    );
+    return found?.availabilityStatus ?? null;
+  }, [assignedCaregiverId, sortedCaregiverOptions]);
+
+  const availabilityWarningDetails = useMemo(() => {
+    switch (selectedCaregiverAvailabilityStatus) {
+      case 'On PTO':
+        return {
+          title: 'Caregiver is On PTO',
+          message:
+            'This caregiver has approved time off (PTO) on the scheduled date. You can still override and save this assignment if needed.',
+        };
+      case 'Outside Availability':
+        return {
+          title: 'Outside Caregiver Availability',
+          message:
+            'The selected visit time window falls outside this caregiver’s stated availability. You can still override and save this assignment if needed.',
+        };
+      case 'Overtime Risk':
+        return {
+          title: 'Overtime Risk Detected',
+          message:
+            'Assigning this visit may push this caregiver over their weekly maximum hours. You can still override and save this assignment if needed.',
+        };
+      default:
+        return null;
+    }
+  }, [selectedCaregiverAvailabilityStatus]);
 
   const validate = (): boolean => {
     const newErrors: Record<string, string> = {};
@@ -455,13 +554,34 @@ const EditVisitModalContent: React.FC<EditVisitModalContentProps> = ({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="UNASSIGNED">-- Unassigned --</SelectItem>
-                {caregivers.map((cg) => (
-                  <SelectItem key={cg.id} value={cg.id}>
-                    {formatCaregiverOptionLabel(cg)}
-                  </SelectItem>
-                ))}
+                {sortedCaregiverOptions.map(({ caregiver: cg, availabilityStatus }) => {
+                  const baseLabel = formatCaregiverOptionLabel(cg);
+                  const optionLabel = availabilityStatus
+                    ? `${baseLabel} — ${availabilityStatus}`
+                    : baseLabel;
+                  return (
+                    <SelectItem key={cg.id} value={cg.id}>
+                      {optionLabel}
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
+
+            {/* Availability Warning (Override Allowed) */}
+            {availabilityWarningDetails && (
+              <div
+                role="alert"
+                className="rounded-lg p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2"
+                data-testid="availability-warning"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">{availabilityWarningDetails.title}</p>
+                  <p className="text-amber-800 mt-0.5">{availabilityWarningDetails.message}</p>
+                </div>
+              </div>
+            )}
 
             {/* Conflict Warning */}
             {conflictCheck?.hasConflicts && (
