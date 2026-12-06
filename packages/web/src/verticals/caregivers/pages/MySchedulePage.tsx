@@ -215,10 +215,15 @@ export const MySchedulePage: React.FC = () => {
 
         {/* Error loading */}
         {loadError && (
-          <div className="p-4 rounded-md border border-red-300 bg-red-50 text-red-900 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm">
-              <AlertCircle className="h-5 w-5 text-red-600" />
-              <span>Failed to load availability schedule.</span>
+          <div className="p-4 rounded-md border border-red-300 bg-red-50 text-red-900 flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2 text-sm">
+              <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+              <div>
+                <p className="font-medium">Failed to load availability schedule.</p>
+                {loadError instanceof Error && loadError.message && (
+                  <p className="text-xs text-red-800 mt-0.5">{loadError.message}</p>
+                )}
+              </div>
             </div>
             <Button
               variant="outline"

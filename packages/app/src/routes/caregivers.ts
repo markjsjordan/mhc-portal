@@ -106,7 +106,10 @@ function getUserContext(req: Request): UserContext {
 }
 
 /**
- * Resolve authenticated caregiver ID via context or database (user_id with ACTIVE portal access)
+ * Resolve authenticated caregiver ID via context or database.
+ * Matches linked caregivers (user_id) first, then falls back to an unlinked
+ * same-organization caregiver record with the same email, while always
+ * excluding SUSPENDED and REVOKED portal access statuses.
  */
 async function resolveCurrentCaregiverId(db: Database, context: UserContext): Promise<UUID> {
   if (!context.organizationId) {
@@ -119,11 +122,30 @@ async function resolveCurrentCaregiverId(db: Database, context: UserContext): Pr
     `SELECT id FROM caregivers
      WHERE user_id = $1
        AND organization_id = $2
-       AND portal_access_status = 'ACTIVE'
+       AND portal_access_status NOT IN ('SUSPENDED', 'REVOKED')
        AND deleted_at IS NULL`,
     [context.userId, context.organizationId]
   );
-  const caregiverId = res.rows[0]?.id;
+  let caregiverId = res.rows[0]?.id;
+
+  if (!caregiverId) {
+    const emailFallbackRes = await db.query<{ id: string }>(
+      `SELECT c.id FROM caregivers c
+       JOIN users u
+         ON LOWER(u.email) = LOWER(c.email)
+        AND u.id = $1
+        AND u.organization_id = $2
+        AND u.deleted_at IS NULL
+       WHERE c.organization_id = $2
+         AND c.user_id IS NULL
+         AND c.portal_access_status NOT IN ('SUSPENDED', 'REVOKED')
+         AND c.deleted_at IS NULL
+       LIMIT 1`,
+      [context.userId, context.organizationId]
+    );
+    caregiverId = emailFallbackRes.rows[0]?.id;
+  }
+
   if (!caregiverId) {
     throw new NotFoundError('Caregiver profile not found for user: ' + context.userId);
   }
