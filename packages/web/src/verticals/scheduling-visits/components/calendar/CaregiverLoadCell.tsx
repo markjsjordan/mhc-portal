@@ -5,6 +5,7 @@ interface CaregiverLoadCellProps {
   caregiverName: string;
   date: string;
   hours: number;
+  availabilityBadge?: 'PTO' | 'Off' | null;
   onClick: () => void;
 }
 
@@ -12,6 +13,7 @@ export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
   caregiverName,
   date,
   hours,
+  availabilityBadge = null,
   onClick,
 }) => {
   // Format date readable for aria-label: e.g. Mon Nov 9 (no comma between Mon and Nov to match spec exactly)
@@ -37,7 +39,15 @@ export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
   };
 
   const hoursDisplay = formatHoursText(hours);
-  const ariaLabel = `${caregiverName}, ${formattedDate}, ${hours > 0 ? `${hours} hours` : '0 hours'}`;
+  const badgeSuffix = availabilityBadge ? `, ${availabilityBadge}` : '';
+  const ariaLabel = `${caregiverName}, ${formattedDate}, ${hours > 0 ? `${hours} hours` : '0 hours'}${badgeSuffix}`;
+
+  const cellBackground = (() => {
+    if (hours > 0) return '#f0fdf4';
+    if (availabilityBadge === 'PTO') return '#fef2f2';
+    if (availabilityBadge === 'Off') return '#f3f4f6';
+    return 'transparent';
+  })();
 
   return (
     <Button
@@ -48,13 +58,14 @@ export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
       style={{
         width: '100%',
         minHeight: '44px',
-        padding: '8px 4px',
+        padding: '6px 4px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        background: hours > 0 ? '#f0fdf4' : 'transparent',
-        border: '1px solid #e5e7eb',
+        gap: '2px',
+        background: cellBackground,
+        border: availabilityBadge === 'PTO' ? '1px solid #fecaca' : '1px solid #e5e7eb',
         borderRadius: '6px',
         cursor: 'pointer',
         transition: 'background-color 0.15s, border-color 0.15s',
@@ -64,6 +75,22 @@ export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
       }}
     >
       <span>{hoursDisplay}</span>
+      {availabilityBadge && (
+        <span
+          data-testid={availabilityBadge === 'PTO' ? 'week-cell-pto-badge' : 'week-cell-off-badge'}
+          style={{
+            fontSize: '10px',
+            fontWeight: 600,
+            lineHeight: 1.2,
+            padding: '1px 5px',
+            borderRadius: '4px',
+            backgroundColor: availabilityBadge === 'PTO' ? '#fee2e2' : '#e5e7eb',
+            color: availabilityBadge === 'PTO' ? '#b91c1c' : '#4b5563',
+          }}
+        >
+          {availabilityBadge}
+        </span>
+      )}
     </Button>
   );
 };

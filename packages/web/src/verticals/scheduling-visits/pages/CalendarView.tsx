@@ -26,7 +26,12 @@ import {
   Plus,
   HardDriveDownload,
 } from 'lucide-react';
-import { useCalendarVisits, useVisitApi, useCaregiverAvailability } from '../hooks/useVisits';
+import { useCalendarVisits, useVisitApi, useCaregiverAvailability, useCaregiverAvailabilityRange } from '../hooks/useVisits';
+import {
+  buildAvailabilityRangeMap,
+  getDayAvailability,
+  formatDayAvailabilityWindow,
+} from '../utils/availability-overlay.js';
 import { isVisitUnassigned } from '../types';
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
 import { useMyCaregiverId } from '@/verticals/caregivers/hooks/useMyCaregiverId';
@@ -1006,6 +1011,20 @@ export const CalendarView: React.FC = () => {
     isLoading: isLoadingAvailability,
   } = useCaregiverAvailability(currentDate, branchIds);
 
+  // Fetch caregiver availability range (graceful fallback if 404/empty)
+  const rangeStartStr = startDate.toISOString().split('T')[0]!;
+  const rangeEndStr = endDate.toISOString().split('T')[0]!;
+  const currentDateStr = currentDate.toISOString().split('T')[0]!;
+  const { data: availabilityRangeData = [] } = useCaregiverAvailabilityRange(
+    rangeStartStr,
+    rangeEndStr,
+    branchIds
+  );
+  const availabilityRangeMap = useMemo(
+    () => buildAvailabilityRangeMap(availabilityRangeData),
+    [availabilityRangeData]
+  );
+
   // Fetch caregivers list for reassignment options
   const { data: caregiversData } = useCaregivers();
   const caregiversList = useMemo(() => {
@@ -1117,15 +1136,25 @@ export const CalendarView: React.FC = () => {
 
   // Caregiver card items for CaregiverAvailabilityRail
   const caregiverCardItems = useMemo(() => {
-    return allCaregivers.map((cg) => ({
-      id: cg.id,
-      name: cg.name,
-      color: cg.color,
-      scheduledHours: cg.scheduledHours,
-      visitCount: cg.visitCount,
-      role: cg.role ?? 'Caregiver',
-    }));
-  }, [allCaregivers]);
+    return allCaregivers.map((cg) => {
+      const rangeItem = availabilityRangeMap.get(cg.id);
+      const dayAvail = getDayAvailability(rangeItem, currentDateStr);
+      return {
+        id: cg.id,
+        name: cg.name,
+        color: cg.color,
+        scheduledHours: cg.scheduledHours,
+        visitCount: cg.visitCount,
+        role: cg.role ?? 'Caregiver',
+        availabilityWindow: formatDayAvailabilityWindow(dayAvail),
+        isBlackout: Boolean(dayAvail?.isBlackout),
+        bookedHours: rangeItem?.bookedHours,
+        maxHoursPerWeek: rangeItem?.maxHoursPerWeek,
+        overtimeRisk: rangeItem?.overtimeRisk,
+        complianceStatus: rangeItem?.complianceStatus,
+      };
+    });
+  }, [allCaregivers, availabilityRangeMap, currentDateStr]);
 
   const handleToggleCaregiverInAvailability = (caregiverId: string) => {
     if (selectedCaregiverFilterIds.includes(caregiverId)) {

@@ -162,6 +162,11 @@ vi.mock('../../hooks/useVisits', () => ({
     isLoading: false,
     error: null,
   }),
+  useCaregiverAvailabilityRange: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+  }),
   useVisitApi: () => ({
     assignCaregiver: mockAssignCaregiver,
     checkConflicts: mockCheckConflicts,

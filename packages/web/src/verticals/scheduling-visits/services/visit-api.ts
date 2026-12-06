@@ -26,6 +26,31 @@ export interface CaregiverAvailability {
   }>;
 }
 
+export interface CaregiverAvailabilityWindow {
+  startTime: string;
+  endTime: string;
+}
+
+export interface CaregiverDayAvailability {
+  date: string;
+  isAvailable: boolean;
+  isBlackout?: boolean;
+  blackoutReason?: string;
+  windows?: CaregiverAvailabilityWindow[];
+  bookedHours?: number;
+}
+
+export interface CaregiverAvailabilityRangeItem {
+  caregiverId: string;
+  firstName?: string;
+  lastName?: string;
+  maxHoursPerWeek: number;
+  bookedHours: number;
+  overtimeRisk: boolean;
+  complianceStatus?: 'COMPLIANT' | 'EXPIRING_SOON' | 'NON_COMPLIANT' | string;
+  days: Record<string, CaregiverDayAvailability> | CaregiverDayAvailability[];
+}
+
 export interface ConflictCheckResult {
   hasConflicts: boolean;
   conflicts: Array<{
@@ -116,6 +141,11 @@ export interface VisitApiService {
   assignCaregiver(visitId: string, caregiverId: string, checkConflicts?: boolean): Promise<Visit>;
   checkConflicts(visitId: string, caregiverId: string): Promise<ConflictCheckResult>;
   getCaregiverAvailability(date: Date, branchIds?: string[]): Promise<CaregiverAvailability[]>;
+  getCaregiverAvailabilityRange(
+    startDate: string,
+    endDate: string,
+    branchIds?: string[]
+  ): Promise<CaregiverAvailabilityRangeItem[]>;
   getVisitById(visitId: string): Promise<Visit>;
   getVisitNotes(visitId: string): Promise<VisitNoteItem[]>;
   createVisitNote(visitId: string, payload: CreateVisitNotePayload): Promise<VisitNoteItem>;
@@ -298,6 +328,32 @@ export const createVisitApiService = (apiClient: ApiClient): VisitApiService => 
       );
 
       return response.data;
+    },
+
+    async getCaregiverAvailabilityRange(
+      startDate: string,
+      endDate: string,
+      branchIds?: string[]
+    ): Promise<CaregiverAvailabilityRangeItem[]> {
+      const params = new URLSearchParams();
+      params.append('startDate', startDate);
+      params.append('endDate', endDate);
+
+      if (branchIds != null && branchIds.length > 0) {
+        params.append('branch_ids', branchIds.join(','));
+      }
+
+      try {
+        const response = await apiClient.get<{
+          success?: boolean;
+          data?: CaregiverAvailabilityRangeItem[];
+        }>(`/api/visits/caregivers/availability/range?${params.toString()}`);
+
+        return Array.isArray(response?.data) ? response.data : [];
+      } catch {
+        // Graceful fallback when availability range endpoint returns 404 or is unavailable
+        return [];
+      }
     },
 
     async getVisitById(visitId: string): Promise<Visit> {
