@@ -135,6 +135,12 @@ export default function RecurringPatternsPage() {
         >
           Builder
         </Link>
+        <Link
+          to="/scheduling/availability"
+          className="pb-3 text-muted-foreground hover:text-foreground transition-colors"
+        >
+          Staff Availability
+        </Link>
       </div>
 
       {/* Filters */}

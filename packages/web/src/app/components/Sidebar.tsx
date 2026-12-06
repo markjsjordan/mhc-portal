@@ -88,6 +88,13 @@ const navItems: NavItem[] = [
     section: 'scheduling',
   },
   {
+    label: 'Staff Availability',
+    path: '/scheduling/availability',
+    icon: <Users className="h-5 w-5" />,
+    permission: 'visits:read',
+    section: 'scheduling',
+  },
+  {
     label: 'Care Plans',
     path: '/care-plans',
     icon: <ClipboardList className="h-5 w-5" />,
