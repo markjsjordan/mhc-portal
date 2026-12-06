@@ -416,4 +416,183 @@ describe('CaregiverAvailabilityService', () => {
       }
     });
   });
+
+  describe('Blackout Dates, Max Hours & Coordinator Operations', () => {
+    const coordinatorContext: UserContext = {
+      userId: 'user-coord-1',
+      organizationId: 'org-456',
+      branchIds: ['branch-1'],
+      roles: ['COORDINATOR'],
+      permissions: ['caregivers:read', 'caregivers:update'],
+    };
+
+    const caregiverWithBlackouts = {
+      ...mockCaregiver,
+      max_hours_per_week: 36,
+      availability: {
+        schedule: validSchedule,
+        blackoutDates: [
+          { startDate: '2026-11-02', endDate: '2026-11-02', reason: 'PTO' },
+        ],
+        lastUpdated: new Date('2026-01-01T00:00:00Z'),
+      },
+    };
+
+    it('validates blackoutDates format and ordering', () => {
+      expect(() =>
+        service.validateBlackoutDates([
+          { startDate: '2026-11-10', endDate: '2026-11-05', reason: 'Invalid' },
+        ])
+      ).toThrow(ValidationError);
+
+      expect(() =>
+        service.validateBlackoutDates([
+          { startDate: '11/10/2026', endDate: '2026-11-12' },
+        ])
+      ).toThrow(ValidationError);
+
+      expect(() =>
+        service.validateBlackoutDates([
+          { startDate: '2026-11-10', endDate: '2026-11-12', reason: 'Vacation' },
+        ])
+      ).not.toThrow();
+    });
+
+    it('applies blackoutDates in getAvailability resolution while preserving templateSchedule and maxHoursPerWeek', async () => {
+      vi.mocked(mockDb.query).mockImplementation(async (sql: string) => {
+        if (sql.includes('FROM caregivers WHERE id = $1')) {
+          return { rows: [caregiverWithBlackouts] } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      const resolved = await service.getCoordinatorAvailability(
+        '33333333-3333-4333-8333-333333333123',
+        '2026-11-02',
+        coordinatorContext
+      );
+
+      // Monday 2026-11-02 is blacked out -> unavailable in resolved schedule, still available in templateSchedule
+      expect(resolved.schedule.monday.available).toBe(false);
+      expect(resolved.schedule.tuesday.available).toBe(true);
+      expect(resolved.templateSchedule?.monday.available).toBe(true);
+      expect(resolved.maxHoursPerWeek).toBe(36);
+      expect(resolved.blackoutDates).toEqual([
+        { startDate: '2026-11-02', endDate: '2026-11-02', reason: 'PTO' },
+      ]);
+      expect(resolved.editable).toBe(true);
+    });
+
+    it('enforces blackoutDates in findVisitConflicts even when weekday slot covers the visit', async () => {
+      const mockVisit = {
+        id: 'visit-on-pto',
+        scheduled_date: '2026-11-02',
+        scheduled_start_time: '10:00:00',
+        scheduled_end_time: '12:00:00',
+        timezone: 'America/New_York',
+        status: 'SCHEDULED',
+      };
+
+      vi.mocked(mockDb.query).mockImplementation(async (sql: string) => {
+        if (sql.includes('FROM visits')) {
+          return { rows: [mockVisit] } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      const conflicts = await service.findVisitConflicts(
+        '33333333-3333-4333-8333-333333333123',
+        'org-456',
+        validSchedule,
+        'America/New_York',
+        '2026-11-02',
+        [{ startDate: '2026-11-02', endDate: '2026-11-03', reason: 'PTO' }]
+      );
+
+      expect(conflicts).toHaveLength(1);
+      expect(conflicts[0]!.visitId).toBe('visit-on-pto');
+    });
+
+    it('bypasses 24h cutoff in saveCoordinatorAvailability and updates template, maxHoursPerWeek, and blackoutDates', async () => {
+      // Set clock past cutoff (during the week itself)
+      mockClock.setTime(new Date('2026-11-02T12:00:00Z'));
+
+      vi.mocked(mockDb.query).mockImplementation(async (sql: string) => {
+        if (sql.includes('FROM caregivers WHERE id = $1')) {
+          return { rows: [mockCaregiver] } as any;
+        }
+        if (sql.includes('FROM visits')) {
+          return { rows: [] } as any;
+        }
+        if (sql.includes('FROM caregiver_availability_overrides')) {
+          return { rows: [] } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      const result = await service.saveCoordinatorAvailability(
+        '33333333-3333-4333-8333-333333333123',
+        {
+          weekStart: '2026-11-02',
+          schedule: validSchedule,
+          templateSchedule: validSchedule,
+          maxHoursPerWeek: 40,
+          blackoutDates: [{ startDate: '2026-11-26', endDate: '2026-11-27', reason: 'Thanksgiving' }],
+        },
+        coordinatorContext
+      );
+
+      expect(result.maxHoursPerWeek).toBe(40);
+      expect(result.blackoutDates).toEqual([
+        { startDate: '2026-11-26', endDate: '2026-11-27', reason: 'Thanksgiving' },
+      ]);
+      expect(result.source).toBe('OVERRIDE');
+      expect(result.templateVersion).toBe(2);
+    });
+
+    it('blocks saveCoordinatorAvailability when new blackoutDates conflict with a booked visit', async () => {
+      mockClock.setTime(new Date('2026-10-01T00:00:00Z'));
+
+      vi.mocked(mockDb.query).mockImplementation(async (sql: string) => {
+        if (sql.includes('FROM caregivers WHERE id = $1')) {
+          return { rows: [mockCaregiver] } as any;
+        }
+        if (sql.includes('FROM visits')) {
+          return {
+            rows: [
+              {
+                id: 'visit-pto-conflict',
+                scheduled_date: '2026-11-02',
+                scheduled_start_time: '09:00:00',
+                scheduled_end_time: '11:00:00',
+                timezone: 'America/New_York',
+                status: 'SCHEDULED',
+              },
+            ],
+          } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      await expect(
+        service.saveCoordinatorAvailability(
+          '33333333-3333-4333-8333-333333333123',
+          {
+            blackoutDates: [{ startDate: '2026-11-02', endDate: '2026-11-04', reason: 'PTO' }],
+          },
+          coordinatorContext
+        )
+      ).rejects.toThrow(AvailabilityConflictError);
+    });
+
+    it('rejects out-of-range maxHoursPerWeek', async () => {
+      await expect(
+        service.saveCoordinatorAvailability(
+          '33333333-3333-4333-8333-333333333123',
+          { maxHoursPerWeek: 200 },
+          coordinatorContext
+        )
+      ).rejects.toThrow(ValidationError);
+    });
+  });
 });

@@ -62,7 +62,7 @@ async function runHandlers(
   }
 }
 
-function makeUser(branchIds: string[], roles: string[] = ['COORDINATOR']) {
+function makeUser(branchIds: string[], roles: string[] = ['COORDINATOR']): NonNullable<Request['user']> {
   return {
     userId: USER_ID,
     email: 'coordinator@example.com',
@@ -102,7 +102,7 @@ describe('PUT /api/visits/:id/assign branch access guard (wdvf3ae3tm)', () => {
     vi.clearAllMocks();
   });
 
-  function setupSuccessfulAssignQueries(branchId: string | null) {
+  function setupSuccessfulAssignQueries(branchId: string | null): void {
     queryMock.mockImplementation((sql: string) => {
       if (sql.includes('FROM visits') && sql.includes('WHERE id = $1 AND deleted_at IS NULL')) {
         return Promise.resolve({
