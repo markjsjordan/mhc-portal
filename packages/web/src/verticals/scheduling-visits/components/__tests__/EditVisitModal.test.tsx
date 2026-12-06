@@ -165,7 +165,8 @@ describe('EditVisitModal', () => {
 
     expect(screen.getByTestId('edit-locked-banner')).toBeInTheDocument();
     expect(screen.getByText(/Visit Record Locked/i)).toBeInTheDocument();
-    expect(screen.getByText(/21st Century Cures Act/i)).toBeInTheDocument();
+    expect(screen.getByText(/clinical and audit integrity/i)).toBeInTheDocument();
+    expect(screen.queryByText(/EVV/i)).not.toBeInTheDocument();
 
     const saveButton = screen.getByTestId('save-visit-button');
     expect(saveButton).toBeDisabled();
