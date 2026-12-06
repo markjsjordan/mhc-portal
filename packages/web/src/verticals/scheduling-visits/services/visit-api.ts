@@ -1,4 +1,5 @@
 import type { ApiClient } from '@/core/services';
+import type { VisitTaskItem } from '@/core/components/forms/VisitTasksField.js';
 import type { Visit, VisitSearchFilters, VisitType } from '../types';
 
 export interface VisitApiResponse {
@@ -181,6 +182,7 @@ export interface CreateVisitPayload {
   notes?: string;
   clientInstructions?: string;
   status?: string;
+  tasks?: VisitTaskItem[];
 }
 
 export interface UpdateVisitPayload {
@@ -197,6 +199,7 @@ export interface UpdateVisitPayload {
   notes?: string;
   internalNotes?: string;
   clientInstructions?: string;
+  tasks?: VisitTaskItem[];
 }
 
 export interface UpdatePatternPayload {
