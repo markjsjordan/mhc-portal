@@ -39,6 +39,13 @@ import {
   EditVisitCompletionSchema,
   VisitCompletionError,
 } from '../services/visit-completion-service.js';
+import {
+  syncVisitTasks,
+  fetchVisitTasks,
+  syncPatternCreatedTasks,
+  syncPatternUpdatedTasks,
+  type VisitTaskInput,
+} from '../services/visit-tasks-sync.js';
 import knex from 'knex';
 import { z } from 'zod';
 
@@ -787,6 +794,7 @@ export function createVisitRouter(db: Database): Router {
         notes,
         clientInstructions,
         status,
+        tasks,
       } = req.body;
 
       // Validate required fields
@@ -955,6 +963,17 @@ export function createVisitRouter(db: Database): Router {
       }
 
       const createdRow = result.rows[0] as { id: string };
+
+      await syncVisitTasks(db, {
+        visitId: createdRow.id,
+        clientId,
+        assignedCaregiverId,
+        scheduledDate,
+        userId: context.userId,
+        tasks,
+        mode: 'create',
+      });
+
       const responseVisit = await fetchCreatedVisit(db, createdRow.id, result.rows[0]);
 
       res.status(201).json({
@@ -1049,6 +1068,19 @@ export function createVisitRouter(db: Database): Router {
         horizonDays: z.coerce.number().int().min(1).max(365).optional(),
         caregiverTimeOffExceptions: z.array(z.any()).optional(),
         clientHospitalHolds: z.array(z.any()).optional(),
+        tasks: z
+          .array(
+            z.object({
+              id: z.string().optional(),
+              name: z.string(),
+              carePlanId: z.string().nullable().optional(),
+              templateId: z.string().nullable().optional(),
+              category: z.string().optional(),
+              instructions: z.string().optional(),
+              sortOrder: z.number().optional(),
+            })
+          )
+          .optional(),
       });
 
       const parseResult = createSchema.safeParse(req.body);
@@ -1184,6 +1216,14 @@ export function createVisitRouter(db: Database): Router {
         },
         context
       );
+
+      await syncPatternCreatedTasks(db, {
+        visits: result.visits,
+        clientId: validated.clientId,
+        defaultCaregiverId: validated.caregiverId ?? null,
+        userId: context.userId,
+        tasks: validated.tasks,
+      });
 
       if ((result.skippedVisitsCount ?? 0) > 0) {
         console.warn('[POST /api/visits/patterns] Skipped duplicate visits during pattern generation', {
@@ -1742,6 +1782,20 @@ export function createVisitRouter(db: Database): Router {
         context
       );
 
+      await syncPatternUpdatedTasks(db, {
+        patternId,
+        organizationId: context.organizationId!,
+        updateMode,
+        targetVisitId,
+        fromDate,
+        singleVisit: result.singleVisit,
+        fallbackClientId: existing.clientId,
+        fallbackCaregiverId: existing.caregiverId ?? null,
+        fallbackStartDate: existing.startDate,
+        userId: context.userId,
+        tasks: req.body?.tasks ?? updates?.tasks,
+      });
+
       res.json({
         success: true,
         data: result,
@@ -1818,9 +1872,19 @@ export function createVisitRouter(db: Database): Router {
         context
       );
 
+      let visitTasks: Awaited<ReturnType<typeof fetchVisitTasks>> = [];
+      try {
+        visitTasks = await fetchVisitTasks(db, visitId);
+      } catch {
+        visitTasks = [];
+      }
+
       res.json({
         success: true,
-        data: projectedVisit,
+        data: {
+          ...projectedVisit,
+          tasks: visitTasks,
+        },
       });
     } catch (error) {
       next(error);
@@ -1952,6 +2016,7 @@ export function createVisitRouter(db: Database): Router {
         notes,
         internalNotes,
         clientInstructions,
+        tasks,
       } = req.body;
 
       // Validate date if supplied
@@ -2150,6 +2215,18 @@ export function createVisitRouter(db: Database): Router {
       ]);
 
       const updatedRow = updateResult.rows[0];
+
+      if (tasks !== undefined && Array.isArray(tasks)) {
+        await syncVisitTasks(db, {
+          visitId,
+          clientId: existingVisit.client_id,
+          assignedCaregiverId: newCaregiverId,
+          scheduledDate: newDate,
+          userId: context.userId,
+          tasks: tasks as VisitTaskInput[],
+          mode: 'sync',
+        });
+      }
 
       const afterSnapshot = {
         scheduledDate: newDate,
