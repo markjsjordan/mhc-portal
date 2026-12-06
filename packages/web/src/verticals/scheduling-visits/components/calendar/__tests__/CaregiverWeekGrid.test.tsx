@@ -123,4 +123,36 @@ describe('CaregiverWeekGrid', () => {
     expect(screen.getByText('Alice Walker')).toBeInTheDocument();
     expect(screen.getByText('Bob Stone')).toBeInTheDocument();
   });
+
+  test('renders PTO and Off badges on unavailable days and uses caregiver-specific maxHoursPerWeek (wdvf3ae5c8)', () => {
+    const handleSelectDay = vi.fn();
+    const availabilityByCaregiver = new Map([
+      [
+        'cg-2',
+        {
+          caregiverId: 'cg-2',
+          maxHoursPerWeek: 30,
+          bookedHours: 36,
+          overtimeRisk: true,
+          days: {
+            '2026-11-08': { date: '2026-11-08', isAvailable: false, isBlackout: true, blackoutReason: 'PTO' },
+            '2026-11-14': { date: '2026-11-14', isAvailable: false },
+          },
+        },
+      ],
+    ]);
+
+    render(
+      <CaregiverWeekGrid
+        weekDays={weekDays}
+        rows={rows}
+        onSelectDay={handleSelectDay}
+        availabilityByCaregiver={availabilityByCaregiver}
+      />
+    );
+
+    expect(screen.getByTestId('week-cell-pto-badge')).toHaveTextContent('PTO');
+    expect(screen.getByTestId('week-cell-off-badge')).toHaveTextContent('Off');
+    expect(screen.getByText(/36 \/ 30h Overtime/i)).toBeInTheDocument();
+  });
 });

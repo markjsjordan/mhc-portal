@@ -112,6 +112,30 @@ export const useCaregiverAvailability = (date: Date, branchIds?: string[]) => {
   });
 };
 
+/**
+ * Hook to fetch caregiver availability over a date range
+ * (GET /api/visits/caregivers/availability/range?startDate=...&endDate=...)
+ * Gracefully falls back to an empty array if the endpoint returns 404 or fails.
+ */
+export const useCaregiverAvailabilityRange = (
+  startDate: string,
+  endDate: string,
+  branchIds?: string[]
+) => {
+  const visitApi = useVisitApi();
+
+  return useQuery({
+    queryKey: ['visits', 'caregiver-availability-range', startDate, endDate, branchIds],
+    queryFn: () => visitApi.getCaregiverAvailabilityRange(startDate, endDate, branchIds),
+    enabled: Boolean(startDate && endDate),
+    staleTime: 60 * 1000,
+    gcTime: 5 * 60 * 1000,
+    retry: false,
+    placeholderData: (previousData) => previousData,
+    refetchOnWindowFocus: false,
+  });
+};
+
 
 
 /**

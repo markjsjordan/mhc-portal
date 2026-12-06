@@ -2,6 +2,9 @@ import React, { useState, useMemo } from 'react';
 import { ArrowUpDown, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 import type { CaregiverWeekLoad } from '../../utils/week-load.js';
+import { getOvertimeStatus } from '../../utils/week-load.js';
+import type { CaregiverAvailabilityRangeItem } from '../../services/visit-api.js';
+import { getDayAvailability } from '../../utils/availability-overlay.js';
 import { CaregiverLoadCell } from './CaregiverLoadCell.js';
 import { OvertimeBadge } from './OvertimeBadge.js';
 
@@ -9,12 +12,14 @@ export interface CaregiverWeekGridProps {
   weekDays: string[];
   rows: CaregiverWeekLoad[];
   onSelectDay: (caregiverId: string, date: string) => void;
+  availabilityByCaregiver?: Map<string, CaregiverAvailabilityRangeItem>;
 }
 
 export const CaregiverWeekGrid: React.FC<CaregiverWeekGridProps> = ({
   weekDays,
   rows,
   onSelectDay,
+  availabilityByCaregiver,
 }) => {
   const [sortBy, setSortBy] = useState<'hours' | 'name'>('hours');
   const [sortAsc, setSortAsc] = useState<boolean>(false);
@@ -238,7 +243,19 @@ export const CaregiverWeekGrid: React.FC<CaregiverWeekGridProps> = ({
                 </td>
               </tr>
             ) : (
-              sortedRows.map(row => (
+              sortedRows.map(row => {
+                const rangeItem = availabilityByCaregiver?.get(row.caregiverId);
+                const effectiveMaxHours = rangeItem?.maxHoursPerWeek ?? row.thresholdConfig.weeklyThreshold;
+                const effectiveStatus = rangeItem
+                  ? rangeItem.overtimeRisk
+                    ? 'OVERTIME'
+                    : getOvertimeStatus(row.totalHours, {
+                        weeklyThreshold: effectiveMaxHours,
+                        warningThreshold: Math.round(effectiveMaxHours * 0.875 * 10) / 10,
+                      })
+                  : row.status;
+
+                return (
                 <tr
                   key={row.caregiverId}
                   style={{
@@ -264,6 +281,12 @@ export const CaregiverWeekGrid: React.FC<CaregiverWeekGridProps> = ({
                   {/* Day Cells */}
                   {weekDays.map(dateStr => {
                     const hours = row.dailyHours[dateStr] ?? 0;
+                    const dayAvail = getDayAvailability(rangeItem, dateStr);
+                    const availabilityBadge: 'PTO' | 'Off' | null = dayAvail?.isBlackout
+                      ? 'PTO'
+                      : dayAvail && !dayAvail.isAvailable
+                        ? 'Off'
+                        : null;
                     return (
                       <td
                         key={dateStr}
@@ -277,6 +300,7 @@ export const CaregiverWeekGrid: React.FC<CaregiverWeekGridProps> = ({
                           caregiverName={row.caregiverName}
                           date={dateStr}
                           hours={hours}
+                          availabilityBadge={availabilityBadge}
                           onClick={() => onSelectDay(row.caregiverId, dateStr)}
                         />
                       </td>
@@ -292,13 +316,14 @@ export const CaregiverWeekGrid: React.FC<CaregiverWeekGridProps> = ({
                     }}
                   >
                     <OvertimeBadge
-                      status={row.status}
+                      status={effectiveStatus}
                       totalHours={row.totalHours}
-                      threshold={row.thresholdConfig.weeklyThreshold}
+                      threshold={effectiveMaxHours}
                     />
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>

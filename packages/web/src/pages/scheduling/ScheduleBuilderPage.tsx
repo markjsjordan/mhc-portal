@@ -6,7 +6,13 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useIsMobile } from '@/core/hooks';
 import { useTimezone } from '@/core/hooks/useTimezone.js';
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
-import { useCalendarVisits, useVisitApi, useCaregiverAvailability } from '@/verticals/scheduling-visits/hooks/useVisits';
+import { useCalendarVisits, useVisitApi, useCaregiverAvailability, useCaregiverAvailabilityRange } from '@/verticals/scheduling-visits/hooks/useVisits';
+import {
+  buildAvailabilityRangeMap,
+  getDayAvailability,
+  getHourAvailabilityStatus,
+  type HourAvailabilityStatus,
+} from '@/verticals/scheduling-visits/utils/availability-overlay.js';
 import type { Visit as ApiVisit } from '@/verticals/scheduling-visits/types';
 import { useClients } from '@/verticals/client-demographics/hooks/useClients';
 import { calculateSupervisoryCadence } from '@/verticals/scheduling-visits/utils/supervisory-cadence';
@@ -62,10 +68,29 @@ interface TimeSlot {
 
 const CAREGIVER_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'];
 
-function getSlotBgColor(isOccupied: boolean, isAvailable: boolean, caregiverColor: string): string {
-  if (isOccupied) return `${caregiverColor}20`;
-  if (isAvailable) return '#ffffff';
-  return '#f9fafb';
+function getSlotStyleForAvailability(
+  isOccupied: boolean,
+  hourStatus: HourAvailabilityStatus,
+  caregiverColor: string
+): React.CSSProperties {
+  if (isOccupied) {
+    return { backgroundColor: `${caregiverColor}20` };
+  }
+  if (hourStatus === 'blackout') {
+    return {
+      backgroundColor: '#fef2f2',
+      backgroundImage:
+        'repeating-linear-gradient(-45deg, rgba(254,226,226,0.7), rgba(254,226,226,0.7) 6px, rgba(254,242,242,0.9) 6px, rgba(254,242,242,0.9) 12px)',
+    };
+  }
+  if (hourStatus === 'outside') {
+    return {
+      backgroundColor: '#f3f4f6',
+      backgroundImage:
+        'repeating-linear-gradient(-45deg, rgba(229,231,235,0.65), rgba(229,231,235,0.65) 6px, rgba(243,244,246,0.85) 6px, rgba(243,244,246,0.85) 12px)',
+    };
+  }
+  return { backgroundColor: '#ffffff' };
 }
 
 const TIME_SLOTS: TimeSlot[] = Array.from({ length: 14 }, (_, i) => ({
@@ -138,6 +163,7 @@ export default function ScheduleBuilderPage() {
   const [weekAnchor, setWeekAnchor] = useState<string>(todayStr);
   const [focusCaregiverId, setFocusCaregiverId] = useState<string | null>(null);
   const [draggedVisit, setDraggedVisit] = useState<Visit | null>(null);
+  const [availabilityDropWarning, setAvailabilityDropWarning] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'week' | 'day'>('day');
   const [unassignedScope, setUnassignedScope] = useState<'day' | 'week'>('day');
   const [showPatternModal, setShowPatternModal] = useState(false);
@@ -258,8 +284,39 @@ export default function ScheduleBuilderPage() {
     e.preventDefault();
   };
 
-  const handleDrop = useCallback(async (caregiverId: string) => {
+  // Real availability range data via /api/visits/caregivers/availability/range (graceful fallback if 404/empty)
+  const rangeStartStr = weekDates[0] ?? selectedDate;
+  const rangeEndStr = weekDates[weekDates.length - 1] ?? selectedDate;
+  const { data: availabilityRangeData = [] } = useCaregiverAvailabilityRange(
+    rangeStartStr,
+    rangeEndStr
+  );
+  const availabilityRangeMap = useMemo(
+    () => buildAvailabilityRangeMap(availabilityRangeData),
+    [availabilityRangeData]
+  );
+
+  const handleDrop = useCallback(async (caregiverId: string, hour?: number) => {
     if (!draggedVisit) return;
+
+    const rangeItem = availabilityRangeMap.get(caregiverId);
+    const dayAvail = getDayAvailability(rangeItem, selectedDate);
+    const targetHour = hour ?? parseInt(draggedVisit.startTime.split(':')[0] ?? '9', 10);
+    const hourStatus = getHourAvailabilityStatus(dayAvail, targetHour);
+    const cgName = caregiverNameById.get(caregiverId) ?? 'Caregiver';
+
+    if (hourStatus === 'blackout') {
+      const reason = dayAvail?.blackoutReason ? ` (${dayAvail.blackoutReason})` : '';
+      const msg = `${cgName} is on PTO / Unavailable${reason} on ${selectedDate}. Visit assigned anyway.`;
+      setAvailabilityDropWarning(msg);
+      toast.warning(msg);
+    } else if (hourStatus === 'outside') {
+      const msg = `${cgName} is outside their scheduled availability at ${String(targetHour).padStart(2, '0')}:00. Visit assigned anyway.`;
+      setAvailabilityDropWarning(msg);
+      toast.warning(msg);
+    } else {
+      setAvailabilityDropWarning(null);
+    }
 
     try {
       await visitApi.assignCaregiver(draggedVisit.id, caregiverId, false);
@@ -272,7 +329,7 @@ export default function ScheduleBuilderPage() {
     } finally {
       setDraggedVisit(null);
     }
-  }, [draggedVisit, visitApi, queryClient, refetchVisits]);
+  }, [draggedVisit, visitApi, queryClient, refetchVisits, availabilityRangeMap, selectedDate, caregiverNameById]);
 
   // INCOMPLETE: visitApi has no dedicated "unassign" endpoint and
   // assignCaregiver requires a non-null caregiverId (see
@@ -344,8 +401,17 @@ export default function ScheduleBuilderPage() {
   }, [caregiverAvailability]);
 
   const getCaregiverAvailability = useCallback(
-    (caregiverId: string) => availableCaregiverIds == null || availableCaregiverIds.has(caregiverId),
-    [availableCaregiverIds]
+    (caregiverId: string) => {
+      const rangeItem = availabilityRangeMap.get(caregiverId);
+      if (rangeItem) {
+        const dayAvail = getDayAvailability(rangeItem, selectedDate);
+        if (dayAvail) {
+          return dayAvail.isAvailable && !dayAvail.isBlackout;
+        }
+      }
+      return availableCaregiverIds == null || availableCaregiverIds.has(caregiverId);
+    },
+    [availableCaregiverIds, availabilityRangeMap, selectedDate]
   );
 
   return (
@@ -739,11 +805,42 @@ export default function ScheduleBuilderPage() {
             </div>
           )}
 
+          {availabilityDropWarning && viewMode === 'day' && (
+            <div
+              role="status"
+              data-testid="availability-drop-warning"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '8px 12px',
+                marginBottom: '12px',
+                backgroundColor: '#fffbeb',
+                border: '1px solid #fcd34d',
+                borderRadius: '6px',
+                fontSize: '13px',
+                color: '#92400e',
+              }}
+            >
+              <span>⚠️ {availabilityDropWarning}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setAvailabilityDropWarning(null)}
+                aria-label="Dismiss availability warning"
+                style={{ height: '24px', padding: '0 6px', fontSize: '12px' }}
+              >
+                <X size={14} aria-hidden="true" />
+              </Button>
+            </div>
+          )}
+
           {viewMode === 'week' ? (
             <CaregiverWeekGrid
               weekDays={weekDates}
               rows={caregiverWeekRows}
               onSelectDay={handleSelectDayFromWeek}
+              availabilityByCaregiver={availabilityRangeMap}
             />
           ) : (
             <div style={styles.calendarGrid}>
@@ -760,8 +857,15 @@ export default function ScheduleBuilderPage() {
               {caregivers
                 .filter(cg => !focusCaregiverId || cg.id === focusCaregiverId)
                 .map(caregiver => {
+                const rangeItem = availabilityRangeMap.get(caregiver.id);
+                const dayAvail = getDayAvailability(rangeItem, selectedDate);
+                const isBlackoutDay = Boolean(dayAvail?.isBlackout);
                 const isAvailable = getCaregiverAvailability(caregiver.id);
                 const isFocused = focusCaregiverId === caregiver.id;
+                const weekRow = caregiverWeekRows.find(r => r.caregiverId === caregiver.id);
+                const bookedHours = rangeItem?.bookedHours ?? weekRow?.totalHours ?? 0;
+                const maxHoursPerWeek = rangeItem?.maxHoursPerWeek ?? 40;
+                const overtimeRisk = rangeItem?.overtimeRisk ?? bookedHours > maxHoursPerWeek;
                 return (
                   <div
                     key={caregiver.id}
@@ -774,14 +878,51 @@ export default function ScheduleBuilderPage() {
                       style={{
                         ...styles.caregiverHeader,
                         borderLeft: `4px solid ${caregiver.color}`,
-                        opacity: isAvailable ? 1 : 0.5,
-                        backgroundColor: isFocused ? '#f3e8ff' : undefined,
+                        opacity: isAvailable ? 1 : 0.85,
+                        backgroundColor: isBlackoutDay
+                          ? '#fef2f2'
+                          : isFocused
+                            ? '#f3e8ff'
+                            : undefined,
                       }}
                     >
                       <strong>{caregiver.name}</strong>
-                      {!isAvailable && (
-                        <span style={styles.unavailableBadge}>Unavailable</span>
-                      )}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px', alignItems: 'center' }}>
+                        <span
+                          data-testid={`caregiver-utilization-${caregiver.id}`}
+                          data-overtime-risk={overtimeRisk ? 'true' : 'false'}
+                          style={{
+                            display: 'inline-block',
+                            padding: '1px 6px',
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            backgroundColor: overtimeRisk ? '#fee2e2' : '#f3f4f6',
+                            color: overtimeRisk ? '#b91c1c' : '#374151',
+                          }}
+                        >
+                          {Number.isInteger(bookedHours) ? bookedHours : bookedHours.toFixed(1)}h / {maxHoursPerWeek}h
+                        </span>
+                        {isBlackoutDay && (
+                          <span
+                            data-testid={`caregiver-blackout-banner-${caregiver.id}`}
+                            style={{
+                              display: 'inline-block',
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              backgroundColor: '#fecaca',
+                              color: '#991b1b',
+                            }}
+                          >
+                            {dayAvail?.blackoutReason ? `PTO: ${dayAvail.blackoutReason}` : 'PTO / Unavailable'}
+                          </span>
+                        )}
+                        {!isBlackoutDay && !isAvailable && (
+                          <span style={styles.unavailableBadge}>Unavailable</span>
+                        )}
+                      </div>
                       <div style={styles.skillBadges}>
                         {caregiver.skills.map(skill => (
                           <span key={skill} style={styles.skillBadge}>
@@ -798,23 +939,30 @@ export default function ScheduleBuilderPage() {
                       );
                       const isOccupied = visitsAtTime.length > 0;
                       const visit = visitsAtTime[0];
+                      const hourStatus: HourAvailabilityStatus = dayAvail
+                        ? getHourAvailabilityStatus(dayAvail, slot.hour)
+                        : isAvailable
+                          ? 'available'
+                          : 'outside';
 
                       return (
                         <div
                           key={slot.time}
+                          data-testid={`slot-${caregiver.id}-${slot.hour}`}
+                          data-availability={hourStatus}
                           style={{
                             ...styles.timeSlotCell,
-                            backgroundColor: getSlotBgColor(isOccupied, isAvailable, caregiver.color),
-                            cursor: isAvailable && !isOccupied ? 'pointer' : 'default',
+                            ...getSlotStyleForAvailability(isOccupied, hourStatus, caregiver.color),
+                            cursor: !isOccupied ? 'pointer' : 'default',
                           }}
-                          onDragOver={isAvailable && !isOccupied ? handleDragOver : undefined}
+                          onDragOver={!isOccupied ? handleDragOver : undefined}
                           onDrop={
-                            isAvailable && !isOccupied
-                              ? () => { void handleDrop(caregiver.id); }
+                            !isOccupied
+                              ? () => { void handleDrop(caregiver.id, slot.hour); }
                               : undefined
                           }
                           onClick={
-                            isAvailable && !isOccupied
+                            !isOccupied
                               ? () => handleTimeSlotClick(caregiver.id, slot.hour)
                               : undefined
                           }

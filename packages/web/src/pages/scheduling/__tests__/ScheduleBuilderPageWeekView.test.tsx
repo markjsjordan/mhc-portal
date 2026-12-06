@@ -60,6 +60,9 @@ vi.mock('@/verticals/scheduling-visits/hooks/useVisits', () => ({
   useCaregiverAvailability: () => ({
     data: [{ caregiver_id: 'cg-1', available: true }],
   }),
+  useCaregiverAvailabilityRange: () => ({
+    data: [],
+  }),
 }));
 
 vi.mock('@/verticals/client-demographics/hooks/useClients', () => ({
