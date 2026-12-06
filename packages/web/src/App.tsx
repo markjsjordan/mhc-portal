@@ -103,6 +103,7 @@ const CalendarView = React.lazy(() => import('./verticals/scheduling-visits/page
 const ScheduleBuilderPage = React.lazy(() => import('./pages/scheduling/ScheduleBuilderPage'));
 const RecurringPatternsPage = React.lazy(() => import('./pages/scheduling/RecurringPatternsPage'));
 const CaregiverAssignmentsPage = React.lazy(() => import('./pages/scheduling/CaregiverAssignmentsPage'));
+const StaffAvailabilityPage = React.lazy(() => import('./pages/scheduling/StaffAvailabilityPage'));
 const VisitDetailPage = React.lazy(() => import('./pages/scheduling/VisitDetailPage').then((m) => ({ default: m.VisitDetailPage })));
 
 
@@ -434,6 +435,16 @@ function AppRoutes() {
           <ProtectedRoute>
             <AppShell>
               <CaregiverAssignmentsPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/scheduling/availability"
+        element={
+          <ProtectedRoute>
+            <AppShell>
+              <StaffAvailabilityPage />
             </AppShell>
           </ProtectedRoute>
         }
