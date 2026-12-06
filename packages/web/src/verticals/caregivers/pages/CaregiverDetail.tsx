@@ -14,6 +14,7 @@ import { ArrowLeft, Mail, Phone, Calendar, Briefcase, GraduationCap, ShieldCheck
 import { toast } from 'sonner';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card.js';
 import { Button } from '@/components/ui/button.js';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs.js';
 import { StatusBadge, LoadingSpinner, ErrorMessage } from '@/core/components/index.js';
 import { formatDate, formatPhone } from '@/core/utils/index.js';
 import { useCaregiver } from '../hooks/index.js';
@@ -23,6 +24,7 @@ import {
   DeleteCaregiverConfirmation,
   DuplicateCaregiverModal,
   PortalAccessCard,
+  CaregiverAvailabilityManager,
 } from '../components/index.js';
 
 export const CaregiverDetail: React.FC = () => {
@@ -116,6 +118,13 @@ export const CaregiverDetail: React.FC = () => {
         </div>
       </div>
 
+      <Tabs defaultValue="overview" className="space-y-6">
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="availability">Availability &amp; PTO</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="overview" className="space-y-6">
       {/* Contact */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -239,6 +248,12 @@ export const CaregiverDetail: React.FC = () => {
           )}
         </CardContent>
       </Card>
+        </TabsContent>
+
+        <TabsContent value="availability" className="space-y-6">
+          <CaregiverAvailabilityManager caregiverId={caregiver.id} />
+        </TabsContent>
+      </Tabs>
 
       <EditCaregiverModal
         isOpen={isEditModalOpen}
