@@ -66,6 +66,16 @@ export interface Visit {
   completionNotes?: string;
   tasksCompleted?: number;
   tasksTotal?: number;
+  tasks?: Array<{
+    id?: string;
+    name: string;
+    status?: string;
+    carePlanId?: string | null;
+    templateId?: string | null;
+    category?: string;
+    instructions?: string;
+    sortOrder?: number;
+  }>;
 
   // Timestamps
   createdAt: Date | string;

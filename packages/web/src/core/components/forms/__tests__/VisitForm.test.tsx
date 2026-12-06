@@ -196,4 +196,43 @@ describe('VisitForm (wdvf3add18)', () => {
       );
     });
   });
+
+  it('submits trimmed non-blank visit tasks with sortOrder in payload', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderWithQueryClient(<VisitForm initialDate="2026-11-25" onSubmit={onSubmit} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Jane Doe')).toBeInTheDocument();
+      expect(screen.getByText('Personal Care')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId('visit-client'), { target: { value: 'client-1' } });
+    fireEvent.change(screen.getByTestId('visit-service-type'), { target: { value: 'st-1' } });
+
+    const task1 = screen.getByLabelText('Visit task 1');
+    fireEvent.change(task1, { target: { value: '  Prepare breakfast  ' } });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add another/i }));
+
+    const task2 = screen.getByLabelText('Visit task 2');
+    fireEvent.change(task2, { target: { value: '   ' } });
+    fireEvent.keyDown(task2, { key: 'Enter', code: 'Enter' });
+
+    const task3 = screen.getByLabelText('Visit task 3');
+    fireEvent.change(task3, { target: { value: 'Assist with shower' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /create visit/i }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: 'client-1',
+          serviceTypeId: 'st-1',
+          tasks: [
+            { name: 'Prepare breakfast', sortOrder: 0 },
+            { name: 'Assist with shower', sortOrder: 1 },
+          ],
+        })
+      );
+    });
+  });
 });

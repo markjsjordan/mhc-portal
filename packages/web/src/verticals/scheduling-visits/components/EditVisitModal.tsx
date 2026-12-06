@@ -31,6 +31,9 @@ import {
   formatCaregiverOptionLabel,
   type CaregiverOption,
 } from '../utils/caregiverOptionLabel.js';
+import { VisitTasksField, type VisitTaskItem } from '@/core/components/forms/VisitTasksField.js';
+import { CarePlanTaskQuickPick } from '@/core/components/forms/CarePlanTaskQuickPick.js';
+import { serializeVisitTasksForPayload } from '@/core/components/forms/visitTaskHelpers.js';
 
 export type { CaregiverOption };
 
@@ -93,6 +96,39 @@ const EditVisitModalContent: React.FC<EditVisitModalContentProps> = ({
     ((visit as unknown as Record<string, unknown>).internalNotes as string | undefined) ??
     ((visit as unknown as Record<string, unknown>).notes as string | undefined) ?? ''
   );
+  const [editedTasks, setEditedTasks] = useState<VisitTaskItem[] | null>(null);
+
+  // Fetch full visit details if tasks were not included on the passed visit object
+  const { data: fetchedVisit } = useQuery<Visit | null>({
+    queryKey: ['visits', 'detail-for-edit', visit.id],
+    queryFn: async () => {
+      if (!visit.id || typeof visitApi.getVisitById !== 'function') return null;
+      try {
+        return await visitApi.getVisitById(visit.id);
+      } catch {
+        return null;
+      }
+    },
+    enabled: visit.tasks === undefined && Boolean(visit.id),
+  });
+
+  const tasks = useMemo<VisitTaskItem[]>(() => {
+    if (editedTasks !== null) return editedTasks;
+    if (Array.isArray(visit.tasks)) return visit.tasks.map((t) => ({ ...t }));
+    if (Array.isArray(fetchedVisit?.tasks)) return fetchedVisit.tasks.map((t) => ({ ...t }));
+    return [];
+  }, [editedTasks, visit.tasks, fetchedVisit]);
+
+  const handleTasksChange = (nextTasks: VisitTaskItem[]) => {
+    setEditedTasks(nextTasks);
+  };
+
+  const visitClientId =
+    visit.clientId || (visit as unknown as { client_id?: string }).client_id;
+
+  const handleAddCarePlanTasks = (added: VisitTaskItem[]) => {
+    setEditedTasks([...tasks, ...added]);
+  };
 
   // Errors state
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -206,6 +242,7 @@ const EditVisitModalContent: React.FC<EditVisitModalContentProps> = ({
         visitType,
         notes,
         internalNotes: notes,
+        tasks: serializeVisitTasksForPayload(tasks),
       };
 
       const updated = await updateVisitMutation.mutateAsync({
@@ -459,6 +496,21 @@ const EditVisitModalContent: React.FC<EditVisitModalContentProps> = ({
               className="min-h-[44px]"
             />
           </div>
+
+          {/* Section: Visit Tasks */}
+          <VisitTasksField
+            value={tasks}
+            onChange={handleTasksChange}
+            disabled={isLocked}
+            renderHeaderAction={
+              <CarePlanTaskQuickPick
+                clientId={visitClientId}
+                existingTasks={tasks}
+                onAddTasks={handleAddCarePlanTasks}
+                disabled={isLocked}
+              />
+            }
+          />
 
           {/* Compliance & Audit Callout */}
           <div className="rounded-xl p-3.5 bg-primary/5 border border-primary/20 text-foreground text-xs flex items-start gap-2.5">

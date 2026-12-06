@@ -400,7 +400,7 @@ export interface QualityCheck {
  */
 export interface TaskInstance extends Entity {
   // References
-  carePlanId: UUID;
+  carePlanId: UUID | null;
   templateId?: UUID; // Reference to template if created from one
   visitId?: UUID; // Associated visit
   clientId: UUID;
@@ -411,6 +411,7 @@ export interface TaskInstance extends Entity {
   description: string;
   category: TaskCategory;
   instructions: string;
+  sortOrder?: number;
   
   // Scheduling
   scheduledDate: Date;
@@ -871,19 +872,20 @@ export interface UpdateCarePlanInput {
 }
 
 export interface CreateTaskInstanceInput {
-  carePlanId: UUID;
+  carePlanId?: UUID | null;
   templateId?: UUID;
   visitId?: UUID;
   clientId: UUID;
   assignedCaregiverId?: UUID;
   name: string;
-  description: string;
-  category: TaskCategory;
-  instructions: string;
+  description?: string;
+  category?: TaskCategory;
+  instructions?: string;
   scheduledDate: Date;
   scheduledTime?: string;
   requiredSignature: boolean;
   requiredNote: boolean;
+  sortOrder?: number;
 }
 
 export interface CompleteTaskInput {

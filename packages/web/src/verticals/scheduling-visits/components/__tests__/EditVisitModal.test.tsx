@@ -229,6 +229,41 @@ describe('EditVisitModal', () => {
     expect(saveBtn.className).toContain('min-h-[44px]');
   });
 
+  it('loads existing visit tasks, preserves read-only completed tasks, and submits trimmed tasks', async () => {
+    const visitWithTasks: Visit = {
+      ...mockVisit,
+      tasks: [
+        { id: 't-1', name: 'Morning vitals', status: 'COMPLETED', sortOrder: 0 },
+        { id: 't-2', name: 'Prepare lunch', status: 'SCHEDULED', sortOrder: 1 },
+      ],
+    };
+
+    mockMutateAsync.mockResolvedValueOnce(visitWithTasks);
+    renderModal({ visit: visitWithTasks });
+
+    expect(screen.getByTestId('visit-task-readonly-0')).toHaveTextContent('Morning vitals');
+    expect(screen.getByDisplayValue('Prepare lunch')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add another/i }));
+    const newTaskInput = screen.getByLabelText('Visit task 3');
+    fireEvent.change(newTaskInput, { target: { value: '  Evening walk  ' } });
+
+    fireEvent.click(screen.getByTestId('save-visit-button'));
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenCalledWith({
+        visitId: 'visit-123',
+        data: expect.objectContaining({
+          tasks: [
+            { id: 't-1', name: 'Morning vitals', status: 'COMPLETED', sortOrder: 0 },
+            { id: 't-2', name: 'Prepare lunch', status: 'SCHEDULED', sortOrder: 1 },
+            { name: 'Evening walk', sortOrder: 2 },
+          ],
+        }),
+      });
+    });
+  });
+
   describe('formatCaregiverOptionLabel', () => {
     it('formats label with camelCase firstName and lastName', () => {
       const label = formatCaregiverOptionLabel({
