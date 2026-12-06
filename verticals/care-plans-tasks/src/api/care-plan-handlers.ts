@@ -408,12 +408,13 @@ export function createCarePlanHandlers(service: CarePlanService, templateService
     async createTasksForVisit(req: Request, res: Response) {
       try {
         const context = getUserContext(req);
-        const { visitId, visitDate } = req.body;
+        const { visitId, visitDate, timeZone } = req.body;
         const tasks = await service.createTasksForVisit(
           req.params['id'] as string,
           visitId,
           new Date(visitDate),
-          context
+          context,
+          typeof timeZone === 'string' ? timeZone : undefined
         );
         res.status(201).json(tasks);
       } catch (error: unknown) {
