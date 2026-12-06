@@ -360,5 +360,37 @@ describe('Caregiver Availability Routes - /api/caregivers/me/availability', () =
       // Caregiver profile not found in org-1
       expect(res.status).toBe(404);
     });
+
+    it('resolves unlinked caregiver record in same org by matching user email when user_id is null (wdvf3ae5h6)', async () => {
+      const queriedSqls: string[] = [];
+
+      vi.mocked(mockDb.query).mockImplementation(async (sql: string) => {
+        queriedSqls.push(sql);
+        if (sql.includes('FROM caregivers') && sql.includes('user_id = $1')) {
+          // Primary user_id lookup returns nothing (caregiver record has user_id = NULL)
+          return { rows: [] } as any;
+        }
+        if (sql.includes('FROM caregivers c') && sql.includes('JOIN users u') && sql.includes('c.user_id IS NULL')) {
+          return { rows: [{ id: 'cg-unlinked-email-match' }] } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      const getSpy = vi.spyOn(CaregiverAvailabilityService.prototype, 'getAvailability').mockResolvedValueOnce({
+        schedule: { monday: { available: true } } as any,
+        editable: true,
+        cutoffAt: '2026-11-01T00:00:00.000Z',
+        conflicts: [],
+        version: 1,
+        source: 'TEMPLATE',
+      } as any);
+
+      const app = createApp();
+      const res = await request(app).get('/api/caregivers/me/availability?weekStart=2026-11-02');
+
+      expect(res.status).toBe(200);
+      expect(getSpy).toHaveBeenCalledWith('cg-unlinked-email-match', '2026-11-02', expect.anything());
+      expect(queriedSqls.some((s) => s.includes("NOT IN ('SUSPENDED', 'REVOKED')"))).toBe(true);
+    });
   });
 });
