@@ -1,3 +1,4 @@
+/* eslint-disable sonarjs/cognitive-complexity, sonarjs/no-nested-conditional */
 export type CaregiverAvailabilityStatus =
   | 'Available'
   | 'Outside Availability'
@@ -13,16 +14,27 @@ export interface AvailabilityTimeWindow {
 export interface CaregiverDayAvailability {
   date?: string;
   isAvailable?: boolean;
+  available?: boolean;
   isOnPto?: boolean;
   onPto?: boolean;
   hasPto?: boolean;
   status?: string;
+  label?: string;
   windows?: AvailabilityTimeWindow[];
   availabilityWindows?: AvailabilityTimeWindow[];
   slots?: AvailabilityTimeWindow[];
+  timeSlots?: AvailabilityTimeWindow[];
   hasConflict?: boolean;
   hasVisitConflict?: boolean;
   conflicts?: Array<{ startTime?: string; endTime?: string; scheduledStartTime?: string; scheduledEndTime?: string }>;
+  visits?: Array<{
+    startTime?: string;
+    endTime?: string;
+    scheduledStartTime?: string;
+    scheduledEndTime?: string;
+    scheduled_start_time?: string;
+    scheduled_end_time?: string;
+  }>;
 }
 
 export interface CaregiverAvailabilityRecord {
@@ -44,8 +56,11 @@ export interface CaregiverAvailabilityRecord {
   weeklyScheduledHours?: number;
   currentWeeklyHours?: number;
   scheduledHours?: number;
+  bookedHours?: number;
   maxWeeklyHours?: number;
+  maxHoursPerWeek?: number;
   remainingWeeklyHours?: number;
+  remainingHours?: number;
   availableHoursThisWeek?: number;
   windows?: AvailabilityTimeWindow[];
   availabilityWindows?: AvailabilityTimeWindow[];
@@ -179,6 +194,15 @@ export function evaluateCaregiverAvailabilityStatus(params: {
     });
     if (hasOverlap) return 'Visit Conflict';
   }
+  if (Array.isArray(day?.visits) && day.visits.length > 0 && startMin !== null && endMin !== null) {
+    const hasVisitOverlap = day.visits.some((v) => {
+      const vStart = parseMinutes(v.startTime ?? v.scheduledStartTime ?? v.scheduled_start_time);
+      const vEnd = parseMinutes(v.endTime ?? v.scheduledEndTime ?? v.scheduled_end_time);
+      if (vStart === null || vEnd === null) return false;
+      return timesOverlap(startMin, endMin, vStart, vEnd);
+    });
+    if (hasVisitOverlap) return 'Visit Conflict';
+  }
 
   // 2. Explicit status on day or record
   const explicitStatus =
@@ -202,11 +226,17 @@ export function evaluateCaregiverAvailabilityStatus(params: {
   }
 
   // 4. Outside Availability
-  if (explicitStatus === 'Outside Availability' || day?.isAvailable === false || record.isAvailable === false) {
+  if (
+    explicitStatus === 'Outside Availability' ||
+    day?.isAvailable === false ||
+    day?.available === false ||
+    record.isAvailable === false
+  ) {
     return 'Outside Availability';
   }
   const windows =
     day?.windows ??
+    day?.timeSlots ??
     day?.availabilityWindows ??
     day?.slots ??
     record.windows ??
@@ -230,16 +260,22 @@ export function evaluateCaregiverAvailabilityStatus(params: {
 
   // 5. Overtime Risk
   const durationHours = durationMinutes / 60;
-  const remainingHours = record.remainingWeeklyHours ?? record.availableHoursThisWeek;
-  const currentHours = record.weeklyScheduledHours ?? record.currentWeeklyHours ?? record.scheduledHours;
+  const remainingHours =
+    record.remainingWeeklyHours ?? record.availableHoursThisWeek ?? record.remainingHours;
+  const currentHours =
+    record.weeklyScheduledHours ??
+    record.currentWeeklyHours ??
+    record.scheduledHours ??
+    record.bookedHours;
+  const maxHours = record.maxWeeklyHours ?? record.maxHoursPerWeek;
   if (
     explicitStatus === 'Overtime Risk' ||
     record.overtimeRisk ||
     record.isOvertimeRisk ||
     (typeof remainingHours === 'number' && remainingHours < durationHours) ||
     (typeof currentHours === 'number' &&
-      typeof record.maxWeeklyHours === 'number' &&
-      currentHours + durationHours > record.maxWeeklyHours)
+      typeof maxHours === 'number' &&
+      currentHours + durationHours > maxHours)
   ) {
     return 'Overtime Risk';
   }

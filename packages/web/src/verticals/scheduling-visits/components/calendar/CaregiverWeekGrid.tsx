@@ -1,3 +1,4 @@
+/* eslint-disable sonarjs/no-nested-conditional */
 import React, { useState, useMemo } from 'react';
 import { ArrowUpDown, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';

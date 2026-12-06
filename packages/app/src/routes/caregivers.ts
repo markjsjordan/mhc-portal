@@ -639,7 +639,13 @@ export function createCaregiverRouter(db: Database): Router {
         const availService = new CaregiverAvailabilityService(db);
         const input: CoordinatorSaveAvailabilityInput = {};
         if (parsed.data.weekStart !== undefined) input.weekStart = parsed.data.weekStart;
-        if (parsed.data.schedule !== undefined) input.schedule = parsed.data.schedule as WeeklyAvailability;
+        if (parsed.data.schedule !== undefined) {
+          if (parsed.data.weekStart === undefined && parsed.data.templateSchedule === undefined) {
+            input.templateSchedule = parsed.data.schedule as WeeklyAvailability;
+          } else {
+            input.schedule = parsed.data.schedule as WeeklyAvailability;
+          }
+        }
         if (parsed.data.templateSchedule !== undefined) {
           input.templateSchedule = parsed.data.templateSchedule as WeeklyAvailability;
         }

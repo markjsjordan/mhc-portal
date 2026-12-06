@@ -33,19 +33,28 @@ export interface CaregiverAvailabilityWindow {
 
 export interface CaregiverDayAvailability {
   date: string;
-  isAvailable: boolean;
+  isAvailable?: boolean;
+  available?: boolean;
   isBlackout?: boolean;
   blackoutReason?: string;
+  status?: 'available' | 'unavailable' | 'pto' | string;
+  label?: string;
   windows?: CaregiverAvailabilityWindow[];
+  timeSlots?: CaregiverAvailabilityWindow[];
+  visits?: unknown[];
   bookedHours?: number;
 }
 
 export interface CaregiverAvailabilityRangeItem {
-  caregiverId: string;
+  caregiverId?: string;
+  caregiver_id?: string;
   firstName?: string;
+  first_name?: string;
   lastName?: string;
+  last_name?: string;
   maxHoursPerWeek: number;
   bookedHours: number;
+  remainingHours?: number;
   overtimeRisk: boolean;
   complianceStatus?: 'COMPLIANT' | 'EXPIRING_SOON' | 'NON_COMPLIANT' | string;
   days: Record<string, CaregiverDayAvailability> | CaregiverDayAvailability[];
@@ -349,7 +358,7 @@ export const createVisitApiService = (apiClient: ApiClient): VisitApiService => 
           data?: CaregiverAvailabilityRangeItem[];
         }>(`/api/visits/caregivers/availability/range?${params.toString()}`);
 
-        return Array.isArray(response?.data) ? response.data : [];
+        return Array.isArray(response.data) ? response.data : [];
       } catch {
         // Graceful fallback when availability range endpoint returns 404 or is unavailable
         return [];

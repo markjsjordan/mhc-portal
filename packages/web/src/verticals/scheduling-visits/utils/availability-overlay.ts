@@ -14,8 +14,9 @@ export function buildAvailabilityRangeMap(
   const map = new Map<string, CaregiverAvailabilityRangeItem>();
   if (!items || items.length === 0) return map;
   for (const item of items) {
-    if (item && item.caregiverId) {
-      map.set(item.caregiverId, item);
+    const id = item.caregiverId ?? item.caregiver_id;
+    if (id) {
+      map.set(id, item);
     }
   }
   return map;
@@ -30,7 +31,7 @@ export function getDayAvailability(
   item: CaregiverAvailabilityRangeItem | undefined,
   dateStr: string
 ): CaregiverDayAvailability | null {
-  if (!item || !item.days) return null;
+  if (!item?.days) return null;
 
   if (Array.isArray(item.days)) {
     return item.days.find((d) => d.date === dateStr) ?? null;
@@ -59,13 +60,16 @@ export function getHourAvailabilityStatus(
   hour: number
 ): HourAvailabilityStatus {
   if (!dayAvail) return 'available';
-  if (dayAvail.isBlackout) return 'blackout';
-  if (!dayAvail.isAvailable) return 'outside';
+  const isPto = Boolean(dayAvail.isBlackout ?? dayAvail.status?.toLowerCase() === 'pto');
+  if (isPto) return 'blackout';
+  const isAvailable = dayAvail.isAvailable ?? dayAvail.available ?? false;
+  if (!isAvailable) return 'outside';
 
-  if (dayAvail.windows && dayAvail.windows.length > 0) {
+  const windows = dayAvail.windows ?? dayAvail.timeSlots;
+  if (windows && windows.length > 0) {
     const slotStart = hour * 60;
     const slotEnd = (hour + 1) * 60;
-    const inWindow = dayAvail.windows.some((w) => {
+    const inWindow = windows.some((w) => {
       const wStart = parseTimeToMinutes(w.startTime);
       const wEnd = parseTimeToMinutes(w.endTime);
       if (wStart == null || wEnd == null) return false;
@@ -85,14 +89,19 @@ export function formatDayAvailabilityWindow(
   dayAvail: CaregiverDayAvailability | null
 ): string | null {
   if (!dayAvail) return null;
-  if (dayAvail.isBlackout) {
-    return dayAvail.blackoutReason ? `${dayAvail.blackoutReason} / Off` : 'PTO / Off';
-  }
-  if (!dayAvail.isAvailable) {
+  const isPto = Boolean(dayAvail.isBlackout ?? dayAvail.status?.toLowerCase() === 'pto');
+  if (isPto) {
+    if (dayAvail.blackoutReason) return `${dayAvail.blackoutReason} / Off`;
+    if (dayAvail.label) return dayAvail.label;
     return 'PTO / Off';
   }
-  if (dayAvail.windows && dayAvail.windows.length > 0) {
-    return dayAvail.windows
+  const isAvailable = dayAvail.isAvailable ?? dayAvail.available ?? false;
+  if (!isAvailable) {
+    return 'PTO / Off';
+  }
+  const windows = dayAvail.windows ?? dayAvail.timeSlots;
+  if (windows && windows.length > 0) {
+    return windows
       .map((w) => `${w.startTime.slice(0, 5)}–${w.endTime.slice(0, 5)}`)
       .join(', ');
   }
