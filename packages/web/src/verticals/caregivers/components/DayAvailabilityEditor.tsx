@@ -23,11 +23,15 @@ export const DayAvailabilityEditor: React.FC<DayAvailabilityEditorProps> = ({
   const { available, timeSlots = [] } = availability;
 
   const handleToggleAvailable = (checked: boolean) => {
+    let nextTimeSlots: TimeSlot[] = [];
+    if (checked) {
+      nextTimeSlots = timeSlots.length === 0 ? [{ startTime: '09:00', endTime: '17:00' }] : timeSlots;
+    }
+
     onChange({
       ...availability,
       available: checked,
-      // Default to 09:00 - 17:00 slot if turning on with empty slots
-      timeSlots: checked && timeSlots.length === 0 ? [{ startTime: '09:00', endTime: '17:00' }] : timeSlots,
+      timeSlots: nextTimeSlots,
     });
   };
 

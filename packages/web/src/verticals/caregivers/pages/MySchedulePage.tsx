@@ -90,10 +90,20 @@ export const MySchedulePage: React.FC = () => {
     if (!availability || !isEditable) return;
     setStatusNotice(null);
 
+    const sanitizedSchedule: WeeklyAvailability = {
+      monday: localSchedule.monday.available ? localSchedule.monday : { ...localSchedule.monday, timeSlots: [] },
+      tuesday: localSchedule.tuesday.available ? localSchedule.tuesday : { ...localSchedule.tuesday, timeSlots: [] },
+      wednesday: localSchedule.wednesday.available ? localSchedule.wednesday : { ...localSchedule.wednesday, timeSlots: [] },
+      thursday: localSchedule.thursday.available ? localSchedule.thursday : { ...localSchedule.thursday, timeSlots: [] },
+      friday: localSchedule.friday.available ? localSchedule.friday : { ...localSchedule.friday, timeSlots: [] },
+      saturday: localSchedule.saturday.available ? localSchedule.saturday : { ...localSchedule.saturday, timeSlots: [] },
+      sunday: localSchedule.sunday.available ? localSchedule.sunday : { ...localSchedule.sunday, timeSlots: [] },
+    };
+
     try {
       await saveAvailability({
         weekStart,
-        schedule: localSchedule,
+        schedule: sanitizedSchedule,
         expectedVersion: availability.version,
       });
       setConflicts([]);
