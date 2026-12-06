@@ -354,6 +354,41 @@ describe('CaregiverAvailabilityService', () => {
       );
       expect(res.version).toBe(2);
     });
+
+    it('handles Date objects returned by pg for scheduled_date in findVisitConflicts', async () => {
+      // node-postgres returns PostgreSQL DATE columns as JS Date instances
+      const mockVisit = {
+        id: 'visit-date-obj',
+        scheduled_date: new Date('2026-12-14T00:00:00.000Z'), // Monday
+        scheduled_start_time: '08:30:00',
+        scheduled_end_time: '12:00:00',
+        timezone: 'America/New_York',
+        status: 'SCHEDULED',
+      };
+
+      vi.mocked(mockDb.query).mockImplementation(async (sql: string) => {
+        if (sql.includes('FROM visits')) {
+          return { rows: [mockVisit] } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      const conflicts = await service.findVisitConflicts(
+        '33333333-3333-4333-8333-333333333123',
+        'org-456',
+        validSchedule,
+        'America/New_York',
+        '2026-12-14'
+      );
+
+      expect(conflicts).toHaveLength(1);
+      expect(conflicts[0]).toEqual({
+        visitId: 'visit-date-obj',
+        date: '2026-12-14',
+        start: '08:30',
+        end: '12:00',
+      });
+    });
   });
 
   describe('Optimistic Lock and Version Mismatch', () => {
