@@ -593,7 +593,11 @@ export class CaregiverAvailabilityService {
 
     for (const row of visitsRes.rows) {
       const visitId = String(row['id']);
-      const scheduledDate = String(row['scheduled_date']).slice(0, 10);
+      const rawScheduledDate = row['scheduled_date'];
+      const scheduledDate =
+        rawScheduledDate instanceof Date
+          ? rawScheduledDate.toISOString().slice(0, 10)
+          : String(rawScheduledDate).slice(0, 10);
       const startTimeStr = String(row['scheduled_start_time']).slice(0, 5);
       const endTimeStr = String(row['scheduled_end_time']).slice(0, 5);
       const visitTz = (row['timezone'] as string) || timeZone;
