@@ -11,3 +11,10 @@ export { PortalAccessCard, type PortalAccessCardProps } from './PortalAccessCard
 export { WeekPicker, type WeekPickerProps } from './WeekPicker.js';
 export { DayAvailabilityEditor, type DayAvailabilityEditorProps } from './DayAvailabilityEditor.js';
 export { ConflictBanner, type ConflictBannerProps } from './ConflictBanner.js';
+export {
+  CaregiverAvailabilityManager,
+  type CaregiverAvailabilityManagerProps,
+  type BlackoutDateRange,
+  type CaregiverAvailabilityPayload,
+  type CaregiverAvailabilityResponse,
+} from './CaregiverAvailabilityManager.js';
