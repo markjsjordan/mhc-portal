@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { useAuthStore } from '@/core/hooks/auth.js';
+import { requestDeduplicator, requestThrottler } from '@/core/utils/request-utils.js';
 import StaffAvailabilityPage, {
   getStartOfWeek,
   formatIsoDate,
@@ -111,6 +113,8 @@ describe('StaffAvailabilityPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    requestDeduplicator.clear();
+    requestThrottler.clear();
     fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => buildMockResponse(currentWeekStart),
@@ -245,7 +249,7 @@ describe('StaffAvailabilityPage', () => {
   it('renders graceful error state and retries on button click', async () => {
     fetchMock.mockResolvedValueOnce({
       ok: false,
-      status: 500,
+      status: 400,
       json: async () => ({ error: 'Database unavailable' }),
     });
 
@@ -275,5 +279,25 @@ describe('StaffAvailabilityPage', () => {
         screen.getByText('No caregiver availability found for this week')
       ).toBeInTheDocument();
     });
+  });
+
+  it('sends Authorization Bearer token from auth store without relying on legacy localStorage keys', async () => {
+    window.localStorage.removeItem('token');
+    window.localStorage.removeItem('auth_token');
+    useAuthStore.setState({ token: 'coordinator-jwt-token' });
+
+    try {
+      renderPage();
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalled();
+      });
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit | undefined];
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      expect(headers.Authorization).toBe('Bearer coordinator-jwt-token');
+    } finally {
+      useAuthStore.setState({ token: null });
+    }
   });
 });

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
+import { useApiClient } from '@/core/hooks/api.js';
 
 export interface AvailabilityTimeSlot {
   startTime: string;
@@ -282,20 +283,6 @@ function normalizeAvailabilityResponse(payload: unknown): CaregiverWeeklyAvailab
     .filter((cg): cg is CaregiverWeeklyAvailability => cg !== null);
 }
 
-function getAuthHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  const token =
-    typeof window !== 'undefined'
-      ? window.localStorage.getItem('token') ?? window.localStorage.getItem('auth_token')
-      : null;
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  return headers;
-}
-
 function ComplianceBadge({ status }: { status: ComplianceStatus }) {
   if (status === 'COMPLIANT') {
     return (
@@ -339,6 +326,7 @@ function ComplianceBadge({ status }: { status: ComplianceStatus }) {
 
 export function StaffAvailabilityPage() {
   const navigate = useNavigate();
+  const apiClient = useApiClient();
 
   const [weekStart, setWeekStart] = useState<Date>(() => getStartOfWeek(new Date()));
   const [caregivers, setCaregivers] = useState<CaregiverWeeklyAvailability[]>([]);
@@ -378,36 +366,24 @@ export function StaffAvailabilityPage() {
         startDate: startDateIso,
         endDate: endDateIso,
       });
-      const response = await fetch(
+      const json: unknown = await apiClient.get(
         `/api/visits/caregivers/availability/range?${qs.toString()}`,
-        {
-          credentials: 'include',
-          headers: getAuthHeaders(),
-        }
+        { credentials: 'include' }
       );
-
-      if (!response.ok) {
-        let message = `Failed to load staff availability (${response.status})`;
-        try {
-          const errBody = (await response.json()) as { error?: string; message?: string };
-          if (errBody.error || errBody.message) {
-            message = errBody.error ?? errBody.message ?? message;
-          }
-        } catch {
-          // Ignore JSON parse errors on error responses
-        }
-        throw new Error(message);
-      }
-
-      const json: unknown = await response.json();
       setCaregivers(normalizeAvailabilityResponse(json));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load staff availability');
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
+            ? (err as { message: string }).message
+            : 'Failed to load staff availability';
+      setError(message);
       setCaregivers([]);
     } finally {
       setLoading(false);
     }
-  }, [startDateIso, endDateIso]);
+  }, [apiClient, startDateIso, endDateIso]);
 
   useEffect(() => {
     void fetchAvailability();
