@@ -1,9 +1,30 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { MatchAssignCaregiverModal } from '../MatchAssignCaregiverModal.js';
 import type { Visit } from '../../types/index.js';
+
+const mockApiGet = vi.fn();
+vi.mock('@/core/hooks/index.js', () => ({
+  useApiClient: () => ({
+    get: mockApiGet,
+  }),
+}));
+
+function renderWithProviders(ui: React.ReactElement) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+    },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </QueryClientProvider>
+  );
+}
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async () => {
@@ -84,18 +105,17 @@ const baseVisit = {
 describe('MatchAssignCaregiverModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockApiGet.mockResolvedValue({ data: [] });
   });
 
   it('shows available caregivers by default and hides conflicting caregivers until toggled', () => {
-    render(
-      <MemoryRouter>
-        <MatchAssignCaregiverModal
-          visit={baseVisit}
-          clientName="Jane Doe"
-          isOpen={true}
-          onClose={vi.fn()}
-        />
-      </MemoryRouter>
+    renderWithProviders(
+      <MatchAssignCaregiverModal
+        visit={baseVisit}
+        clientName="Jane Doe"
+        isOpen={true}
+        onClose={vi.fn()}
+      />
     );
 
     expect(screen.getByText('Match & Assign Caregiver')).toBeInTheDocument();
@@ -115,16 +135,14 @@ describe('MatchAssignCaregiverModal', () => {
     const updatedVisit = { ...baseVisit, assignedCaregiverId: 'cg-avail', status: 'SCHEDULED' } as Visit;
     mockMutateAsync.mockResolvedValueOnce(updatedVisit);
 
-    render(
-      <MemoryRouter>
-        <MatchAssignCaregiverModal
-          visit={baseVisit}
-          clientName="Jane Doe"
-          isOpen={true}
-          onClose={onClose}
-          onAssigned={onAssigned}
-        />
-      </MemoryRouter>
+    renderWithProviders(
+      <MatchAssignCaregiverModal
+        visit={baseVisit}
+        clientName="Jane Doe"
+        isOpen={true}
+        onClose={onClose}
+        onAssigned={onAssigned}
+      />
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Assign' }));
@@ -139,5 +157,42 @@ describe('MatchAssignCaregiverModal', () => {
 
     expect(onAssigned).toHaveBeenCalledWith(updatedVisit);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('filters out caregivers outside stated availability when Available only is checked and shows Outside Availability badge when unchecked', async () => {
+    mockApiGet.mockResolvedValueOnce({
+      data: [
+        {
+          caregiverId: 'cg-avail',
+          days: [
+            {
+              date: '2026-12-03',
+              isAvailable: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    renderWithProviders(
+      <MatchAssignCaregiverModal
+        visit={baseVisit}
+        clientName="Jane Doe"
+        isOpen={true}
+        onClose={vi.fn()}
+      />
+    );
+
+    // Alice Smith has no booked visit conflict, but her availability record marks her unavailable
+    await waitFor(() => {
+      expect(screen.queryByText('Alice Smith')).not.toBeInTheDocument();
+    });
+
+    // Uncheck "Available only" to reveal caregivers outside stated availability
+    fireEvent.click(screen.getByLabelText('Available only'));
+
+    expect(screen.getByText('Alice Smith')).toBeInTheDocument();
+    expect(screen.getByText('Outside Availability')).toBeInTheDocument();
+    expect(screen.queryByText('Available')).not.toBeInTheDocument();
   });
 });
