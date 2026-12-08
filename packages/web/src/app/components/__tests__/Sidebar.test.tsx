@@ -194,4 +194,34 @@ describe('Sidebar component', () => {
     const dashboardLink = screen.getByRole('link', { name: /dashboard/i });
     expect(dashboardLink).toHaveAttribute('href', '/dashboard');
   });
+
+  it('keeps Settings and Logout pinned to the bottom outside the scrollable nav', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar isOpen={true} onClose={vi.fn()} isDesktopOpen={true} />
+      </MemoryRouter>
+    );
+
+    const aside = screen.getByRole('complementary');
+    expect(aside.className).toContain('fixed');
+    expect(aside.className).toContain('inset-y-0');
+    expect(aside.className).toContain('left-0');
+
+    const nav = screen.getByRole('navigation');
+    expect(nav.className).toContain('flex-1');
+    expect(nav.className).toContain('min-h-0');
+    expect(nav.className).toContain('overflow-y-auto');
+
+    const footer = screen.getByTestId('sidebar-footer');
+    expect(footer.className).toContain('shrink-0');
+    expect(footer.className).toContain('sticky');
+    expect(footer.className).toContain('bottom-0');
+
+    const settingsLink = screen.getByRole('link', { name: /settings/i });
+    const logoutButton = screen.getByRole('button', { name: /logout/i });
+    expect(footer).toContainElement(settingsLink);
+    expect(footer).toContainElement(logoutButton);
+    expect(nav).not.toContainElement(settingsLink);
+    expect(nav).not.toContainElement(logoutButton);
+  });
 });
