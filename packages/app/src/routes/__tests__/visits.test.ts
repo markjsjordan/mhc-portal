@@ -1107,6 +1107,90 @@ describe('Visit Routes', () => {
       expect(nextMock).not.toHaveBeenCalled();
     });
 
+    it('keeps assignment_method non-null when unassigning an already assigned visit (wdvf3ae8bb)', async () => {
+      // Regression: visits.assignment_method is NOT NULL DEFAULT 'MANUAL' with a CHECK
+      // constraint. Unassigning via EditVisitModal sends assignedCaregiverId: null, and
+      // setting assignment_method = null caused PostgreSQL to reject the UPDATE with 23502
+      // (not-null violation), returning 500 Internal Server Error.
+      mockRequest.body = {
+        scheduledDate: '2026-10-20',
+        scheduledStartTime: '14:00',
+        scheduledEndTime: '16:00',
+        duration: 120,
+        caregiverId: null,
+        assignedCaregiverId: null,
+        visitType: 'REGULAR',
+        notes: 'Unassigning caregiver',
+      };
+
+      const existingRow = {
+        id: validVisitId,
+        organization_id: validOrgId,
+        client_id: '550e8400-e29b-41d4-a716-446655440099',
+        assigned_caregiver_id: validCaregiverId,
+        assignment_method: 'MANUAL',
+        service_type_id: 'svc-respite',
+        service_type_name: 'Respite Care',
+        visit_type: 'REGULAR',
+        scheduled_date: '2026-10-20',
+        scheduled_start_time: '14:00:00',
+        scheduled_end_time: '16:00:00',
+        scheduled_duration: 120,
+        status: 'ASSIGNED',
+        actual_start_time: null,
+        internal_notes: null,
+        client_instructions: null,
+      };
+
+      vi.mocked(mockDb.query)
+        .mockResolvedValueOnce({ rows: [existingRow] } as any)
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              ...existingRow,
+              assigned_caregiver_id: null,
+              assignment_method: 'MANUAL',
+              status: 'UNASSIGNED',
+              internal_notes: 'Unassigning caregiver',
+            },
+          ],
+        } as any)
+        .mockResolvedValueOnce({ rows: [] } as any);
+
+      const router = createVisitRouter(mockDb);
+      const handler = router.stack.find(
+        (layer: any) => layer.route?.path === '/:id' && layer.route?.methods?.put
+      )?.route?.stack[0]?.handle;
+      if (!handler) throw new Error('Handler not found');
+
+      await handler(mockRequest as Request, mockResponse as Response, nextMock);
+
+      const updateCall = vi
+        .mocked(mockDb.query)
+        .mock.calls.find(
+          ([sql]) => typeof sql === 'string' && sql.toLowerCase().includes('update visits')
+        );
+      expect(updateCall).toBeDefined();
+      const [, params] = updateCall as [string, unknown[]];
+
+      // $6 = assigned_caregiver_id, $7 = assignment_method, $8 = status
+      expect(params[5]).toBeNull();
+      expect(params[6]).toBe('MANUAL');
+      expect(params[7]).toBe('UNASSIGNED');
+      expect(nextMock).not.toHaveBeenCalled();
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          success: true,
+          data: expect.objectContaining({
+            id: validVisitId,
+            assigned_caregiver_id: null,
+            assignment_method: 'MANUAL',
+            status: 'UNASSIGNED',
+          }),
+        })
+      );
+    });
+
     it('should return 400 for invalid visit ID format', async () => {
       mockRequest.params = { id: 'invalid-id' };
 

@@ -2100,13 +2100,14 @@ export function createVisitRouter(db: Database): Router {
       // Caregiver assignment handling
       const targetCaregiverId = assignedCaregiverId !== undefined ? assignedCaregiverId : caregiverId;
       let newCaregiverId = existingVisit.assigned_caregiver_id;
-      let newAssignmentMethod = existingVisit.assignment_method;
+      let newAssignmentMethod = existingVisit.assignment_method ?? 'MANUAL';
       let newStatus = existingVisit.status;
 
       if (targetCaregiverId !== undefined) {
         if (targetCaregiverId === null || targetCaregiverId === '') {
           newCaregiverId = null;
-          newAssignmentMethod = null;
+          // visits.assignment_method is NOT NULL DEFAULT 'MANUAL' with a CHECK constraint
+          newAssignmentMethod = 'MANUAL';
           if (newStatus === 'ASSIGNED') {
             newStatus = 'UNASSIGNED';
           }
