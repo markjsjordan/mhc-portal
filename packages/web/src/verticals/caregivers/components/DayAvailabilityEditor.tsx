@@ -8,6 +8,7 @@ import type { DayAvailability, TimeSlot } from '../types/index.js';
 export interface DayAvailabilityEditorProps {
   dayName: string;
   dayLabel: string;
+  dateLabel?: string;
   availability: DayAvailability;
   disabled?: boolean;
   onChange: (updated: DayAvailability) => void;
@@ -16,6 +17,7 @@ export interface DayAvailabilityEditorProps {
 export const DayAvailabilityEditor: React.FC<DayAvailabilityEditorProps> = ({
   dayName,
   dayLabel,
+  dateLabel,
   availability,
   disabled = false,
   onChange,
@@ -68,8 +70,13 @@ export const DayAvailabilityEditor: React.FC<DayAvailabilityEditorProps> = ({
             onCheckedChange={(checked) => handleToggleAvailable(checked === true)}
             aria-label={`${dayLabel} available`}
           />
-          <label htmlFor={`toggle-${dayName}`} className="text-sm font-semibold text-gray-900 cursor-pointer">
-            {dayLabel}
+          <label htmlFor={`toggle-${dayName}`} className="text-sm font-semibold text-gray-900 cursor-pointer flex items-baseline gap-1.5">
+            <span>{dayLabel}</span>
+            {dateLabel && (
+              <span className="text-xs font-medium text-gray-500" data-testid={`day-date-${dayName}`}>
+                {dateLabel}
+              </span>
+            )}
           </label>
         </div>
         <span className={`text-xs font-medium px-2 py-0.5 rounded ${available ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
