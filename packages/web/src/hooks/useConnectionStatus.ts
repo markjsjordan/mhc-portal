@@ -28,7 +28,7 @@ export interface ConnectionStatus {
   checkConnection: () => Promise<void>;
 }
 
-const HEALTH_CHECK_ENDPOINT = '/api/health';
+const HEALTH_CHECK_ENDPOINT = '/health';
 const CHECK_INTERVAL = 30000; // 30 seconds
 const RETRY_INTERVAL = 5000; // 5 seconds when offline
 
