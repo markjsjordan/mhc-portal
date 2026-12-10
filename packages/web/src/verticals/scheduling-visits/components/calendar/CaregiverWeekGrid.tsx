@@ -65,6 +65,7 @@ export const CaregiverWeekGrid: React.FC<CaregiverWeekGridProps> = ({
 
   return (
     <div
+      className="caregiver-week-grid"
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -77,6 +78,13 @@ export const CaregiverWeekGrid: React.FC<CaregiverWeekGridProps> = ({
         overflow: 'hidden',
       }}
     >
+      <style>{`
+        .caregiver-week-grid button:focus-visible,
+        .caregiver-week-grid [role="button"]:focus-visible {
+          outline: 2px solid #3B5BDB !important;
+          outline-offset: 2px !important;
+        }
+      `}</style>
       {/* Controls & Legend */}
       <div
         style={{
@@ -96,6 +104,7 @@ export const CaregiverWeekGrid: React.FC<CaregiverWeekGridProps> = ({
             variant={sortBy === 'hours' ? 'secondary' : 'outline'}
             size="sm"
             onClick={() => toggleSort('hours')}
+            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3B5BDB] focus-visible:outline-offset-2"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -118,6 +127,7 @@ export const CaregiverWeekGrid: React.FC<CaregiverWeekGridProps> = ({
             variant={sortBy === 'name' ? 'secondary' : 'outline'}
             size="sm"
             onClick={() => toggleSort('name')}
+            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3B5BDB] focus-visible:outline-offset-2"
             style={{
               display: 'inline-flex',
               alignItems: 'center',

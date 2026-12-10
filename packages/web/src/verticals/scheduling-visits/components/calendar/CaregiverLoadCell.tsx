@@ -43,10 +43,17 @@ export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
   const ariaLabel = `${caregiverName}, ${formattedDate}, ${hours > 0 ? `${hours} hours` : '0 hours'}${badgeSuffix}`;
 
   const cellBackground = (() => {
-    if (hours > 0) return '#f0fdf4';
-    if (availabilityBadge === 'PTO') return '#fef2f2';
-    if (availabilityBadge === 'Off') return '#f3f4f6';
+    if (hours > 0) return '#D3F9D8';
+    if (availabilityBadge === 'PTO') return '#FFE3E3';
+    if (availabilityBadge === 'Off') return '#F8F9FA';
     return 'transparent';
+  })();
+
+  const cellBorder = (() => {
+    if (hours > 0) return '2px solid #2F9E44';
+    if (availabilityBadge === 'PTO') return '2px solid #E03131';
+    if (availabilityBadge === 'Off') return '2px solid #ADB5BD';
+    return '1px solid #e5e7eb';
   })();
 
   return (
@@ -55,6 +62,7 @@ export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
       variant="ghost"
       onClick={onClick}
       aria-label={ariaLabel}
+      className="caregiver-load-pill focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3B5BDB] focus-visible:outline-offset-2"
       style={{
         width: '100%',
         minHeight: '44px',
@@ -65,11 +73,11 @@ export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
         justifyContent: 'center',
         gap: '2px',
         background: cellBackground,
-        border: availabilityBadge === 'PTO' ? '1px solid #fecaca' : '1px solid #e5e7eb',
+        border: cellBorder,
         borderRadius: '6px',
         cursor: 'pointer',
         transition: 'background-color 0.15s, border-color 0.15s',
-        color: hours > 0 ? '#166534' : '#9ca3af',
+        color: hours > 0 ? '#111827' : '#4b5563',
         fontSize: '13px',
         fontWeight: hours > 0 ? 600 : 400,
       }}

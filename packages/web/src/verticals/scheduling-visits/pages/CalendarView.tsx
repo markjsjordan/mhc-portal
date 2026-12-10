@@ -511,16 +511,60 @@ const updateFilterSearchParams = (
   return newParams;
 };
 
-const getEventStyle = (event: CalendarEvent) => ({
-  style: {
-    backgroundColor: event.color,
-    borderColor: event.color,
-    color: '#FFFFFF',
-    borderRadius: '4px',
-    opacity: event.resource.status === 'CANCELLED' ? 0.6 : 1,
-    border: isVisitUnassigned(event.resource) ? '2px dashed #F59E0B' : '1px solid',
-  },
-});
+const getEventStyle = (event: CalendarEvent) => {
+  const visit = event.resource;
+  const statusStr = (visit.status as string) || '';
+
+  if (isVisitUnassigned(visit)) {
+    return {
+      style: {
+        backgroundColor: '#FFF3BF',
+        border: '2px dashed #E67700',
+        borderColor: '#E67700',
+        color: '#111827',
+        borderRadius: '4px',
+        opacity: 1,
+      },
+    };
+  }
+
+  if (visit.status === 'CANCELLED') {
+    return {
+      style: {
+        backgroundColor: '#F1F3F5',
+        border: '2px dotted #868E96',
+        borderColor: '#868E96',
+        color: '#111827',
+        borderRadius: '4px',
+        opacity: 0.85,
+      },
+    };
+  }
+
+  if (statusStr === 'NEEDS_REVIEW' || visit.requiresSupervision) {
+    return {
+      style: {
+        backgroundColor: '#EDE9FE',
+        border: '2px solid #7048E8',
+        borderColor: '#7048E8',
+        color: '#111827',
+        borderRadius: '4px',
+        opacity: 1,
+      },
+    };
+  }
+
+  return {
+    style: {
+      backgroundColor: '#D3F9D8',
+      border: '2px solid #2F9E44',
+      borderColor: '#2F9E44',
+      color: '#111827',
+      borderRadius: '4px',
+      opacity: 1,
+    },
+  };
+};
 
 // Setup the localizer for react-big-calendar
 const localizer = momentLocalizer(moment);
@@ -1179,7 +1223,20 @@ export const CalendarView: React.FC = () => {
   };
 
   return (
-    <div className="h-full flex flex-col bg-gray-50 overflow-hidden">
+    <div className="calendar-view-container h-full flex flex-col bg-gray-50 overflow-hidden">
+      <style>{`
+        .calendar-view-container button:focus-visible,
+        .calendar-view-container a:focus-visible,
+        .calendar-view-container input:focus-visible,
+        .calendar-view-container select:focus-visible,
+        .calendar-view-container textarea:focus-visible,
+        .calendar-view-container [role="button"]:focus-visible,
+        .calendar-view-container [tabindex="0"]:focus-visible,
+        .calendar-view-container .rbc-event:focus-visible {
+          outline: 2px solid #3B5BDB !important;
+          outline-offset: 2px !important;
+        }
+      `}</style>
       {/* Top Navbar / Header */}
       <header className="bg-white border-b border-gray-200 px-4 py-3 flex-shrink-0">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
