@@ -35,13 +35,36 @@ export interface CaregiverInfo {
   color?: string;
 }
 
+export type DominantVisitStatus = 'assigned' | 'unassigned' | 'completed';
+
+export interface DayVisitSummary {
+  count: number;
+  assigned: number;
+  unassigned: number;
+  completed: number;
+  dominantStatus: DominantVisitStatus;
+}
+
 export interface CaregiverWeekLoad {
   caregiverId: string;
   caregiverName: string;
   totalHours: number;
   dailyHours: Record<string, number>;
+  dailyVisits?: Record<string, DayVisitSummary>;
   status: OvertimeStatus;
   thresholdConfig: OvertimeThresholdConfig;
+}
+
+/**
+ * Determines the dominant status for a day's visits.
+ * Priority: unassigned (amber) > assigned (green) > completed (grey).
+ */
+export function getDominantVisitStatus(
+  summary: Pick<DayVisitSummary, 'assigned' | 'unassigned' | 'completed'>
+): DominantVisitStatus {
+  if (summary.unassigned > 0) return 'unassigned';
+  if (summary.assigned > 0) return 'assigned';
+  return 'completed';
 }
 
 /**
@@ -205,14 +228,27 @@ export function computeCaregiverWeekLoad(
   // Map caregiverId -> daily hours { [date]: hours }
   const caregiverHours = new Map<string, Record<string, number>>();
   const caregiverTotal = new Map<string, number>();
+  // Map caregiverId -> daily visit counts & status breakdown
+  const caregiverVisits = new Map<string, Record<string, DayVisitSummary>>();
+
+  const makeEmptyDaySummary = (): DayVisitSummary => ({
+    count: 0,
+    assigned: 0,
+    unassigned: 0,
+    completed: 0,
+    dominantStatus: 'completed',
+  });
 
   for (const cg of caregivers) {
     const daily: Record<string, number> = {};
+    const dailyV: Record<string, DayVisitSummary> = {};
     for (const d of weekDays) {
       daily[d] = 0;
+      dailyV[d] = makeEmptyDaySummary();
     }
     caregiverHours.set(cg.id, daily);
     caregiverTotal.set(cg.id, 0);
+    caregiverVisits.set(cg.id, dailyV);
   }
 
   for (const visit of visits) {
@@ -224,11 +260,17 @@ export function computeCaregiverWeekLoad(
 
     const cgId = visit.assignedCaregiverId;
     let daily = caregiverHours.get(cgId);
-    if (!daily) {
+    let dailyV = caregiverVisits.get(cgId);
+    if (!daily || !dailyV) {
       daily = {};
-      for (const d of weekDays) daily[d] = 0;
+      dailyV = {};
+      for (const d of weekDays) {
+        daily[d] = 0;
+        dailyV[d] = makeEmptyDaySummary();
+      }
       caregiverHours.set(cgId, daily);
       caregiverTotal.set(cgId, 0);
+      caregiverVisits.set(cgId, dailyV);
     }
 
     const durationMinutes = visit.scheduledDuration || 0;
@@ -236,6 +278,22 @@ export function computeCaregiverWeekLoad(
 
     daily[dateStr] = (daily[dateStr] ?? 0) + hours;
     caregiverTotal.set(cgId, (caregiverTotal.get(cgId) ?? 0) + hours);
+
+    const summary = dailyV[dateStr] ?? makeEmptyDaySummary();
+    summary.count += 1;
+    if (
+      visit.status === 'UNASSIGNED' ||
+      visit.status === 'DRAFT' ||
+      visit.status === 'SCHEDULED'
+    ) {
+      summary.unassigned += 1;
+    } else if (visit.status === 'COMPLETED' || visit.status === 'INCOMPLETE') {
+      summary.completed += 1;
+    } else {
+      summary.assigned += 1;
+    }
+    summary.dominantStatus = getDominantVisitStatus(summary);
+    dailyV[dateStr] = summary;
   }
 
   const results: CaregiverWeekLoad[] = [];
@@ -243,6 +301,7 @@ export function computeCaregiverWeekLoad(
   for (const cg of caregivers) {
     const dailyRaw = caregiverHours.get(cg.id) ?? {};
     const totalRaw = caregiverTotal.get(cg.id) ?? 0;
+    const dailyV = caregiverVisits.get(cg.id) ?? {};
 
     const dailyRounded: Record<string, number> = {};
     for (const d of weekDays) {
@@ -255,6 +314,7 @@ export function computeCaregiverWeekLoad(
       caregiverName: cg.name || `${cg.firstName ?? ''} ${cg.lastName ?? ''}`.trim() || 'Caregiver',
       totalHours: totalRounded,
       dailyHours: dailyRounded,
+      dailyVisits: dailyV,
       status: getOvertimeStatus(totalRounded, thresholds),
       thresholdConfig: thresholds,
     });

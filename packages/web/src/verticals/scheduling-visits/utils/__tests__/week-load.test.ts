@@ -154,7 +154,7 @@ describe('week-load utilities', () => {
     test('includes caregivers with 0 hours', () => {
       const result = computeCaregiverWeekLoad([], caregivers, weekDays);
       expect(result).toHaveLength(3);
-      expect(result[0]).toEqual({
+      expect(result[0]).toMatchObject({
         caregiverId: 'cg-1',
         caregiverName: 'Alice Walker',
         totalHours: 0,
@@ -241,6 +241,45 @@ describe('week-load utilities', () => {
 
       const result = computeCaregiverWeekLoad(visits, caregivers, weekDays);
       expect(result.every(r => r.totalHours === 0)).toBe(true);
+    });
+
+    test('computes per-day visit counts and dominant status breakdown (wdvf3aec1w)', () => {
+      const visits: Visit[] = [
+        // Mon: 2 assigned visits -> dominantStatus: assigned
+        createVisit('v1', 'cg-1', '2026-11-09', 120, 'ASSIGNED'),
+        createVisit('v2', 'cg-1', '2026-11-09', 120, 'CONFIRMED'),
+        // Tue: 1 assigned + 1 unassigned -> dominantStatus: unassigned (amber wins)
+        createVisit('v3', 'cg-1', '2026-11-10', 120, 'ASSIGNED'),
+        createVisit('v4', 'cg-1', '2026-11-10', 120, 'UNASSIGNED'),
+        // Wed: 1 completed visit -> dominantStatus: completed
+        createVisit('v5', 'cg-1', '2026-11-11', 120, 'COMPLETED'),
+      ];
+
+      const result = computeCaregiverWeekLoad(visits, caregivers, weekDays);
+      const cg1 = result.find(r => r.caregiverId === 'cg-1')!;
+
+      expect(cg1.dailyVisits?.['2026-11-08']?.count).toBe(0);
+      expect(cg1.dailyVisits?.['2026-11-09']).toEqual({
+        count: 2,
+        assigned: 2,
+        unassigned: 0,
+        completed: 0,
+        dominantStatus: 'assigned',
+      });
+      expect(cg1.dailyVisits?.['2026-11-10']).toEqual({
+        count: 2,
+        assigned: 1,
+        unassigned: 1,
+        completed: 0,
+        dominantStatus: 'unassigned',
+      });
+      expect(cg1.dailyVisits?.['2026-11-11']).toEqual({
+        count: 1,
+        assigned: 0,
+        unassigned: 0,
+        completed: 1,
+        dominantStatus: 'completed',
+      });
     });
   });
 });

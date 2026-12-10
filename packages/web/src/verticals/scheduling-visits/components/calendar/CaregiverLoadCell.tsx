@@ -1,18 +1,47 @@
 import React from 'react';
 import { Button } from '@/components/ui/button.js';
+import type { DominantVisitStatus } from '../../utils/week-load.js';
 
 interface CaregiverLoadCellProps {
   caregiverName: string;
   date: string;
   hours: number;
+  visitCount?: number;
+  dominantStatus?: DominantVisitStatus;
   availabilityBadge?: 'PTO' | 'Off' | null;
   onClick: () => void;
 }
+
+const STATUS_DOT_COLORS: Record<DominantVisitStatus, string> = {
+  assigned: '#16a34a',   // green
+  unassigned: '#d97706', // amber
+  completed: '#6b7280',  // grey
+};
+
+const PILL_STYLES: Record<DominantVisitStatus, { backgroundColor: string; color: string; borderColor: string }> = {
+  assigned: {
+    backgroundColor: '#dcfce7',
+    color: '#14532d',
+    borderColor: '#bbf7d0',
+  },
+  unassigned: {
+    backgroundColor: '#fef3c7',
+    color: '#78350f',
+    borderColor: '#fde68a',
+  },
+  completed: {
+    backgroundColor: '#f3f4f6',
+    color: '#1f2937',
+    borderColor: '#e5e7eb',
+  },
+};
 
 export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
   caregiverName,
   date,
   hours,
+  visitCount = 0,
+  dominantStatus = 'assigned',
   availabilityBadge = null,
   onClick,
 }) => {
@@ -33,21 +62,19 @@ export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
     return date;
   })();
 
-  const formatHoursText = (h: number): string => {
-    if (h <= 0) return '—';
-    return Number.isInteger(h) ? `${h}h` : `${h.toFixed(1)}h`;
-  };
-
-  const hoursDisplay = formatHoursText(hours);
+  const visitLabel = visitCount === 1 ? '1 visit' : `${visitCount} visits`;
+  const visitSuffix = visitCount > 0 ? `, ${visitLabel}` : '';
   const badgeSuffix = availabilityBadge ? `, ${availabilityBadge}` : '';
-  const ariaLabel = `${caregiverName}, ${formattedDate}, ${hours > 0 ? `${hours} hours` : '0 hours'}${badgeSuffix}`;
+  const ariaLabel = `${caregiverName}, ${formattedDate}, ${hours > 0 ? `${hours} hours` : '0 hours'}${visitSuffix}${badgeSuffix}`;
 
   const cellBackground = (() => {
-    if (hours > 0) return '#f0fdf4';
     if (availabilityBadge === 'PTO') return '#fef2f2';
     if (availabilityBadge === 'Off') return '#f3f4f6';
     return 'transparent';
   })();
+
+  const pillTheme = PILL_STYLES[dominantStatus];
+  const dotColor = STATUS_DOT_COLORS[dominantStatus];
 
   return (
     <Button
@@ -63,18 +90,48 @@ export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: '2px',
+        gap: '4px',
         background: cellBackground,
         border: availabilityBadge === 'PTO' ? '1px solid #fecaca' : '1px solid #e5e7eb',
         borderRadius: '6px',
         cursor: 'pointer',
         transition: 'background-color 0.15s, border-color 0.15s',
-        color: hours > 0 ? '#166534' : '#9ca3af',
-        fontSize: '13px',
-        fontWeight: hours > 0 ? 600 : 400,
+        fontSize: '12px',
       }}
     >
-      <span>{hoursDisplay}</span>
+      {visitCount > 0 && (
+        <span
+          data-testid="week-cell-visit-pill"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '5px',
+            padding: '2px 8px',
+            borderRadius: '9999px',
+            fontSize: '12px',
+            fontWeight: 600,
+            lineHeight: 1.4,
+            whiteSpace: 'nowrap',
+            backgroundColor: pillTheme.backgroundColor,
+            color: pillTheme.color,
+            border: `1px solid ${pillTheme.borderColor}`,
+          }}
+        >
+          <span
+            data-testid="week-cell-status-dot"
+            data-status={dominantStatus}
+            aria-hidden="true"
+            style={{
+              width: '7px',
+              height: '7px',
+              borderRadius: '50%',
+              backgroundColor: dotColor,
+              flexShrink: 0,
+            }}
+          />
+          <span>{visitLabel}</span>
+        </span>
+      )}
       {availabilityBadge && (
         <span
           data-testid={availabilityBadge === 'PTO' ? 'week-cell-pto-badge' : 'week-cell-off-badge'}
