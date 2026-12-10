@@ -165,7 +165,7 @@ const getStripButtonVariant = (isSelected: boolean, isToday: boolean): 'default'
 };
 
 
-const computeVisitMetrics = (visits: Visit[]) => {
+export const computeVisitMetrics = (visits: Visit[]) => {
   let unassigned = 0;
   let inProgress = 0;
   let completed = 0;
@@ -187,7 +187,8 @@ const computeVisitMetrics = (visits: Visit[]) => {
     }
   }
 
-  return { unassigned, inProgress, completed, needsReview, cancelled };
+  const total = unassigned + inProgress + completed + needsReview + cancelled;
+  return { total, unassigned, inProgress, completed, needsReview, cancelled };
 };
 
 const filterCalendarVisits = (
@@ -694,13 +695,16 @@ const CalendarLegendPopover: React.FC = () => {
 
 interface CalendarKpiRowProps {
   metrics: {
+    total: number;
     weekly: number;
     unassigned: number;
     inProgress: number;
     completed: number;
     needsReview: number;
     cancelled: number;
+    isConsistent: boolean;
   };
+  isLoading?: boolean;
   statusFilter: string | null;
   setStatusFilter: React.Dispatch<React.SetStateAction<string | null>>;
   isAnyFilterActive: boolean;
@@ -711,6 +715,7 @@ interface CalendarKpiRowProps {
 
 const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
   metrics,
+  isLoading = false,
   statusFilter,
   setStatusFilter,
   isAnyFilterActive,
@@ -718,6 +723,10 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
   handleShowAllCaregivers,
   handleClearAllFilters,
 }) => {
+  const showChipPlaceholder = isLoading || !metrics.isConsistent;
+  const formatChipCount = (count: number): string | number =>
+    showChipPlaceholder ? '—' : count;
+
   return (
     <div
       role="region"
@@ -732,9 +741,10 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         onClick={() => setStatusFilter(null)}
         className="min-h-[44px] gap-2 whitespace-nowrap"
         title="Click to view all visits"
+        data-testid="kpi-weekly"
       >
         <CalendarIcon className="h-3.5 w-3.5" />
-        <span>{metrics.weekly} Visits This Week</span>
+        <span>{isLoading ? '—' : metrics.weekly} Visits This Week</span>
       </Button>
 
       {/* Unassigned: Amber Dashed Token */}
@@ -750,7 +760,7 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         data-testid="kpi-unassigned"
       >
         <div className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-        <span>{metrics.unassigned} Unassigned</span>
+        <span>{formatChipCount(metrics.unassigned)} Unassigned</span>
       </Button>
 
       {/* In Progress: Cyan Token */}
@@ -766,7 +776,7 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         data-testid="kpi-in-progress"
       >
         <div className="w-2.5 h-2.5 rounded-full bg-cyan-500" />
-        <span>{metrics.inProgress} In Progress</span>
+        <span>{formatChipCount(metrics.inProgress)} In Progress</span>
       </Button>
 
       {/* Completed: Green Token */}
@@ -782,7 +792,7 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         data-testid="kpi-completed"
       >
         <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-        <span>{metrics.completed} Completed</span>
+        <span>{formatChipCount(metrics.completed)} Completed</span>
       </Button>
 
       {/* Needs Review: Purple Token */}
@@ -798,7 +808,7 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         data-testid="kpi-needs-review"
       >
         <div className="w-2.5 h-2.5 rounded-full bg-purple-500" />
-        <span>{metrics.needsReview} Needs Review</span>
+        <span>{formatChipCount(metrics.needsReview)} Needs Review</span>
       </Button>
 
       {/* Cancelled Token (if any) */}
@@ -812,9 +822,10 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
           }
           className="min-h-[44px] gap-2 whitespace-nowrap"
           title="Filter: Cancelled visits"
+          data-testid="kpi-cancelled"
         >
           <div className="w-2.5 h-2.5 rounded-full bg-muted-foreground opacity-60" />
-          <span>{metrics.cancelled} Cancelled</span>
+          <span>{formatChipCount(metrics.cancelled)} Cancelled</span>
         </Button>
       )}
 
@@ -1047,21 +1058,17 @@ export const CalendarView: React.FC = () => {
   // Distinct clients list for filter bar
   const allClients = useMemo(() => buildDistinctClients(visits), [visits]);
 
-  // Weekly visit count
-  const weeklyVisitCount = useMemo(
-    () => computeWeeklyVisits(visits, currentDate),
-    [visits, currentDate]
-  );
-
-  // Compute key metrics across all visits for the KPI row
+  // Compute key metrics and weekly visit count from the same visits array
   const metrics = useMemo(() => {
     const counts = computeVisitMetrics(visits);
+    const weekly = computeWeeklyVisits(visits, currentDate);
+    const isConsistent = counts.total === visits.length;
     return {
-      total: visits.length,
-      weekly: weeklyVisitCount,
       ...counts,
+      weekly,
+      isConsistent,
     };
-  }, [visits, weeklyVisitCount]);
+  }, [visits, currentDate]);
 
   // Calculate days with visits for mini calendar and mobile date strip
   const daysWithVisits = useMemo(() => {
@@ -1265,6 +1272,7 @@ export const CalendarView: React.FC = () => {
         {/* Row 2: Compact KPI Row with Consistent Color Tokens (Wraps on Mobile) */}
         <CalendarKpiRow
           metrics={metrics}
+          isLoading={isLoading}
           statusFilter={statusFilter}
           setStatusFilter={setStatusFilter}
           isAnyFilterActive={isAnyFilterActive}
