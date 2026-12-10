@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calendar, Clock, MapPin, User, AlertCircle, ChevronRight } from 'lucide-react';
 import type { Visit } from '../types';
-import { VISIT_STATUS_LABELS, VISIT_STATUS_COLORS } from '../types';
+import { VISIT_STATUS_LABELS, VISIT_STATUS_COLORS, hasInvalidCaregiverRecord } from '../types';
 import { getVisitTypeConfig } from '../config/visitTypeConfig';
 import { formatCalendarDate } from '@/core/utils';
 
@@ -16,6 +16,7 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
   const navigate = useNavigate();
   const statusColor = VISIT_STATUS_COLORS[visit.status];
   const isUrgent = visit.isUrgent || visit.isPriority;
+  const hasInvalidCaregiver = hasInvalidCaregiverRecord(visit);
 
   const visitConfig = getVisitTypeConfig(visit.visitType);
   const TypeIcon = visitConfig.icon;
@@ -102,6 +103,14 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
               <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${visitConfig.badgeClass}`}>
                 {visitConfig.label}
               </span>
+              {hasInvalidCaregiver && (
+                <span
+                  data-testid="invalid-caregiver-badge"
+                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200 flex-shrink-0"
+                >
+                  Invalid record
+                </span>
+              )}
             </div>
             <p className="text-xs text-gray-500 truncate mt-0.5">
               {visit.serviceTypeName} • {visit.visitNumber}
@@ -202,8 +211,8 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
           </div>
 
           {/* Caregiver */}
-          <div className="flex items-center text-gray-600 min-w-0">
-            <User className="h-3.5 w-3.5 mr-2 text-gray-400 flex-shrink-0" />
+          <div className="flex items-center gap-1.5 text-gray-600 min-w-0 flex-wrap">
+            <User className="h-3.5 w-3.5 mr-0.5 text-gray-400 flex-shrink-0" />
             {visit.assignedCaregiverId ? (
               <span
                 data-testid="visit-caregiver-status"
@@ -217,6 +226,14 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
                 className="text-amber-700 font-medium bg-amber-50 px-1.5 py-0.2 rounded text-[11px]"
               >
                 Unassigned
+              </span>
+            )}
+            {hasInvalidCaregiver && (
+              <span
+                data-testid="invalid-caregiver-badge"
+                className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200 flex-shrink-0"
+              >
+                Invalid record
               </span>
             )}
           </div>
