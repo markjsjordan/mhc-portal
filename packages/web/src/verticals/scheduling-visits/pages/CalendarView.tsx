@@ -25,6 +25,7 @@ import {
   Zap,
   Plus,
   HardDriveDownload,
+  PhoneCall,
   AlertTriangle,
 } from 'lucide-react';
 import { useCalendarVisits, useVisitApi, useCaregiverAvailability, useCaregiverAvailabilityRange } from '../hooks/useVisits';
@@ -59,6 +60,7 @@ import {
 } from '../components';
 import { CalendarVisitActionModal } from '../components/calendar/CalendarVisitActionModal.js';
 const ScheduleBackupsModal = React.lazy(() => import('../components/ScheduleBackupsModal.js').then(m => ({ default: m.ScheduleBackupsModal })));
+const OnCallStaffModal = React.lazy(() => import('../components/OnCallStaffModal.js').then(m => ({ default: m.OnCallStaffModal })));
 import type { Visit } from '../types';
 import type { CaregiverAvailability } from '../services/visit-api.js';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
@@ -949,6 +951,7 @@ export const CalendarView: React.FC = () => {
   const [selectedBranches] = useState<string[]>([]);
   const [isCreateVisitModalOpen, setIsCreateVisitModalOpen] = useState(false);
   const [isScheduleBackupsModalOpen, setIsScheduleBackupsModalOpen] = useState(false);
+  const [isOnCallStaffModalOpen, setIsOnCallStaffModalOpen] = useState(false);
   const [createVisitSlotInfo, setCreateVisitSlotInfo] = useState<SlotInfo | null>(null);
 
   // Week view UX controls
@@ -1244,17 +1247,30 @@ export const CalendarView: React.FC = () => {
               <span className="hidden md:inline">Availability</span>
             </Button>
 
-            {/* Weekly Schedule Backups (Offline Resilience) */}
+            {/* Weekly Schedule Snapshots (Offline Resilience) */}
             <Button
               variant="outline"
               size="sm"
               onClick={() => setIsScheduleBackupsModalOpen(true)}
               className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-2"
-              aria-label="Weekly schedule backups"
+              aria-label="Schedule snapshots"
               data-testid="calendar-schedule-backups-btn"
             >
               <HardDriveDownload className="h-4 w-4 text-blue-600" />
-              <span className="hidden md:inline">Backups</span>
+              <span className="hidden md:inline">Schedule Snapshots</span>
+            </Button>
+
+            {/* On-Call Staff Roster */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsOnCallStaffModalOpen(true)}
+              className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-2"
+              aria-label="On-call staff"
+              data-testid="calendar-on-call-staff-btn"
+            >
+              <PhoneCall className="h-4 w-4 text-emerald-600" />
+              <span className="hidden md:inline">On-Call Staff</span>
             </Button>
 
             {/* Refresh Button */}
@@ -1831,6 +1847,16 @@ export const CalendarView: React.FC = () => {
             isOpen={isScheduleBackupsModalOpen}
             onClose={() => setIsScheduleBackupsModalOpen(false)}
             defaultWeekDate={moment(currentDate).format('YYYY-MM-DD')}
+          />
+        </React.Suspense>
+      )}
+
+      {/* On-Call Staff Modal */}
+      {isOnCallStaffModalOpen && (
+        <React.Suspense fallback={null}>
+          <OnCallStaffModal
+            isOpen={isOnCallStaffModalOpen}
+            onClose={() => setIsOnCallStaffModalOpen(false)}
           />
         </React.Suspense>
       )}

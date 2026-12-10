@@ -11,7 +11,7 @@ import { CarePlanService, CarePlanRepository } from '@folkcare/care-plans-tasks'
 import { TemplateService } from '@folkcare/care-plans-tasks';
 import { createCarePlanHandlers } from '@folkcare/care-plans-tasks';
 import { createTaskPrioritizationRoutes, createNaturalLanguageCarePlanRoutes, createCarePlanEffectivenessRoutes } from '@folkcare/care-plans-tasks';
-import { createOptimalVisitFrequencyRoutes } from '@folkcare/scheduling-visits';
+import { createOptimalVisitFrequencyRoutes, createOnCallRoutes } from '@folkcare/scheduling-visits';
 import { createTrainingRecommendationRoutes } from '@folkcare/caregiver-staff';
 import { createBurnoutRoutes } from '@folkcare/caregiver-burnout-prediction';
 import { createAIRoutes } from '@folkcare/ai-services';
@@ -380,6 +380,10 @@ export async function setupRoutes(app: Express, db: Database): Promise<void> {
 
   const scheduleSnapshotsRouter = createScheduleSnapshotsRouter(db);
   app.use('/api/schedule-snapshots', generalApiLimiter, scheduleSnapshotsRouter);
+
+  // On-Call Staff Schedule routes
+  const onCallRouter = createOnCallRoutes(db.getPool());
+  app.use('/api/scheduling/on-call', generalApiLimiter, authMiddlewareForAudit.requireAuth, onCallRouter);
   console.log('  ✓ Visit & Scheduling routes registered (with rate limiting)');
 
   // Optimal Visit Frequency routes (AI-powered)

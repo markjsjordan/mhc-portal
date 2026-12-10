@@ -496,4 +496,18 @@ describe('CalendarView', () => {
       mockVisits[2]!.assignedCaregiverName = origName3;
     }
   });
+
+  it('renders "Schedule Snapshots" and "On-Call Staff" buttons and no "Backups" button (wdvf3aec1z)', () => {
+    mockAuthUser = { id: 'user-1', roles: ['COORDINATOR', 'ADMINISTRATOR'] };
+    mockMyCaregiverId = undefined;
+
+    render(<CalendarView />);
+
+    const snapshotsBtn = screen.getByTestId('calendar-schedule-backups-btn');
+    expect(snapshotsBtn).toHaveTextContent('Schedule Snapshots');
+    expect(screen.queryByRole('button', { name: /^Backups$/i })).not.toBeInTheDocument();
+
+    const onCallBtn = screen.getByTestId('calendar-on-call-staff-btn');
+    expect(onCallBtn).toHaveTextContent('On-Call Staff');
+  });
 });
