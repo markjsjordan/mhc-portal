@@ -190,3 +190,24 @@ export function isVisitUnassigned(visit: Pick<Visit, 'status' | 'assignedCaregiv
   }
   return visit.status === 'UNASSIGNED' || !visit.assignedCaregiverId;
 }
+
+export const PLACEHOLDER_CAREGIVER_NAME_REGEX = /^(care ?giver|caregiver name)$/i;
+
+export function isPlaceholderCaregiverName(name?: string | null): boolean {
+  if (!name) return false;
+  return PLACEHOLDER_CAREGIVER_NAME_REGEX.test(name.trim());
+}
+
+export function hasInvalidCaregiverRecord(
+  visit: Pick<Visit, 'assignedCaregiverName' | 'caregiverName' | 'caregiverFirstName' | 'caregiverLastName'>
+): boolean {
+  const fullName =
+    visit.caregiverFirstName && visit.caregiverLastName
+      ? `${visit.caregiverFirstName} ${visit.caregiverLastName}`
+      : undefined;
+  return (
+    isPlaceholderCaregiverName(visit.assignedCaregiverName) ||
+    isPlaceholderCaregiverName(visit.caregiverName) ||
+    isPlaceholderCaregiverName(fullName)
+  );
+}

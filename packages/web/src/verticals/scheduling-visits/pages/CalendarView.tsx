@@ -25,6 +25,7 @@ import {
   Zap,
   Plus,
   HardDriveDownload,
+  AlertTriangle,
 } from 'lucide-react';
 import { useCalendarVisits, useVisitApi, useCaregiverAvailability, useCaregiverAvailabilityRange } from '../hooks/useVisits';
 import {
@@ -32,7 +33,7 @@ import {
   getDayAvailability,
   formatDayAvailabilityWindow,
 } from '../utils/availability-overlay.js';
-import { isVisitUnassigned } from '../types';
+import { isVisitUnassigned, hasInvalidCaregiverRecord } from '../types';
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
 import { useMyCaregiverId } from '@/verticals/caregivers/hooks/useMyCaregiverId';
 import { useAuth } from '@/core/hooks';
@@ -190,6 +191,19 @@ const computeVisitMetrics = (visits: Visit[]) => {
   return { unassigned, inProgress, completed, needsReview, cancelled };
 };
 
+const matchesSingleStatusFilter = (visit: Visit, statusFilter: string): boolean => {
+  if (statusFilter === 'UNASSIGNED') {
+    return isVisitUnassigned(visit);
+  }
+  if (statusFilter === 'INVALID_CAREGIVER') {
+    return hasInvalidCaregiverRecord(visit);
+  }
+  if (statusFilter === 'NEEDS_REVIEW') {
+    return (visit.status as string) === 'NEEDS_REVIEW' || Boolean(visit.requiresSupervision);
+  }
+  return visit.status === statusFilter;
+};
+
 const filterCalendarVisits = (
   visits: Visit[],
   statusFilter: string | null,
@@ -200,23 +214,11 @@ const filterCalendarVisits = (
 ): Visit[] => {
   return visits.filter((visit: Visit) => {
     if (statusFilter) {
-      if (statusFilter === 'UNASSIGNED') {
-        if (!isVisitUnassigned(visit)) return false;
-      } else if (statusFilter === 'NEEDS_REVIEW') {
-        if ((visit.status as string) !== 'NEEDS_REVIEW' && !visit.requiresSupervision) return false;
-      } else {
-        if (visit.status !== statusFilter) return false;
-      }
+      if (!matchesSingleStatusFilter(visit, statusFilter)) return false;
     } else if (selectedStatusFilterIds.length > 0) {
-      const matchesSelectedStatus = selectedStatusFilterIds.some((st) => {
-        if (st === 'UNASSIGNED') {
-          return isVisitUnassigned(visit);
-        }
-        if (st === 'NEEDS_REVIEW') {
-          return (visit.status as string) === 'NEEDS_REVIEW' || Boolean(visit.requiresSupervision);
-        }
-        return visit.status === st;
-      });
+      const matchesSelectedStatus = selectedStatusFilterIds.some((st) =>
+        matchesSingleStatusFilter(visit, st)
+      );
       if (!matchesSelectedStatus) {
         return false;
       }
@@ -870,7 +872,9 @@ export const CalendarView: React.FC = () => {
   const [reassignVisit, setReassignVisit] = useState<Visit | null>(null);
 
   // Status and Caregiver filter chips (interactive KPI row)
-  const [statusFilter, setStatusFilter] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string | null>(() =>
+    searchParams.get('filter') === 'invalid-caregiver' ? 'INVALID_CAREGIVER' : null
+  );
   const [selectedCaregiverFilter, setSelectedCaregiverFilter] = useState<string | null>(null);
 
   const isCaregiverRole = user?.roles.some((role) =>
@@ -1072,6 +1076,11 @@ export const CalendarView: React.FC = () => {
     return days;
   }, [visits]);
 
+  const invalidCaregiverCount = useMemo(
+    () => visits.filter(hasInvalidCaregiverRecord).length,
+    [visits]
+  );
+
   // Filter visits based on active KPI chips, filter bar, and search
   const filteredVisits = useMemo(() => {
     return filterCalendarVisits(
@@ -1119,7 +1128,12 @@ export const CalendarView: React.FC = () => {
     setSelectedCaregiverFilterIds([]);
     setSelectedClientFilterIds([]);
     setSelectedStatusFilterIds([]);
-  }, []);
+    if (searchParams.has('filter')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('filter');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const isAnyFilterActive =
     statusFilter !== null ||
@@ -1273,6 +1287,54 @@ export const CalendarView: React.FC = () => {
           handleClearAllFilters={handleClearAllFilters}
         />
       </header>
+
+      {invalidCaregiverCount > 0 && (
+        <div
+          role="alert"
+          data-testid="invalid-caregiver-banner"
+          className="bg-red-50 border-b border-red-200 px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap text-sm text-red-900 flex-shrink-0"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-red-600 flex-shrink-0" />
+            <span>
+              <strong>{invalidCaregiverCount}</strong>{' '}
+              {invalidCaregiverCount === 1 ? 'visit has' : 'visits have'} invalid caregiver records — these will fail EVV submission
+            </span>
+          </div>
+          {statusFilter === 'INVALID_CAREGIVER' ? (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              data-testid="clear-invalid-caregiver-filter"
+              onClick={() => {
+                setStatusFilter(null);
+                const next = new URLSearchParams(searchParams);
+                next.delete('filter');
+                setSearchParams(next, { replace: true });
+              }}
+              className="h-auto p-0 text-xs font-semibold text-red-800 underline hover:text-red-950"
+            >
+              Show all visits
+            </Button>
+          ) : (
+            <a
+              href="?filter=invalid-caregiver"
+              data-testid="view-invalid-caregiver-visits-link"
+              onClick={(e) => {
+                e.preventDefault();
+                setStatusFilter('INVALID_CAREGIVER');
+                const next = new URLSearchParams(searchParams);
+                next.set('filter', 'invalid-caregiver');
+                setSearchParams(next, { replace: true });
+              }}
+              className="text-xs font-semibold text-red-800 underline hover:text-red-950"
+            >
+              View flagged visits
+            </a>
+          )}
+        </div>
+      )}
 
       {/* Subheader Toolbar: View Switcher, Date Navigation, and Filters */}
       <div className="bg-white border-b border-gray-200 px-4 py-2.5 flex-shrink-0">

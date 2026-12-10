@@ -466,4 +466,34 @@ describe('CalendarView', () => {
     expect(screen.queryByTestId('calendar-event-visit-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('calendar-event-visit-3')).not.toBeInTheDocument();
   });
+
+  it('shows invalid caregiver banner with count=2 and filters to flagged visits (wdvf3aec1t)', async () => {
+    mockAuthUser = { id: 'user-1', roles: ['COORDINATOR', 'ADMINISTRATOR'] };
+    mockMyCaregiverId = undefined;
+    const user = userEvent.setup();
+
+    const origName2 = mockVisits[1]!.assignedCaregiverName;
+    const origName3 = mockVisits[2]!.assignedCaregiverName;
+    mockVisits[1]!.assignedCaregiverName = 'Care Giver';
+    mockVisits[2]!.assignedCaregiverName = 'Caregiver Name';
+
+    try {
+      render(<CalendarView />);
+
+      const banner = screen.getByTestId('invalid-caregiver-banner');
+      expect(banner).toBeInTheDocument();
+      expect(banner).toHaveTextContent(
+        '2 visits have invalid caregiver records — these will fail EVV submission'
+      );
+
+      await user.click(screen.getByTestId('view-invalid-caregiver-visits-link'));
+
+      expect(screen.queryByTestId('calendar-event-visit-1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('calendar-event-visit-2')).toBeInTheDocument();
+      expect(screen.getByTestId('calendar-event-visit-3')).toBeInTheDocument();
+    } finally {
+      mockVisits[1]!.assignedCaregiverName = origName2;
+      mockVisits[2]!.assignedCaregiverName = origName3;
+    }
+  });
 });
