@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/prefer-nullish-coalescing, sonarjs/no-nested-conditional */
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ChevronRight, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 
@@ -26,6 +26,7 @@ export interface CaregiverAvailabilityRailProps {
   selectedCaregiverIds: string[];
   onToggleCaregiver: (caregiverId: string) => void;
   onAssignVisitToCaregiver?: (visitId: string, caregiverId: string) => void;
+  onAllUnavailableChange?: (allUnavailable: boolean) => void;
   isLoading?: boolean;
 }
 
@@ -63,10 +64,25 @@ export const CaregiverAvailabilityRail: React.FC<CaregiverAvailabilityRailProps>
   selectedCaregiverIds,
   onToggleCaregiver,
   onAssignVisitToCaregiver,
+  onAllUnavailableChange,
   isLoading = false,
 }) => {
   const [inactiveExpanded, setInactiveExpanded] = useState(false);
   const [dragOverCaregiverId, setDragOverCaregiverId] = useState<string | null>(null);
+
+  const allUnavailable =
+    !isLoading &&
+    caregivers.length > 0 &&
+    caregivers.every(
+      (cg) =>
+        Boolean(cg.isBlackout) ||
+        Boolean(cg.availabilityWindow?.includes('Off')) ||
+        cg.availabilityWindow === 'Unavailable'
+    );
+
+  useEffect(() => {
+    onAllUnavailableChange?.(allUnavailable);
+  }, [allUnavailable, onAllUnavailableChange]);
 
   if (!isOpen) {
     return null;

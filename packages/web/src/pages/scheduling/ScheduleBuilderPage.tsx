@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -163,7 +163,7 @@ export default function ScheduleBuilderPage() {
   const [weekAnchor, setWeekAnchor] = useState<string>(todayStr);
   const [focusCaregiverId, setFocusCaregiverId] = useState<string | null>(null);
   const [draggedVisit, setDraggedVisit] = useState<Visit | null>(null);
-  const [availabilityDropWarning, setAvailabilityDropWarning] = useState<string | null>(null);
+  const [allUnavailableBannerDismissed, setAllUnavailableBannerDismissed] = useState(false);
   const [viewMode, setViewMode] = useState<'week' | 'day'>('day');
   const [unassignedScope, setUnassignedScope] = useState<'day' | 'week'>('day');
   const [showPatternModal, setShowPatternModal] = useState(false);
@@ -296,26 +296,58 @@ export default function ScheduleBuilderPage() {
     [availabilityRangeData]
   );
 
+  // Canonical caregiver availability lookup via /api/visits/caregivers/availability
+  const { data: caregiverAvailability } = useCaregiverAvailability(new Date(selectedDate));
+  const availableCaregiverIds = useMemo(() => {
+    if (caregiverAvailability == null || caregiverAvailability.length === 0) return null;
+    return new Set(caregiverAvailability.map(c => c.caregiver_id));
+  }, [caregiverAvailability]);
+
+  const getCaregiverAvailability = useCallback(
+    (caregiverId: string) => {
+      const rangeItem = availabilityRangeMap.get(caregiverId);
+      if (rangeItem) {
+        const dayAvail = getDayAvailability(rangeItem, selectedDate);
+        if (dayAvail) {
+          return dayAvail.isAvailable && !dayAvail.isBlackout;
+        }
+      }
+      return availableCaregiverIds == null || availableCaregiverIds.has(caregiverId);
+    },
+    [availableCaregiverIds, availabilityRangeMap, selectedDate]
+  );
+
+  const visibleCaregivers = useMemo(
+    () => caregivers.filter(cg => !focusCaregiverId || cg.id === focusCaregiverId),
+    [caregivers, focusCaregiverId]
+  );
+
+  const allCaregiversUnavailable = useMemo(() => {
+    if (visibleCaregivers.length === 0) return false;
+    return visibleCaregivers.every(cg => !getCaregiverAvailability(cg.id));
+  }, [visibleCaregivers, getCaregiverAvailability]);
+
+  useEffect(() => {
+    setAllUnavailableBannerDismissed(false);
+  }, [selectedDate]);
+
   const handleDrop = useCallback(async (caregiverId: string, hour?: number) => {
     if (!draggedVisit) return;
 
+    const isAvailable = getCaregiverAvailability(caregiverId);
     const rangeItem = availabilityRangeMap.get(caregiverId);
     const dayAvail = getDayAvailability(rangeItem, selectedDate);
     const targetHour = hour ?? parseInt(draggedVisit.startTime.split(':')[0] ?? '9', 10);
-    const hourStatus = getHourAvailabilityStatus(dayAvail, targetHour);
-    const cgName = caregiverNameById.get(caregiverId) ?? 'Caregiver';
+    const hourStatus: HourAvailabilityStatus = dayAvail
+      ? getHourAvailabilityStatus(dayAvail, targetHour)
+      : isAvailable
+        ? 'available'
+        : 'outside';
 
-    if (hourStatus === 'blackout') {
-      const reason = dayAvail?.blackoutReason ? ` (${dayAvail.blackoutReason})` : '';
-      const msg = `${cgName} is on PTO / Unavailable${reason} on ${selectedDate}. Visit assigned anyway.`;
-      setAvailabilityDropWarning(msg);
-      toast.warning(msg);
-    } else if (hourStatus === 'outside') {
-      const msg = `${cgName} is outside their scheduled availability at ${String(targetHour).padStart(2, '0')}:00. Visit assigned anyway.`;
-      setAvailabilityDropWarning(msg);
-      toast.warning(msg);
-    } else {
-      setAvailabilityDropWarning(null);
+    if (!isAvailable || hourStatus === 'blackout' || hourStatus === 'outside') {
+      toast.error('Cannot assign — caregiver marked Unavailable');
+      setDraggedVisit(null);
+      return;
     }
 
     try {
@@ -329,7 +361,7 @@ export default function ScheduleBuilderPage() {
     } finally {
       setDraggedVisit(null);
     }
-  }, [draggedVisit, visitApi, queryClient, refetchVisits, availabilityRangeMap, selectedDate, caregiverNameById]);
+  }, [draggedVisit, visitApi, queryClient, refetchVisits, availabilityRangeMap, selectedDate, getCaregiverAvailability]);
 
   // INCOMPLETE: visitApi has no dedicated "unassign" endpoint and
   // assignCaregiver requires a non-null caregiverId (see
@@ -392,27 +424,6 @@ export default function ScheduleBuilderPage() {
       return hour >= (startHour ?? 0) && hour < (endHour ?? 24);
     });
   };
-
-  // Canonical caregiver availability lookup via /api/visits/caregivers/availability
-  const { data: caregiverAvailability } = useCaregiverAvailability(new Date(selectedDate));
-  const availableCaregiverIds = useMemo(() => {
-    if (caregiverAvailability == null || caregiverAvailability.length === 0) return null;
-    return new Set(caregiverAvailability.map(c => c.caregiver_id));
-  }, [caregiverAvailability]);
-
-  const getCaregiverAvailability = useCallback(
-    (caregiverId: string) => {
-      const rangeItem = availabilityRangeMap.get(caregiverId);
-      if (rangeItem) {
-        const dayAvail = getDayAvailability(rangeItem, selectedDate);
-        if (dayAvail) {
-          return dayAvail.isAvailable && !dayAvail.isBlackout;
-        }
-      }
-      return availableCaregiverIds == null || availableCaregiverIds.has(caregiverId);
-    },
-    [availableCaregiverIds, availabilityRangeMap, selectedDate]
-  );
 
   return (
     <div
@@ -805,30 +816,33 @@ export default function ScheduleBuilderPage() {
             </div>
           )}
 
-          {availabilityDropWarning && viewMode === 'day' && (
+          {viewMode === 'day' && allCaregiversUnavailable && !allUnavailableBannerDismissed && (
             <div
-              role="status"
-              data-testid="availability-drop-warning"
+              role="alert"
+              data-testid="all-unavailable-banner"
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: '8px 12px',
+                padding: '10px 14px',
                 marginBottom: '12px',
                 backgroundColor: '#fffbeb',
-                border: '1px solid #fcd34d',
+                border: '1px solid #f59e0b',
                 borderRadius: '6px',
                 fontSize: '13px',
+                fontWeight: 500,
                 color: '#92400e',
               }}
             >
-              <span>⚠️ {availabilityDropWarning}</span>
+              <span>All caregivers unavailable for this date — review schedule before assigning</span>
               <Button
+                type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setAvailabilityDropWarning(null)}
-                aria-label="Dismiss availability warning"
-                style={{ height: '24px', padding: '0 6px', fontSize: '12px' }}
+                onClick={() => setAllUnavailableBannerDismissed(true)}
+                aria-label="Dismiss all caregivers unavailable banner"
+                data-testid="dismiss-all-unavailable-banner"
+                style={{ height: '24px', padding: '0 6px', fontSize: '12px', color: '#92400e' }}
               >
                 <X size={14} aria-hidden="true" />
               </Button>
