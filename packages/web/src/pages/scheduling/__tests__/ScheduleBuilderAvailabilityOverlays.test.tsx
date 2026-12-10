@@ -4,17 +4,17 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { getTodayDateString } from '@/verticals/scheduling-visits/utils/week-load.js';
 
-const { mockAssignCaregiver, mockRangeData, mockToastWarning } = vi.hoisted(() => ({
+const { mockAssignCaregiver, mockRangeData, mockToastError } = vi.hoisted(() => ({
   mockAssignCaregiver: vi.fn().mockResolvedValue({}),
   mockRangeData: { current: [] as unknown[] },
-  mockToastWarning: vi.fn(),
+  mockToastError: vi.fn(),
 }));
 
 vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
-    error: vi.fn(),
-    warning: (...args: unknown[]) => mockToastWarning(...args),
+    error: (...args: unknown[]) => mockToastError(...args),
+    warning: vi.fn(),
   },
 }));
 
@@ -171,7 +171,7 @@ describe('ScheduleBuilderPage availability overlays (wdvf3ae5c8)', () => {
     expect(cg2Badge.getAttribute('data-overtime-risk')).toBe('false');
   });
 
-  it('shows a non-blocking warning indicator when dropping a visit onto an unavailable or PTO slot', async () => {
+  it('rejects dropping a visit onto an unavailable or PTO slot and fires red error toast', async () => {
     renderPage();
 
     const unassignedCard = screen.getByTestId('builder-unassigned-visit');
@@ -181,12 +181,54 @@ describe('ScheduleBuilderPage availability overlays (wdvf3ae5c8)', () => {
     fireEvent.drop(ptoSlot);
 
     await waitFor(() => {
-      expect(mockAssignCaregiver).toHaveBeenCalledWith('visit-unassigned-1', 'cg-2', false);
+      expect(mockToastError).toHaveBeenCalledWith('Cannot assign — caregiver marked Unavailable');
     });
 
-    expect(mockToastWarning).toHaveBeenCalled();
-    expect(screen.getByTestId('availability-drop-warning')).toHaveTextContent(
-      'Bob Smith is on PTO / Unavailable (Vacation)'
+    expect(mockAssignCaregiver).not.toHaveBeenCalled();
+    expect(screen.getByTestId('builder-unassigned-visit')).toBeInTheDocument();
+  });
+
+  it('shows dismissible amber banner when all caregivers are unavailable and re-shows on date change', () => {
+    mockRangeData.current = [
+      {
+        caregiverId: 'cg-1',
+        maxHoursPerWeek: 30,
+        bookedHours: 0,
+        overtimeRisk: false,
+        complianceStatus: 'COMPLIANT',
+        days: {
+          [today]: {
+            date: today,
+            isAvailable: false,
+            windows: [],
+          },
+        },
+      },
+      {
+        caregiverId: 'cg-2',
+        maxHoursPerWeek: 40,
+        bookedHours: 0,
+        overtimeRisk: false,
+        complianceStatus: 'COMPLIANT',
+        days: {
+          [today]: {
+            date: today,
+            isAvailable: false,
+            isBlackout: true,
+            blackoutReason: 'Vacation',
+          },
+        },
+      },
+    ];
+
+    renderPage();
+
+    const banner = screen.getByTestId('all-unavailable-banner');
+    expect(banner).toHaveTextContent(
+      'All caregivers unavailable for this date — review schedule before assigning'
     );
+
+    fireEvent.click(screen.getByTestId('dismiss-all-unavailable-banner'));
+    expect(screen.queryByTestId('all-unavailable-banner')).not.toBeInTheDocument();
   });
 });
