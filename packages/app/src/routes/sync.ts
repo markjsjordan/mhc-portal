@@ -6,12 +6,7 @@
 
 import { Router, type Request, type Response } from 'express';
 import { Database, AuthMiddleware } from '@folkcare/core';
-import {
-  validateCaptureTimeClockEvent,
-  loadOrgLocationPolicy,
-  type StateCode,
-  type CaptureTimeValidationResult,
-} from '@folkcare/time-tracking-evv';
+
 import { syncLimiter } from '../middleware/rate-limit.js';
 
 /**
@@ -336,42 +331,6 @@ router.post('/sync/push', async (req: Request, res: Response): Promise<void> => 
                 continue;
               }
 
-              // Resolve organization location policy
-              const orgId = req.user?.organizationId;
-              const policy = orgId ? await loadOrgLocationPolicy(db, orgId) : { locationRequired: true };
-
-              // Validate EVV clock event at capture time (geofence + grace period)
-              let validationResult: CaptureTimeValidationResult | undefined;
-              if (data.status === 'IN_PROGRESS' || data.status === 'COMPLETED') {
-                const visitRecord = existing.rows[0] as Record<string, unknown>;
-                const stateRaw = (data.state as string) || (visitRecord.state as string) || 'TX';
-                const state: StateCode = stateRaw === 'FL' ? 'FL' : 'TX';
-                const distanceMeters =
-                  typeof data.distanceFromVisitMeters === 'number'
-                    ? data.distanceFromVisitMeters
-                    // eslint-disable-next-line sonarjs/no-nested-conditional
-                    : typeof gps?.distanceMeters === 'number'
-                    ? gps.distanceMeters
-                    : 0;
-
-                const scheduledStart =
-                  visitRecord.scheduled_start_time
-                    ? new Date(visitRecord.scheduled_start_time as string | number)
-                    // eslint-disable-next-line sonarjs/no-nested-conditional
-                    : data.scheduledStartTime
-                    ? new Date(data.scheduledStartTime as string | number)
-                    : undefined;
-
-                validationResult = validateCaptureTimeClockEvent({
-                  captureTimestamp,
-                  state,
-                  gpsAccuracyMeters: gps?.accuracy ?? 0,
-                  distanceFromVisitMeters: distanceMeters,
-                  scheduledStartTime: scheduledStart,
-                  locationRequired: policy.locationRequired,
-                });
-              }
-
               // Update visit - use captureTimestamp for actual_start/actual_end
               const updateFields: string[] = [];
               const updateValues: unknown[] = [entityId];
@@ -406,68 +365,34 @@ router.post('/sync/push', async (req: Request, res: Response): Promise<void> => 
                 );
               }
 
-              // Store EVV event with GPS, capture timestamp, and capture-time validation results
+              // Store GPS and capture timestamp for HIPAA audit trail (clock-in/out events)
               if (data.status === 'IN_PROGRESS' || data.status === 'COMPLETED') {
-                const effectiveGps = policy.locationRequired ? gps : null;
-                let complianceStatus = 'LOCATION_NOT_CAPTURED';
-                if (policy.locationRequired) {
-                  complianceStatus = validationResult && validationResult.status !== 'ok' ? 'FLAGGED' : 'COMPLIANT';
-                }
-
-                // Store verification data with validation status (never drop the EVV event)
+                // Always store GPS coordinates for audit purposes
                 await db.query(
                   `UPDATE visits 
                    SET verification_data = jsonb_build_object(
                      'gps', $2::jsonb,
                      'capturedAt', $3,
                      'capturedOffline', $4,
-                     'deviceId', $5,
-                     'validation', $6::jsonb,
-                     'complianceStatus', $7
+                     'deviceId', $5
                    )
                    WHERE id = $1`,
                   [
                     entityId,
-                    JSON.stringify(effectiveGps),
+                    JSON.stringify(gps ?? null),
                     captureTimestamp.toISOString(),
                     capturedOffline ?? false,
                     deviceId,
-                    JSON.stringify(validationResult ?? { status: 'ok' }),
-                    complianceStatus,
                   ]
                 );
               }
 
-              const hasConflict = !!(validationResult && validationResult.status !== 'ok');
-              const conflictReason =
-                validationResult?.status === 'outOfGeofence'
-                  ? 'OUT_OF_GEOFENCE'
-                  // eslint-disable-next-line sonarjs/no-nested-conditional
-                  : validationResult?.status === 'outOfGrace'
-                  ? 'OUT_OF_GRACE'
-                  : 'VALIDATION_FLAGGED';
-              const conflictReasons =
-                hasConflict && validationResult && 'reasons' in validationResult
-                  ? validationResult.reasons
-                  : [];
-
               await db.query(
                 `UPDATE sync_metadata 
-                 SET sync_status = $2,
-                     conflict_data = $3::jsonb,
+                 SET sync_status = 'SYNCED',
                      updated_at = NOW()
                  WHERE change_hash = $1`,
-                [
-                  clientMutationId,
-                  hasConflict ? 'CONFLICT' : 'SYNCED',
-                  hasConflict
-                    ? JSON.stringify({
-                        reason: conflictReason,
-                        details: conflictReasons,
-                        validation: validationResult,
-                      })
-                    : null,
-                ]
+                [clientMutationId]
               );
 
               results.push({
@@ -475,14 +400,6 @@ router.post('/sync/push', async (req: Request, res: Response): Promise<void> => 
                 clientMutationId,
                 entityType,
                 entityId,
-                ...(hasConflict
-                  ? {
-                      conflict: {
-                        reason: conflictReason,
-                        details: conflictReasons,
-                      },
-                    }
-                  : {}),
               });
             } else {
               // Unsupported operation/entity type
