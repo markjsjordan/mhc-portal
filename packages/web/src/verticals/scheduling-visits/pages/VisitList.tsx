@@ -40,7 +40,7 @@ import {
 } from '@/components/ui/select.js';
 import { CreateVisitModal } from '@/core/components/forms/CreateVisitModal';
 import { useVisits } from '../hooks/useVisits';
-import { VisitCard, SummaryCard, VisitFilters } from '../components';
+import { VisitCard, SummaryCard, VisitFilters, MatchAssignCaregiverModal } from '../components';
 import { VISIT_TYPES } from '../config/visitTypeConfig';
 import type { VisitSearchFilters, Visit, VisitType } from '../types';
 import { VISIT_STATUS_LABELS, VISIT_TYPE_LABELS, isVisitUnassigned } from '../types';
@@ -102,6 +102,12 @@ export const VisitList: React.FC = () => {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedVisitType, setSelectedVisitType] = useState<VisitType>('REGULAR');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+
+  // Assign caregiver modal state (opened from continuity hint chip)
+  const [assigningVisit, setAssigningVisit] = useState<{
+    visit: Visit;
+    caregiverId?: string;
+  } | null>(null);
 
   const handleOpenCreateModal = (type: VisitType = 'REGULAR') => {
     setSelectedVisitType(type);
@@ -730,6 +736,9 @@ export const VisitList: React.FC = () => {
                 key={visit.id}
                 visit={visit}
                 compact={viewMode === 'list'}
+                onLastCaregiverClick={(v, caregiverId) =>
+                  setAssigningVisit({ visit: v, caregiverId })
+                }
               />
             ))}
           </div>
@@ -835,6 +844,24 @@ export const VisitList: React.FC = () => {
           void refetch();
         }}
       />
+
+      {assigningVisit && (
+        <MatchAssignCaregiverModal
+          visit={assigningVisit.visit}
+          clientName={
+            assigningVisit.visit.clientFirstName && assigningVisit.visit.clientLastName
+              ? `${assigningVisit.visit.clientFirstName} ${assigningVisit.visit.clientLastName}`
+              : undefined
+          }
+          isOpen={true}
+          preselectedCaregiverId={assigningVisit.caregiverId}
+          onClose={() => setAssigningVisit(null)}
+          onAssigned={() => {
+            setAssigningVisit(null);
+            void refetch();
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -474,10 +474,42 @@ export class ScheduleRepository {
         c.last_name as client_last_name,
         c.primary_phone as client_phone,
         cg.first_name as caregiver_first_name,
-        cg.last_name as caregiver_last_name
+        cg.last_name as caregiver_last_name,
+        last_cg.last_caregiver_id,
+        last_cg.last_caregiver_first_name,
+        last_cg.last_caregiver_last_name
       FROM visits v
       LEFT JOIN clients c ON v.client_id = c.id
       LEFT JOIN caregivers cg ON v.assigned_caregiver_id = cg.id
+      LEFT JOIN LATERAL (
+        SELECT
+          lcg.id AS last_caregiver_id,
+          lcg.first_name AS last_caregiver_first_name,
+          lcg.last_name AS last_caregiver_last_name
+        FROM (
+          SELECT pv.assigned_caregiver_id AS caregiver_id, 1 AS priority, pv.scheduled_date AS sort_date
+          FROM visits pv
+          WHERE pv.client_id = v.client_id
+            AND pv.organization_id = v.organization_id
+            AND pv.assigned_caregiver_id IS NOT NULL
+            AND pv.deleted_at IS NULL
+            AND pv.status NOT IN ('CANCELLED', 'NO_SHOW_CAREGIVER')
+            AND pv.id <> v.id
+          UNION ALL
+          SELECT (sp.preferred_caregivers->>0)::uuid AS caregiver_id, 2 AS priority, sp.updated_at::date AS sort_date
+          FROM service_patterns sp
+          WHERE sp.client_id = v.client_id
+            AND sp.organization_id = v.organization_id
+            AND sp.deleted_at IS NULL
+            AND jsonb_typeof(sp.preferred_caregivers) = 'array'
+            AND jsonb_array_length(sp.preferred_caregivers) > 0
+            AND (sp.preferred_caregivers->>0) ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+        ) hist
+        JOIN caregivers lcg ON lcg.id = hist.caregiver_id AND lcg.deleted_at IS NULL
+        WHERE v.assigned_caregiver_id IS NULL
+        ORDER BY hist.priority ASC, hist.sort_date DESC
+        LIMIT 1
+      ) last_cg ON true
       WHERE v.organization_id = $1
         AND v.scheduled_date >= $2
         AND v.scheduled_date <= $3
@@ -493,12 +525,22 @@ export class ScheduleRepository {
     query += ` ORDER BY v.scheduled_date ASC, v.scheduled_start_time ASC`;
 
     const result = await this.pool.query(query, values);
-    return result.rows.map(row => ({
-      ...this.mapRowToVisit(row),
-      clientFirstName: row.client_first_name,
-      clientLastName: row.client_last_name,
-      clientPhone: row.client_phone, // Already parsed by PostgreSQL JSONB type
-    }));
+    return result.rows.map(row => {
+      const lastFirst = typeof row.last_caregiver_first_name === 'string' ? row.last_caregiver_first_name.trim() : '';
+      const lastLast = typeof row.last_caregiver_last_name === 'string' ? row.last_caregiver_last_name.trim() : '';
+      let lastCaregiverName: string | undefined;
+      if (lastFirst) {
+        lastCaregiverName = lastLast ? `${lastFirst} ${lastLast.charAt(0)}.` : lastFirst;
+      }
+      return {
+        ...this.mapRowToVisit(row),
+        clientFirstName: row.client_first_name,
+        clientLastName: row.client_last_name,
+        clientPhone: row.client_phone, // Already parsed by PostgreSQL JSONB type
+        ...(row.last_caregiver_id ? { lastCaregiverId: row.last_caregiver_id as string } : {}),
+        ...(lastCaregiverName ? { lastCaregiverName } : {}),
+      };
+    });
   }
 
   async getUnassignedVisits(

@@ -47,6 +47,7 @@ export interface MatchAssignCaregiverModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAssigned?: (updatedVisit: Visit) => void;
+  preselectedCaregiverId?: string;
 }
 
 function parseTimeToMinutes(timeStr: string | undefined): number | null {
@@ -96,11 +97,12 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
   isOpen,
   onClose,
   onAssigned,
+  preselectedCaregiverId,
 }) => {
   const navigate = useNavigate();
   const apiClient = useApiClient();
   const [searchQuery, setSearchQuery] = useState('');
-  const [availableOnly, setAvailableOnly] = useState(true);
+  const [availableOnly, setAvailableOnly] = useState(!preselectedCaregiverId);
   const [assigningId, setAssigningId] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
 
@@ -232,6 +234,12 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
         );
       })
       .sort((a, b) => {
+        if (preselectedCaregiverId) {
+          const aMatch = a.caregiver.id === preselectedCaregiverId;
+          const bMatch = b.caregiver.id === preselectedCaregiverId;
+          if (aMatch && !bMatch) return -1;
+          if (!aMatch && bMatch) return 1;
+        }
         const rankDiff =
           getAvailabilitySortRank(a.availabilityStatus) -
           getAvailabilitySortRank(b.availabilityStatus);
@@ -253,6 +261,7 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
     visitDurationMinutes,
     searchQuery,
     availableOnly,
+    preselectedCaregiverId,
   ]);
 
   const handleAssign = async (row: CaregiverMatchRow) => {
@@ -362,10 +371,18 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
             );
           }
 
+          const isPreselected =
+            Boolean(preselectedCaregiverId) && caregiver.id === preselectedCaregiverId;
+
           return (
             <div
               key={caregiver.id}
-              className="p-3.5 flex items-center justify-between gap-3 hover:bg-gray-50/80 transition-colors"
+              data-preselected={isPreselected ? 'true' : undefined}
+              className={`p-3.5 flex items-center justify-between gap-3 transition-colors ${
+                isPreselected
+                  ? 'bg-primary/5 ring-1 ring-inset ring-primary/30'
+                  : 'hover:bg-gray-50/80'
+              }`}
             >
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">

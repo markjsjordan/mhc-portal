@@ -528,20 +528,66 @@ export function createVisitRouter(db: Database): Router {
       const result = await db.query(
         `SELECT v.*,
                 c.first_name AS client_first_name,
-                c.last_name AS client_last_name
+                c.last_name AS client_last_name,
+                last_cg.last_caregiver_id,
+                last_cg.last_caregiver_first_name,
+                last_cg.last_caregiver_last_name
          FROM visits v
          LEFT JOIN clients c ON c.id = v.client_id
+         LEFT JOIN LATERAL (
+           SELECT
+             lcg.id AS last_caregiver_id,
+             lcg.first_name AS last_caregiver_first_name,
+             lcg.last_name AS last_caregiver_last_name
+           FROM (
+             SELECT pv.assigned_caregiver_id AS caregiver_id, 1 AS priority, pv.scheduled_date AS sort_date
+             FROM visits pv
+             WHERE pv.client_id = v.client_id
+               AND pv.organization_id = v.organization_id
+               AND pv.assigned_caregiver_id IS NOT NULL
+               AND pv.deleted_at IS NULL
+               AND pv.status NOT IN ('CANCELLED', 'NO_SHOW_CAREGIVER')
+               AND pv.id <> v.id
+             UNION ALL
+             SELECT (sp.preferred_caregivers->>0)::uuid AS caregiver_id, 2 AS priority, sp.updated_at::date AS sort_date
+             FROM service_patterns sp
+             WHERE sp.client_id = v.client_id
+               AND sp.organization_id = v.organization_id
+               AND sp.deleted_at IS NULL
+               AND jsonb_typeof(sp.preferred_caregivers) = 'array'
+               AND jsonb_array_length(sp.preferred_caregivers) > 0
+               AND (sp.preferred_caregivers->>0) ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+           ) hist
+           JOIN caregivers lcg ON lcg.id = hist.caregiver_id AND lcg.deleted_at IS NULL
+           WHERE v.assigned_caregiver_id IS NULL
+           ORDER BY hist.priority ASC, hist.sort_date DESC
+           LIMIT 1
+         ) last_cg ON true
          WHERE ${conditions.join(' AND ')}
          ORDER BY v.scheduled_date ASC, v.scheduled_start_time ASC
          LIMIT $${paramIndex++} OFFSET $${paramIndex++}`,
         params
       );
 
+      const enrichedRows = result.rows.map((row: Record<string, unknown>) => {
+        const lastFirst = typeof row.last_caregiver_first_name === 'string' ? row.last_caregiver_first_name.trim() : '';
+        const lastLast = typeof row.last_caregiver_last_name === 'string' ? row.last_caregiver_last_name.trim() : '';
+        let lastCaregiverName: string | undefined;
+        if (lastFirst) {
+          lastCaregiverName = lastLast ? `${lastFirst} ${lastLast.charAt(0)}.` : lastFirst;
+        }
+        return {
+          ...row,
+          ...(row.last_caregiver_id ? { lastCaregiverId: row.last_caregiver_id as string } : {}),
+          ...(lastCaregiverName ? { lastCaregiverName } : {}),
+        };
+      });
+
       res.json({
         success: true,
-        data: result.rows,
+        data: enrichedRows,
         meta: {
-          count: result.rows.length,
+          count: enrichedRows.length,
           limit,
           offset,
         },
