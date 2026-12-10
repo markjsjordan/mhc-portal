@@ -18,6 +18,10 @@ import { useClients } from '@/verticals/client-demographics/hooks/useClients';
 import { calculateSupervisoryCadence } from '@/verticals/scheduling-visits/utils/supervisory-cadence';
 import { SupervisionAlertBanner } from '@/verticals/scheduling-visits/components/SupervisionAlertBanner';
 import {
+  AssignCaregiverDrawer,
+  type AssignableCaregiver,
+} from '@/verticals/scheduling-visits/components/AssignCaregiverDrawer';
+import {
   getWeekRange,
   computeCaregiverWeekLoad,
   getTodayDateString,
@@ -167,6 +171,7 @@ export default function ScheduleBuilderPage() {
   const [viewMode, setViewMode] = useState<'week' | 'day'>('day');
   const [unassignedScope, setUnassignedScope] = useState<'day' | 'week'>('day');
   const [showPatternModal, setShowPatternModal] = useState(false);
+  const [assignDrawerVisit, setAssignDrawerVisit] = useState<Visit | null>(null);
 
   const [searchParams] = useSearchParams();
   const initialClientId = searchParams.get('clientId') ?? '';
@@ -412,6 +417,17 @@ export default function ScheduleBuilderPage() {
       return availableCaregiverIds == null || availableCaregiverIds.has(caregiverId);
     },
     [availableCaregiverIds, availabilityRangeMap, selectedDate]
+  );
+
+  const assignableCaregivers: AssignableCaregiver[] = useMemo(
+    () =>
+      caregivers.map((cg) => ({
+        id: cg.id,
+        name: cg.name,
+        role: cg.skills[0],
+        availableToday: Boolean(getCaregiverAvailability(cg.id)),
+      })),
+    [caregivers, getCaregiverAvailability]
   );
 
   return (
@@ -767,6 +783,19 @@ export default function ScheduleBuilderPage() {
                       </span>
                     ))}
                   </div>
+                  <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'flex-end' }}>
+                    <Button
+                      type="button"
+                      size="xs"
+                      data-testid="assign-caregiver-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAssignDrawerVisit(visit);
+                      }}
+                    >
+                      Assign Caregiver
+                    </Button>
+                  </div>
                 </div>
               ))
             )}
@@ -1078,6 +1107,27 @@ export default function ScheduleBuilderPage() {
           }}
         />
       )}
+
+      <AssignCaregiverDrawer
+        open={assignDrawerVisit !== null}
+        visit={
+          assignDrawerVisit
+            ? {
+                id: assignDrawerVisit.id,
+                clientName: assignDrawerVisit.clientName,
+                scheduledDate: assignDrawerVisit.date,
+                startTime: assignDrawerVisit.startTime,
+                endTime: assignDrawerVisit.endTime,
+              }
+            : null
+        }
+        caregivers={assignableCaregivers}
+        onClose={() => setAssignDrawerVisit(null)}
+        onAssigned={async () => {
+          await queryClient.invalidateQueries({ queryKey: ['visits'] });
+          await refetchVisits();
+        }}
+      />
     </div>
   );
 }

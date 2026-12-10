@@ -1,4 +1,11 @@
 export { VisitCard } from './VisitCard';
+export {
+  AssignCaregiverDrawer,
+  sortCaregiversForAssignment,
+  type AssignableCaregiver,
+  type AssignableVisitSummary,
+  type AssignCaregiverDrawerProps,
+} from './AssignCaregiverDrawer';
 export { MiniCalendar } from './MiniCalendar';
 export { VisitStatusLegend } from './VisitStatusLegend';
 export { SupervisionAlertBanner } from './SupervisionAlertBanner';
