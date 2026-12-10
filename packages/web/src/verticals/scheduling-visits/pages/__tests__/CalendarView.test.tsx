@@ -143,10 +143,12 @@ const mockAssignCaregiver = vi.fn().mockResolvedValue({ success: true });
 const mockCheckConflicts = vi.fn().mockResolvedValue({ hasConflicts: false, conflicts: [] });
 const mockRefetch = vi.fn();
 
+let mockCurrentVisits: Visit[] = mockVisits;
+
 // Mock useVisits hooks
 vi.mock('../../hooks/useVisits', () => ({
   useCalendarVisits: () => ({
-    data: mockVisits,
+    data: mockCurrentVisits,
     isLoading: false,
     error: null,
     refetch: mockRefetch,
@@ -228,6 +230,7 @@ vi.mock('react-big-calendar/lib/addons/dragAndDrop', () => ({
 describe('CalendarView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCurrentVisits = mockVisits;
     mockAuthUser = { id: 'user-1', roles: ['COORDINATOR', 'ADMINISTRATOR'] };
     mockMyCaregiverId = undefined;
   });
@@ -465,5 +468,46 @@ describe('CalendarView', () => {
     expect(screen.getByTestId('calendar-event-visit-1')).toBeInTheDocument();
     expect(screen.queryByTestId('calendar-event-visit-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('calendar-event-visit-3')).not.toBeInTheDocument();
+  });
+
+  it('renders KPI chips in priority order: Unassigned, In Progress, Weekly/Today, Completed, Needs Review (wdvf3aec1v)', () => {
+    render(<CalendarView />);
+
+    const kpiRegion = screen.getByRole('region', { name: 'Visit summary metrics' });
+    const buttons = Array.from(kpiRegion.querySelectorAll('button[data-testid^="kpi-"]'));
+    const testIds = buttons.map((btn) => btn.getAttribute('data-testid'));
+
+    expect(testIds).toEqual([
+      'kpi-unassigned',
+      'kpi-in-progress',
+      'kpi-weekly',
+      'kpi-completed',
+      'kpi-needs-review',
+    ]);
+  });
+
+  it('applies amber tint to Unassigned chip when count > 0 and primary blue/green tokens to Weekly and Completed chips (wdvf3aec1v)', () => {
+    render(<CalendarView />);
+
+    const unassignedChip = screen.getByTestId('kpi-unassigned');
+    expect(unassignedChip.className).toContain('bg-[#FFF3BF]');
+    expect(unassignedChip.className).toContain('text-[#E67700]');
+
+    const weeklyChip = screen.getByTestId('kpi-weekly');
+    expect(weeklyChip.className).toContain('bg-[#3B5BDB]');
+
+    const completedChip = screen.getByTestId('kpi-completed');
+    expect(completedChip.className).toContain('bg-[#D3F9D8]');
+    expect(completedChip.className).toContain('text-[#2F9E44]');
+  });
+
+  it('renders Unassigned chip without amber tint when count is 0 (wdvf3aec1v)', () => {
+    mockCurrentVisits = mockVisits.filter((v) => v.status !== 'UNASSIGNED');
+    render(<CalendarView />);
+
+    const unassignedChip = screen.getByTestId('kpi-unassigned');
+    expect(unassignedChip).toHaveTextContent('0 Unassigned');
+    expect(unassignedChip.className).not.toContain('bg-[#FFF3BF]');
+    expect(unassignedChip.className).toContain('text-muted-foreground');
   });
 });

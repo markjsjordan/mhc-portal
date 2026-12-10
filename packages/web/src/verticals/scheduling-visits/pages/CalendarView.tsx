@@ -38,6 +38,7 @@ import { useMyCaregiverId } from '@/verticals/caregivers/hooks/useMyCaregiverId'
 import { useAuth } from '@/core/hooks';
 import { CreateVisitModal } from '@/core/components/forms/CreateVisitModal';
 import { Button } from '@/components/ui/button.js';
+import { cn } from '@/lib/utils.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Label } from '@/components/ui/label.js';
 import {
@@ -724,36 +725,34 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
       aria-label="Visit summary metrics"
       className="flex items-center gap-2 overflow-x-auto pt-3 pb-1 sm:pb-0 sm:flex-wrap text-xs"
     >
-      {/* Total / Weekly Visits */}
+      {/* Unassigned: Amber tint (#FFF3BF / #E67700) when count > 0; grey/muted when 0 */}
       <Button
         type="button"
-        variant={statusFilter === null && !isAnyFilterActive ? 'default' : 'outline'}
-        size="sm"
-        onClick={() => setStatusFilter(null)}
-        className="min-h-[44px] gap-2 whitespace-nowrap"
-        title="Click to view all visits"
-      >
-        <CalendarIcon className="h-3.5 w-3.5" />
-        <span>{metrics.weekly} Visits This Week</span>
-      </Button>
-
-      {/* Unassigned: Amber Dashed Token */}
-      <Button
-        type="button"
-        variant={statusFilter === 'UNASSIGNED' ? 'default' : 'outline'}
+        variant="outline"
         size="sm"
         onClick={() =>
           setStatusFilter((prev) => (prev === 'UNASSIGNED' ? null : 'UNASSIGNED'))
         }
-        className="min-h-[44px] gap-2 whitespace-nowrap border-dashed"
+        className={cn(
+          'min-h-[44px] gap-2 whitespace-nowrap border-dashed',
+          metrics.unassigned > 0
+            ? 'bg-[#FFF3BF] text-[#E67700] border-[#E67700]/40 hover:bg-[#FFF3BF]/90 hover:text-[#E67700]'
+            : 'text-muted-foreground',
+          statusFilter === 'UNASSIGNED' && 'ring-2 ring-[#E67700]/50 font-semibold'
+        )}
         title="Filter: Unassigned visits"
         data-testid="kpi-unassigned"
       >
-        <div className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+        <div
+          className={cn(
+            'w-2.5 h-2.5 rounded-full',
+            metrics.unassigned > 0 ? 'bg-[#E67700]' : 'bg-muted-foreground opacity-50'
+          )}
+        />
         <span>{metrics.unassigned} Unassigned</span>
       </Button>
 
-      {/* In Progress: Cyan Token */}
+      {/* Upcoming / In Progress: Cyan Token */}
       <Button
         type="button"
         variant={statusFilter === 'IN_PROGRESS' ? 'default' : 'outline'}
@@ -769,19 +768,41 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         <span>{metrics.inProgress} In Progress</span>
       </Button>
 
-      {/* Completed: Green Token */}
+      {/* Today / Weekly Visits: Primary Blue (#3B5BDB) */}
       <Button
         type="button"
-        variant={statusFilter === 'COMPLETED' ? 'default' : 'outline'}
+        variant={statusFilter === null && !isAnyFilterActive ? 'default' : 'outline'}
+        size="sm"
+        onClick={() => setStatusFilter(null)}
+        className={cn(
+          'min-h-[44px] gap-2 whitespace-nowrap',
+          statusFilter === null && !isAnyFilterActive
+            ? 'bg-[#3B5BDB] text-white border-[#3B5BDB] hover:bg-[#3B5BDB]/90'
+            : 'text-[#3B5BDB] border-[#3B5BDB]/40 hover:bg-[#3B5BDB]/10 hover:text-[#3B5BDB]'
+        )}
+        title="Click to view all visits"
+        data-testid="kpi-weekly"
+      >
+        <CalendarIcon className="h-3.5 w-3.5" />
+        <span>{metrics.weekly} Visits This Week</span>
+      </Button>
+
+      {/* Completed: Green Token (#D3F9D8 bg / #2F9E44 text) */}
+      <Button
+        type="button"
+        variant="outline"
         size="sm"
         onClick={() =>
           setStatusFilter((prev) => (prev === 'COMPLETED' ? null : 'COMPLETED'))
         }
-        className="min-h-[44px] gap-2 whitespace-nowrap"
+        className={cn(
+          'min-h-[44px] gap-2 whitespace-nowrap bg-[#D3F9D8] text-[#2F9E44] border-[#2F9E44]/30 hover:bg-[#D3F9D8]/90 hover:text-[#2F9E44]',
+          statusFilter === 'COMPLETED' && 'ring-2 ring-[#2F9E44]/50 font-semibold'
+        )}
         title="Filter: Completed visits"
         data-testid="kpi-completed"
       >
-        <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+        <div className="w-2.5 h-2.5 rounded-full bg-[#2F9E44]" />
         <span>{metrics.completed} Completed</span>
       </Button>
 
@@ -812,6 +833,7 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
           }
           className="min-h-[44px] gap-2 whitespace-nowrap"
           title="Filter: Cancelled visits"
+          data-testid="kpi-cancelled"
         >
           <div className="w-2.5 h-2.5 rounded-full bg-muted-foreground opacity-60" />
           <span>{metrics.cancelled} Cancelled</span>
