@@ -337,4 +337,18 @@ describe('StaffAvailabilityPage', () => {
       .closest('label');
     expect(availableOnlyLabel).toHaveClass('whitespace-nowrap');
   });
+
+  it('does not render the redundant in-page scheduling navigation bar', async () => {
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('availability-matrix-table')).toBeInTheDocument();
+    });
+
+    expect(
+      screen.queryByRole('navigation', { name: 'Scheduling navigation' })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Visits List')).not.toBeInTheDocument();
+    expect(screen.queryByText('Recurring Patterns')).not.toBeInTheDocument();
+  });
 });
