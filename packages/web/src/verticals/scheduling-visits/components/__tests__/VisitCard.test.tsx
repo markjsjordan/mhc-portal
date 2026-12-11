@@ -279,3 +279,81 @@ describe('VisitCard continuity hint (wdvf3aec1x)', () => {
     expect(onCardClick).not.toHaveBeenCalled();
   });
 });
+
+describe('VisitCard focus-visible ring and non-colour border encoding (wdvf3aec20)', () => {
+  it('renders dashed amber 2px border and focus-visible ring when unassigned', () => {
+    render(
+      <MemoryRouter>
+        <VisitCard
+          visit={{ ...baseVisit, assignedCaregiverId: undefined, assignedCaregiverName: undefined }}
+        />
+      </MemoryRouter>
+    );
+
+    const card = screen.getByTestId('visit-card');
+    expect(card.className).toContain('border-2');
+    expect(card.className).toContain('border-dashed');
+    expect(card.className).toContain('border-[#E67700]');
+    expect(card.className).toContain('bg-[#FFF3BF]');
+    expect(card.className).toContain('focus-visible:outline-[#3B5BDB]');
+    expect(card.className).toContain('focus-visible:outline-offset-2');
+  });
+
+  it('renders solid green 2px border when assigned', () => {
+    render(
+      <MemoryRouter>
+        <VisitCard visit={baseVisit} />
+      </MemoryRouter>
+    );
+
+    const card = screen.getByTestId('visit-card');
+    expect(card.className).toContain('border-2');
+    expect(card.className).toContain('border-solid');
+    expect(card.className).toContain('border-[#2F9E44]');
+    expect(card.className).toContain('bg-[#D3F9D8]');
+  });
+
+  it('renders dotted gray 2px border when cancelled', () => {
+    render(
+      <MemoryRouter>
+        <VisitCard visit={{ ...baseVisit, status: 'CANCELLED' }} />
+      </MemoryRouter>
+    );
+
+    const card = screen.getByTestId('visit-card');
+    expect(card.className).toContain('border-2');
+    expect(card.className).toContain('border-dotted');
+    expect(card.className).toContain('border-[#868E96]');
+    expect(card.className).toContain('bg-[#F1F3F5]');
+  });
+
+  it('renders solid purple 2px border when visit needs review', () => {
+    render(
+      <MemoryRouter>
+        <VisitCard visit={{ ...baseVisit, requiresSupervision: true }} />
+      </MemoryRouter>
+    );
+
+    const card = screen.getByTestId('visit-card');
+    expect(card.className).toContain('border-2');
+    expect(card.className).toContain('border-solid');
+    expect(card.className).toContain('border-[#7048E8]');
+    expect(card.className).toContain('bg-[#EDE9FE]');
+  });
+
+  it('applies dashed amber border and focus-visible ring in compact mode when unassigned', () => {
+    render(
+      <MemoryRouter>
+        <VisitCard
+          compact
+          visit={{ ...baseVisit, assignedCaregiverId: undefined, assignedCaregiverName: undefined }}
+        />
+      </MemoryRouter>
+    );
+
+    const card = screen.getByTestId('visit-card');
+    expect(card.className).toContain('border-dashed');
+    expect(card.className).toContain('border-[#E67700]');
+    expect(card.className).toContain('focus-visible:outline-[#3B5BDB]');
+  });
+});

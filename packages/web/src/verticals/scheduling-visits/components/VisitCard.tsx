@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calendar, Clock, MapPin, User, AlertCircle, ChevronRight, UserPlus } from 'lucide-react';
 import type { Visit } from '../types';
-import { VISIT_STATUS_LABELS, VISIT_STATUS_COLORS, hasInvalidCaregiverRecord } from '../types';
+import { VISIT_STATUS_LABELS, VISIT_STATUS_COLORS, hasInvalidCaregiverRecord, isVisitUnassigned } from '../types';
 import { getVisitTypeConfig } from '../config/visitTypeConfig';
 import { formatCalendarDate } from '@/core/utils';
 import { Button } from '@/components/ui/button.js';
@@ -106,6 +106,22 @@ export const VisitCard: React.FC<VisitCardProps> = ({
     onLastCaregiverClick?.(visit, visit.lastCaregiverId);
   };
 
+  const getStatusBorderClasses = () => {
+    const statusStr = (visit.status as string) || '';
+    if (isVisitUnassigned(visit)) {
+      return 'border-2 border-dashed border-[#E67700] bg-[#FFF3BF]';
+    }
+    if (visit.status === 'CANCELLED') {
+      return 'border-2 border-dotted border-[#868E96] bg-[#F1F3F5]';
+    }
+    if (statusStr === 'NEEDS_REVIEW' || visit.requiresSupervision) {
+      return 'border-2 border-solid border-[#7048E8] bg-[#EDE9FE]';
+    }
+    return 'border-2 border-solid border-[#2F9E44] bg-[#D3F9D8]';
+  };
+
+  const focusRingClasses =
+    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3B5BDB] focus-visible:outline-offset-2';
   if (compact) {
     return (
       <div
@@ -119,7 +135,7 @@ export const VisitCard: React.FC<VisitCardProps> = ({
             handleCardClick();
           }
         }}
-        className="flex items-center justify-between p-4 bg-card text-card-foreground border rounded-lg shadow-sm hover:shadow-md transition-all cursor-pointer group focus:outline-none focus:ring-2 focus:ring-ring"
+        className={`flex items-center justify-between p-4 text-card-foreground rounded-lg shadow-sm hover:shadow-md transition-all cursor-pointer group ${getStatusBorderClasses()} ${focusRingClasses}`}
       >
         <div className="flex items-center space-x-4 flex-1 min-w-0">
           <div className="flex-shrink-0">
@@ -205,7 +221,7 @@ export const VisitCard: React.FC<VisitCardProps> = ({
           handleCardClick();
         }
       }}
-      className="bg-card text-card-foreground rounded-xl shadow-sm border hover:shadow-md transition-all cursor-pointer group text-left focus:outline-none focus:ring-2 focus:ring-ring"
+      className={`text-card-foreground rounded-xl shadow-sm hover:shadow-md transition-all cursor-pointer group text-left ${getStatusBorderClasses()} ${focusRingClasses}`}
     >
       <div className="p-5">
         {/* Header Badges & Status */}
