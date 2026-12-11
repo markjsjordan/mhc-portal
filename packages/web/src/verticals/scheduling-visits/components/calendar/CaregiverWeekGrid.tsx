@@ -282,6 +282,7 @@ export const CaregiverWeekGrid: React.FC<CaregiverWeekGridProps> = ({
                   {/* Day Cells */}
                   {weekDays.map(dateStr => {
                     const hours = row.dailyHours[dateStr] ?? 0;
+                    const dayVisitSummary = row.dailyVisits?.[dateStr];
                     const dayAvail = getDayAvailability(rangeItem, dateStr);
                     const availabilityBadge: 'PTO' | 'Off' | null = dayAvail?.isBlackout
                       ? 'PTO'
@@ -301,6 +302,8 @@ export const CaregiverWeekGrid: React.FC<CaregiverWeekGridProps> = ({
                           caregiverName={row.caregiverName}
                           date={dateStr}
                           hours={hours}
+                          visitCount={dayVisitSummary?.count ?? 0}
+                          dominantStatus={dayVisitSummary?.dominantStatus}
                           availabilityBadge={availabilityBadge}
                           onClick={() => onSelectDay(row.caregiverId, dateStr)}
                         />

@@ -155,4 +155,70 @@ describe('CaregiverWeekGrid', () => {
     expect(screen.getByTestId('week-cell-off-badge')).toHaveTextContent('Off');
     expect(screen.getByText(/36 \/ 30h Overtime/i)).toBeInTheDocument();
   });
+
+  test('renders visit count pills with dominant status dot and empty zero-visit cells (wdvf3aec1w)', () => {
+    const handleSelectDay = vi.fn();
+    const rowsWithVisits: CaregiverWeekLoad[] = [
+      {
+        caregiverId: 'cg-1',
+        caregiverName: 'Alice Walker',
+        totalHours: 10,
+        dailyHours: {
+          '2026-11-08': 0,
+          '2026-11-09': 4,
+          '2026-11-10': 4,
+          '2026-11-11': 2,
+          '2026-11-12': 0,
+          '2026-11-13': 0,
+          '2026-11-14': 0,
+        },
+        dailyVisits: {
+          '2026-11-08': { count: 0, assigned: 0, unassigned: 0, completed: 0, dominantStatus: 'completed' },
+          '2026-11-09': { count: 2, assigned: 2, unassigned: 0, completed: 0, dominantStatus: 'assigned' },
+          '2026-11-10': { count: 2, assigned: 1, unassigned: 1, completed: 0, dominantStatus: 'unassigned' },
+          '2026-11-11': { count: 1, assigned: 0, unassigned: 0, completed: 1, dominantStatus: 'completed' },
+          '2026-11-12': { count: 0, assigned: 0, unassigned: 0, completed: 0, dominantStatus: 'completed' },
+          '2026-11-13': { count: 0, assigned: 0, unassigned: 0, completed: 0, dominantStatus: 'completed' },
+          '2026-11-14': { count: 0, assigned: 0, unassigned: 0, completed: 0, dominantStatus: 'completed' },
+        },
+        status: 'NORMAL',
+        thresholdConfig: { weeklyThreshold: 40, warningThreshold: 35 },
+      },
+    ];
+
+    render(
+      <CaregiverWeekGrid
+        weekDays={weekDays}
+        rows={rowsWithVisits}
+        onSelectDay={handleSelectDay}
+      />
+    );
+
+    // Exactly 3 non-empty days should render pills; zero-visit cells render no pill
+    const pills = screen.getAllByTestId('week-cell-visit-pill');
+    expect(pills).toHaveLength(3);
+
+    // Mon cell shows "2 visits" with green dot (assigned)
+    const monButton = screen.getByRole('button', { name: /Alice Walker, Mon Nov 9, 4 hours, 2 visits/i });
+    expect(monButton).toHaveTextContent('2 visits');
+    const monDot = monButton.querySelector('[data-testid="week-cell-status-dot"]') as HTMLElement;
+    expect(monDot).toHaveAttribute('data-status', 'assigned');
+    expect(['#16a34a', 'rgb(22, 163, 74)']).toContain(monDot.style.backgroundColor);
+
+    // Tue cell has an unassigned visit -> amber dot
+    const tueButton = screen.getByRole('button', { name: /Alice Walker, Tue Nov 10, 4 hours, 2 visits/i });
+    const tueDot = tueButton.querySelector('[data-testid="week-cell-status-dot"]') as HTMLElement;
+    expect(tueDot).toHaveAttribute('data-status', 'unassigned');
+    expect(['#d97706', 'rgb(217, 119, 6)']).toContain(tueDot.style.backgroundColor);
+
+    // Wed cell has completed visit -> grey dot
+    const wedButton = screen.getByRole('button', { name: /Alice Walker, Wed Nov 11, 2 hours, 1 visit/i });
+    const wedDot = wedButton.querySelector('[data-testid="week-cell-status-dot"]') as HTMLElement;
+    expect(wedDot).toHaveAttribute('data-status', 'completed');
+    expect(['#6b7280', 'rgb(107, 114, 128)']).toContain(wedDot.style.backgroundColor);
+
+    // Clicking the Mon pill button drills into day view
+    fireEvent.click(monButton);
+    expect(handleSelectDay).toHaveBeenCalledWith('cg-1', '2026-11-09');
+  });
 });
