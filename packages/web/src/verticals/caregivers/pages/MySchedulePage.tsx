@@ -12,6 +12,7 @@ import {
 } from '../services/caregiver-availability-api.js';
 import type { WeeklyAvailability, DayAvailability } from '../types/index.js';
 import { getMondayOfCurrentWeek, formatCutoffTime } from '../utils/schedule-helpers.js';
+import { getWeekDayOrdinal } from '../utils/week-utils.js';
 
 const DAYS: Array<{ key: keyof WeeklyAvailability; label: string }> = [
   { key: 'monday', label: 'Monday' },
@@ -258,11 +259,12 @@ export const MySchedulePage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {DAYS.map(({ key, label }) => (
+            {DAYS.map(({ key, label }, index) => (
               <DayAvailabilityEditor
                 key={key}
                 dayName={key}
                 dayLabel={label}
+                dateLabel={getWeekDayOrdinal(weekStart, index)}
                 availability={localSchedule[key]}
                 disabled={!isEditable || isLoading || isSaving}
                 onChange={(updated) => handleDayChange(key, updated)}

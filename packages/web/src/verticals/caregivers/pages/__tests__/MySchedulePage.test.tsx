@@ -6,6 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MySchedulePage } from '../MySchedulePage.js';
 import { ProtectedRoute } from '@/core/components/ProtectedRoute.js';
 import * as caregiverAvailabilityModule from '../../services/caregiver-availability-api.js';
+import * as scheduleHelpers from '../../utils/schedule-helpers.js';
+import { formatDayOrdinal, getWeekDayOrdinal } from '../../utils/week-utils.js';
 import * as hooks from '@/core/hooks/index.js';
 
 // Mock auth and permissions
@@ -291,5 +293,86 @@ describe('MySchedulePage', () => {
       expect(screen.queryByText('Weekly Schedule')).not.toBeInTheDocument();
     });
     expect(screen.getByText('Coordinator Dashboard')).toBeInTheDocument();
+  });
+
+  it('displays ordinal calendar dates next to each day row and updates across week and month/year boundaries', () => {
+    vi.spyOn(scheduleHelpers, 'getMondayOfCurrentWeek').mockReturnValue('2026-12-14');
+
+    renderWithProviders(<MySchedulePage />);
+
+    expect(screen.getByText('Dec 14 – Dec 20, 2026')).toBeInTheDocument();
+    const expectedDec14Week: Array<[string, string]> = [
+      ['monday', '14th'],
+      ['tuesday', '15th'],
+      ['wednesday', '16th'],
+      ['thursday', '17th'],
+      ['friday', '18th'],
+      ['saturday', '19th'],
+      ['sunday', '20th'],
+    ];
+    for (const [dayKey, expectedOrdinal] of expectedDec14Week) {
+      expect(screen.getByTestId(`day-date-${dayKey}`)).toHaveTextContent(expectedOrdinal);
+    }
+
+    // Advance one week: Dec 21 – Dec 27, 2026
+    fireEvent.click(screen.getByRole('button', { name: /next week/i }));
+    expect(screen.getByText('Dec 21 – Dec 27, 2026')).toBeInTheDocument();
+    expect(screen.getByTestId('day-date-monday')).toHaveTextContent('21st');
+    expect(screen.getByTestId('day-date-tuesday')).toHaveTextContent('22nd');
+    expect(screen.getByTestId('day-date-wednesday')).toHaveTextContent('23rd');
+    expect(screen.getByTestId('day-date-sunday')).toHaveTextContent('27th');
+
+    // Advance another week across year boundary: Dec 28 – Jan 3, 2027
+    fireEvent.click(screen.getByRole('button', { name: /next week/i }));
+    expect(screen.getByText('Dec 28 – Jan 3, 2027')).toBeInTheDocument();
+    const expectedYearBoundaryWeek: Array<[string, string]> = [
+      ['monday', '28th'],
+      ['tuesday', '29th'],
+      ['wednesday', '30th'],
+      ['thursday', '31st'],
+      ['friday', '1st'],
+      ['saturday', '2nd'],
+      ['sunday', '3rd'],
+    ];
+    for (const [dayKey, expectedOrdinal] of expectedYearBoundaryWeek) {
+      expect(screen.getByTestId(`day-date-${dayKey}`)).toHaveTextContent(expectedOrdinal);
+    }
+
+    // Navigate back one week
+    fireEvent.click(screen.getByRole('button', { name: /previous week/i }));
+    expect(screen.getByTestId('day-date-monday')).toHaveTextContent('21st');
+  });
+});
+
+describe('week-utils ordinal formatting', () => {
+  it('formats ordinal suffixes accurately including teens and 21st-31st edge cases', () => {
+    expect(formatDayOrdinal(1)).toBe('1st');
+    expect(formatDayOrdinal(2)).toBe('2nd');
+    expect(formatDayOrdinal(3)).toBe('3rd');
+    expect(formatDayOrdinal(4)).toBe('4th');
+    expect(formatDayOrdinal(11)).toBe('11th');
+    expect(formatDayOrdinal(12)).toBe('12th');
+    expect(formatDayOrdinal(13)).toBe('13th');
+    expect(formatDayOrdinal(14)).toBe('14th');
+    expect(formatDayOrdinal(20)).toBe('20th');
+    expect(formatDayOrdinal(21)).toBe('21st');
+    expect(formatDayOrdinal(22)).toBe('22nd');
+    expect(formatDayOrdinal(23)).toBe('23rd');
+    expect(formatDayOrdinal(24)).toBe('24th');
+    expect(formatDayOrdinal(30)).toBe('30th');
+    expect(formatDayOrdinal(31)).toBe('31st');
+  });
+
+  it('computes week day ordinals across month and year boundaries', () => {
+    // Dec 28, 2026 (Mon) -> Jan 3, 2027 (Sun)
+    expect(getWeekDayOrdinal('2026-12-28', 0)).toBe('28th');
+    expect(getWeekDayOrdinal('2026-12-28', 3)).toBe('31st');
+    expect(getWeekDayOrdinal('2026-12-28', 4)).toBe('1st');
+    expect(getWeekDayOrdinal('2026-12-28', 6)).toBe('3rd');
+
+    // Leap year Feb 28, 2028 (Mon) -> Mar 5, 2028 (Sun)
+    expect(getWeekDayOrdinal('2028-02-28', 0)).toBe('28th');
+    expect(getWeekDayOrdinal('2028-02-28', 1)).toBe('29th');
+    expect(getWeekDayOrdinal('2028-02-28', 2)).toBe('1st');
   });
 });
