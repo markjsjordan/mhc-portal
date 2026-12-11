@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth, useDemoData, useOrganizationStats } from '@/core/hooks';
+import { isCarePlansSuperAdmin } from '@/core/utils';
 import { EmptyState, LoadDemoDataCard } from '@/core/components';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card.js';
@@ -145,13 +146,15 @@ export const Dashboard: React.FC = () => {
                     >
                       View Clients
                     </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => { Promise.resolve(navigate('/care-plans')).catch(() => {}); }}
-                    >
-                      View Care Plans
-                    </Button>
+                    {isCarePlansSuperAdmin(user) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => { Promise.resolve(navigate('/care-plans')).catch(() => {}); }}
+                      >
+                        View Care Plans
+                      </Button>
+                    )}
                   </div>
                 }
               />

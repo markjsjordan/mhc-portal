@@ -33,6 +33,10 @@ export interface ProtectedRouteProps {
    */
   section?: Section;
   /**
+   * Allowed user emails (case-insensitive). If set, only users whose email matches may access the route.
+   */
+  allowedEmails?: string[];
+  /**
    * Redirect path if permission check fails
    */
   fallbackPath?: string;
@@ -49,6 +53,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   requiredRole,
   requiredRoles,
   section,
+  allowedEmails,
   fallbackPath,
 }) => {
   const { isAuthenticated, user, isInitializing } = useAuth();
@@ -66,6 +71,18 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   // Check authentication
   if (!isAuthenticated || !user) {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  // Check allowed emails if restricted
+  if (allowedEmails && allowedEmails.length > 0) {
+    const normalizedEmail = user.email.trim().toLowerCase();
+    const isAllowedEmail = allowedEmails.some(
+      (email) => email.trim().toLowerCase() === normalizedEmail
+    );
+    if (!isAllowedEmail) {
+      const redirect = fallbackPath ?? getDashboardRoute(user.roles);
+      return <Navigate to={redirect} replace />;
+    }
   }
 
   // Check single permission

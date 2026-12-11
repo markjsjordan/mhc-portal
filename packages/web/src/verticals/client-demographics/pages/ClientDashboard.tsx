@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button.js';
 import { Card, CardContent } from '@/components/ui/card.js';
 import { Badge } from '@/components/ui/badge.js';
 import { LoadingSpinner, EmptyState, ErrorMessage, StatusBadge } from '@/core/components';
-import { usePermissions, useSectionAccess } from '@/core/hooks';
+import { useAuth, usePermissions, useSectionAccess } from '@/core/hooks';
+import { isCarePlansSuperAdmin } from '@/core/utils';
 import { ClientSearch } from '../components';
 import { useClientsDashboard } from '../hooks';
 import type { ClientSearchFilters } from '../types';
@@ -39,6 +40,7 @@ interface DashboardClient {
 }
 
 export const ClientDashboard: React.FC = () => {
+  const { user } = useAuth();
   const { can } = usePermissions();
   const { canWrite, readOnly } = useSectionAccess('clients');
   const [filters, setFilters] = useState<ClientSearchFilters>({});
@@ -213,11 +215,13 @@ export const ClientDashboard: React.FC = () => {
                             View Details
                           </Button>
                         </Link>
-                        <Link to={`/clients/${client.id}/care-plans`}>
-                          <Button variant="outline" size="sm">
-                            Care Plans
-                          </Button>
-                        </Link>
+                        {isCarePlansSuperAdmin(user) && (
+                          <Link to={`/clients/${client.id}/care-plans`}>
+                            <Button variant="outline" size="sm">
+                              Care Plans
+                            </Button>
+                          </Link>
+                        )}
                       </div>
                     </div>
                   )}

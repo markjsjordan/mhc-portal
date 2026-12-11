@@ -16,7 +16,7 @@ import {
   Shield,
   MessageCircle,
 } from 'lucide-react';
-import { cn } from '@/core/utils';
+import { cn, isCarePlansSuperAdmin } from '@/core/utils';
 import { useAuth, usePermissions } from '@/core/hooks';
 import type { Section } from '@/core/types';
 import { Button } from '@/components/ui/button.js';
@@ -160,6 +160,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen
   const filteredNavItems = navItems.filter((item) => {
     // Hide items specified in HIDDEN_NAV_LABELS
     if (HIDDEN_NAV_LABELS.includes(item.label)) {
+      return false;
+    }
+
+    // Care Plans area is restricted to super admin (markjsjordan@gmail.com)
+    if (item.path === '/care-plans' && !isCarePlansSuperAdmin(user)) {
       return false;
     }
 
