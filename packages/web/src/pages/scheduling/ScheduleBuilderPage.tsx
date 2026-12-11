@@ -82,16 +82,18 @@ function getSlotStyleForAvailability(
   }
   if (hourStatus === 'blackout') {
     return {
-      backgroundColor: '#fef2f2',
+      backgroundColor: '#FFE3E3',
+      border: '2px solid #E03131',
       backgroundImage:
-        'repeating-linear-gradient(-45deg, rgba(254,226,226,0.7), rgba(254,226,226,0.7) 6px, rgba(254,242,242,0.9) 6px, rgba(254,242,242,0.9) 12px)',
+        'repeating-linear-gradient(-45deg, rgba(255,227,227,0.7), rgba(255,227,227,0.7) 6px, rgba(254,242,242,0.9) 6px, rgba(254,242,242,0.9) 12px)',
     };
   }
   if (hourStatus === 'outside') {
     return {
-      backgroundColor: '#f3f4f6',
+      backgroundColor: '#F8F9FA',
+      border: '2px solid #ADB5BD',
       backgroundImage:
-        'repeating-linear-gradient(-45deg, rgba(229,231,235,0.65), rgba(229,231,235,0.65) 6px, rgba(243,244,246,0.85) 6px, rgba(243,244,246,0.85) 12px)',
+        'repeating-linear-gradient(-45deg, rgba(229,231,235,0.65), rgba(229,231,235,0.65) 6px, rgba(248,249,250,0.85) 6px, rgba(248,249,250,0.85) 12px)',
     };
   }
   return { backgroundColor: '#ffffff' };
@@ -447,6 +449,16 @@ export default function ScheduleBuilderPage() {
       style={isMobile ? styles.containerMobile : styles.container}
     >
       <style>{`
+        .schedule-builder-container button:focus-visible,
+        .schedule-builder-container a:focus-visible,
+        .schedule-builder-container input:focus-visible,
+        .schedule-builder-container select:focus-visible,
+        .schedule-builder-container textarea:focus-visible,
+        .schedule-builder-container [role="button"]:focus-visible,
+        .schedule-builder-container [tabindex="0"]:focus-visible {
+          outline: 2px solid #3B5BDB !important;
+          outline-offset: 2px !important;
+        }
         @media (max-width: 767px) {
           .schedule-builder-container {
             padding: 16px 12px !important;
@@ -761,12 +773,22 @@ export default function ScheduleBuilderPage() {
               unassignedVisits.map(visit => (
                 <div
                   key={visit.id}
+                  role="button"
+                  tabIndex={0}
                   data-testid="builder-unassigned-visit"
                   draggable
                   onDragStart={() => handleDragStart(visit)}
                   onClick={() => {
                     if (visit.date !== selectedDate) {
                       setSelectedDate(visit.date);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (visit.date !== selectedDate) {
+                        setSelectedDate(visit.date);
+                      }
                     }
                   }}
                   style={styles.unassignedVisit}
@@ -991,6 +1013,9 @@ export default function ScheduleBuilderPage() {
                       return (
                         <div
                           key={slot.time}
+                          role={!isOccupied ? 'button' : undefined}
+                          tabIndex={!isOccupied ? 0 : undefined}
+                          aria-label={!isOccupied ? `Schedule visit for ${caregiver.name} at ${slot.time}` : undefined}
                           data-testid={`slot-${caregiver.id}-${slot.hour}`}
                           data-availability={hourStatus}
                           style={{
@@ -1009,12 +1034,25 @@ export default function ScheduleBuilderPage() {
                               ? () => handleTimeSlotClick(caregiver.id, slot.hour)
                               : undefined
                           }
+                          onKeyDown={
+                            !isOccupied
+                              ? (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    handleTimeSlotClick(caregiver.id, slot.hour);
+                                  }
+                                }
+                              : undefined
+                          }
                         >
                           {isOccupied && visit && slot.hour === parseInt(visit.startTime.split(':')[0] ?? '0') && (
                             <div
+                              data-testid="builder-visit-block"
                               style={{
                                 ...styles.visitBlock,
-                                backgroundColor: caregiver.color,
+                                backgroundColor: '#D3F9D8',
+                                border: '2px solid #2F9E44',
+                                color: '#111827',
                                 height: `${visit.duration * 60}px`,
                               }}
                             >
@@ -1026,7 +1064,7 @@ export default function ScheduleBuilderPage() {
                                   onClick={() => handleUnassign(visit.id)}
                                   title="Unassign"
                                   aria-label="Unassign visit"
-                                  className="h-5 w-5 p-0 text-white/80 hover:text-white hover:bg-white/20"
+                                  className="h-5 w-5 p-0 text-gray-700 hover:text-gray-900 hover:bg-black/10"
                                 >
                                   ✕
                                 </Button>
@@ -1273,10 +1311,11 @@ const styles: { [key: string]: React.CSSProperties } = {
   },
   unassignedVisit: {
     padding: '12px',
-    border: '2px dashed #e5e7eb',
+    border: '2px dashed #E67700',
     borderRadius: '8px',
     cursor: 'grab',
-    backgroundColor: 'white',
+    backgroundColor: '#FFF3BF',
+    color: '#111827',
   },
   visitHeader: {
     display: 'flex',
