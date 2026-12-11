@@ -300,4 +300,41 @@ describe('StaffAvailabilityPage', () => {
       useAuthStore.setState({ token: null });
     }
   });
+
+  it('uses wrapping responsive filter layout with consistent control heights so time inputs cannot overlap adjacent filters', async () => {
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('availability-matrix-table')).toBeInTheDocument();
+    });
+
+    const filterCard = screen.getByTestId('availability-filter-card');
+    expect(filterCard).toHaveClass('@container');
+
+    const filtersRow = screen.getByTestId('availability-filters');
+    expect(filtersRow).toHaveClass('flex', 'flex-wrap');
+    expect(filtersRow).not.toHaveClass('lg:grid-cols-12');
+
+    const availableAtControls = screen.getByTestId('available-at-controls');
+    expect(availableAtControls).toHaveClass('flex', 'flex-wrap');
+
+    const searchInput = screen.getByLabelText('Search caregiver');
+    const daySelect = screen.getByLabelText('Filter by day of week');
+    const fromTimeInput = screen.getByLabelText('Available from time');
+    const untilTimeInput = screen.getByLabelText('Available until time');
+    const complianceSelect = screen.getByLabelText('Filter by compliance status');
+
+    expect(searchInput).toHaveClass('h-9');
+    expect(daySelect).toHaveClass('h-9');
+    expect(fromTimeInput).toHaveClass('h-9', 'w-auto');
+    expect(fromTimeInput).not.toHaveClass('w-full');
+    expect(untilTimeInput).toHaveClass('h-9', 'w-auto');
+    expect(untilTimeInput).not.toHaveClass('w-full');
+    expect(complianceSelect).toHaveClass('h-9');
+
+    const availableOnlyLabel = screen
+      .getByLabelText('Available only / has capacity')
+      .closest('label');
+    expect(availableOnlyLabel).toHaveClass('whitespace-nowrap');
+  });
 });
