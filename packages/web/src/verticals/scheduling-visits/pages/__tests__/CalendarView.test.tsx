@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { CalendarView } from '../CalendarView';
+import { computeVisitMetrics } from '../../utils/visit-metrics.js';
 import type { Visit } from '../../types';
 
 // Mock react-router-dom
@@ -143,11 +144,14 @@ const mockAssignCaregiver = vi.fn().mockResolvedValue({ success: true });
 const mockCheckConflicts = vi.fn().mockResolvedValue({ hasConflicts: false, conflicts: [] });
 const mockRefetch = vi.fn();
 
+let mockCalendarVisitsData: Visit[] = mockVisits;
+let mockCalendarVisitsLoading = false;
+
 // Mock useVisits hooks
 vi.mock('../../hooks/useVisits', () => ({
   useCalendarVisits: () => ({
-    data: mockVisits,
-    isLoading: false,
+    data: mockCalendarVisitsData,
+    isLoading: mockCalendarVisitsLoading,
     error: null,
     refetch: mockRefetch,
     isRefetching: false,
@@ -494,6 +498,61 @@ describe('CalendarView', () => {
     } finally {
       mockVisits[1]!.assignedCaregiverName = origName2;
       mockVisits[2]!.assignedCaregiverName = origName3;
+    }
+  });
+
+  it('computeVisitMetrics sums to visits.length for 1 unassigned, 1 in-progress, 1 completed (wdvf3aec1u)', () => {
+    const result = computeVisitMetrics(mockVisits);
+    expect(result.unassigned).toBe(1);
+    expect(result.inProgress).toBe(1);
+    expect(result.completed).toBe(1);
+    expect(result.needsReview).toBe(0);
+    expect(result.cancelled).toBe(0);
+    expect(result.total).toBe(3);
+    expect(
+      result.unassigned +
+        result.inProgress +
+        result.completed +
+        result.needsReview +
+        result.cancelled
+    ).toBe(mockVisits.length);
+  });
+
+  it('shows em-dash placeholder on KPI chips while loading (wdvf3aec1u)', () => {
+    mockCalendarVisitsData = [];
+    mockCalendarVisitsLoading = true;
+    try {
+      render(<CalendarView />);
+      expect(screen.getByTestId('kpi-weekly')).toHaveTextContent('— Visits This Week');
+      expect(screen.getByTestId('kpi-unassigned')).toHaveTextContent('— Unassigned');
+      expect(screen.getByTestId('kpi-in-progress')).toHaveTextContent('— In Progress');
+      expect(screen.getByTestId('kpi-completed')).toHaveTextContent('— Completed');
+      expect(screen.getByTestId('kpi-needs-review')).toHaveTextContent('— Needs Review');
+    } finally {
+      mockCalendarVisitsData = mockVisits;
+      mockCalendarVisitsLoading = false;
+    }
+  });
+
+  it('shows em-dash placeholder on KPI status chips when metrics are inconsistent with visits.length (wdvf3aec1u)', () => {
+    mockCalendarVisitsData = [
+      {
+        ...mockVisits[1]!,
+        id: 'visit-scheduled-assigned',
+        status: 'SCHEDULED',
+        assignedCaregiverId: 'cg-1',
+        requiresSupervision: false,
+      },
+    ];
+    mockCalendarVisitsLoading = false;
+    try {
+      render(<CalendarView />);
+      expect(screen.getByTestId('kpi-unassigned')).toHaveTextContent('— Unassigned');
+      expect(screen.getByTestId('kpi-in-progress')).toHaveTextContent('— In Progress');
+      expect(screen.getByTestId('kpi-completed')).toHaveTextContent('— Completed');
+      expect(screen.getByTestId('kpi-needs-review')).toHaveTextContent('— Needs Review');
+    } finally {
+      mockCalendarVisitsData = mockVisits;
     }
   });
 });
