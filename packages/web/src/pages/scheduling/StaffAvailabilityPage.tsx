@@ -569,7 +569,10 @@ export function StaffAvailabilityPage() {
       </nav>
 
       {/* Week Range & Filter Bar */}
-      <div className="rounded-lg border border-border bg-card p-4 space-y-4">
+      <div
+        className="@container rounded-lg border border-border bg-card p-4 space-y-4"
+        data-testid="availability-filter-card"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Calendar className="h-4 w-4 text-primary" />
@@ -580,9 +583,12 @@ export function StaffAvailabilityPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+        <div
+          className="flex flex-wrap items-end gap-3"
+          data-testid="availability-filters"
+        >
           {/* Search by name */}
-          <div className="lg:col-span-3">
+          <div className="min-w-[200px] flex-1 basis-[220px]">
             <label
               htmlFor="availability-search"
               className="block text-xs font-medium text-muted-foreground mb-1"
@@ -590,30 +596,33 @@ export function StaffAvailabilityPage() {
               Search caregiver
             </label>
             <div className="relative">
-              <Search className="h-4 w-4 text-muted-foreground absolute left-2.5 top-2.5" />
+              <Search className="h-4 w-4 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <Input
                 id="availability-search"
                 type="text"
                 placeholder="Search by name or role..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8"
+                className="h-9 pl-8 text-xs md:text-xs"
               />
             </div>
           </div>
 
           {/* Available at: Day of week + Time window */}
-          <div className="lg:col-span-4">
+          <div className="min-w-0 flex-none max-w-full">
             <span className="block text-xs font-medium text-muted-foreground mb-1">
               Available at
             </span>
-            <div className="flex items-center gap-1.5">
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              data-testid="available-at-controls"
+            >
               {/* eslint-disable-next-line no-restricted-syntax -- native select for accessible test & keyboard filter */}
               <select
                 aria-label="Filter by day of week"
                 value={filterDayIndex}
                 onChange={(e) => setFilterDayIndex(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                className="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground shrink-0"
               >
                 {DAY_OF_WEEK_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -621,26 +630,28 @@ export function StaffAvailabilityPage() {
                   </option>
                 ))}
               </select>
-              <Input
-                type="time"
-                aria-label="Available from time"
-                value={filterStartTime}
-                onChange={(e) => setFilterStartTime(e.target.value)}
-                className="h-9 text-xs"
-              />
-              <span className="text-xs text-muted-foreground">to</span>
-              <Input
-                type="time"
-                aria-label="Available until time"
-                value={filterEndTime}
-                onChange={(e) => setFilterEndTime(e.target.value)}
-                className="h-9 text-xs"
-              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Input
+                  type="time"
+                  aria-label="Available from time"
+                  value={filterStartTime}
+                  onChange={(e) => setFilterStartTime(e.target.value)}
+                  className="h-9 w-auto px-2 text-xs md:text-xs"
+                />
+                <span className="text-xs text-muted-foreground shrink-0">to</span>
+                <Input
+                  type="time"
+                  aria-label="Available until time"
+                  value={filterEndTime}
+                  onChange={(e) => setFilterEndTime(e.target.value)}
+                  className="h-9 w-auto px-2 text-xs md:text-xs"
+                />
+              </div>
             </div>
           </div>
 
           {/* Compliance status */}
-          <div className="lg:col-span-2">
+          <div className="min-w-[140px] flex-1 basis-[150px] @sm:max-w-[220px]">
             <label
               htmlFor="compliance-filter"
               className="block text-xs font-medium text-muted-foreground mb-1"
@@ -663,14 +674,14 @@ export function StaffAvailabilityPage() {
           </div>
 
           {/* Available only / has capacity toggle */}
-          <div className="lg:col-span-3 flex items-center justify-between gap-2 pb-1">
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none">
+          <div className="flex h-9 items-center gap-3 shrink-0">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none whitespace-nowrap">
               {/* eslint-disable-next-line no-restricted-syntax -- native checkbox for accessible filter toggle */}
               <input
                 type="checkbox"
                 checked={availableOnly}
                 onChange={(e) => setAvailableOnly(e.target.checked)}
-                className="h-4 w-4 rounded border-input text-primary focus:ring-primary"
+                className="h-4 w-4 rounded border-input text-primary focus:ring-primary shrink-0"
               />
               Available only / has capacity
             </label>
@@ -680,7 +691,7 @@ export function StaffAvailabilityPage() {
                 variant="ghost"
                 size="sm"
                 onClick={handleClearFilters}
-                className="h-7 px-2 text-xs"
+                className="h-8 px-2 text-xs shrink-0"
               >
                 <X className="h-3.5 w-3.5 mr-1" />
                 Clear
