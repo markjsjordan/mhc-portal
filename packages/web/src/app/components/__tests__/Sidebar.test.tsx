@@ -5,16 +5,18 @@ import { Sidebar, HIDDEN_NAV_LABELS } from '../Sidebar';
 
 const sectionState = vi.hoisted(() => ({ hidden: new Set<string>() }));
 
-const mockUser = {
-  id: 'usr_123',
-  name: 'Jane Admin',
-  email: 'admin@folkcare.example',
-  roles: ['ADMIN'],
-};
+const mockUserState = vi.hoisted(() => ({
+  user: {
+    id: 'usr_123',
+    name: 'Jane Admin',
+    email: 'admin@folkcare.example',
+    roles: ['ADMIN'],
+  },
+}));
 
 vi.mock('@/core/hooks', () => ({
   useAuth: () => ({
-    user: mockUser,
+    user: mockUserState.user,
     isAuthenticated: true,
     logout: vi.fn(),
   }),
@@ -32,6 +34,12 @@ describe('Sidebar component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sectionState.hidden.clear();
+    mockUserState.user = {
+      id: 'usr_123',
+      name: 'Jane Admin',
+      email: 'admin@folkcare.example',
+      roles: ['ADMIN'],
+    };
   });
 
   it('hides a nav item whose section access is NONE', () => {
@@ -223,5 +231,32 @@ describe('Sidebar component', () => {
     expect(footer).toContainElement(logoutButton);
     expect(nav).not.toContainElement(settingsLink);
     expect(nav).not.toContainElement(logoutButton);
+  });
+
+  it('hides Care Plans for non-super-admin users', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar isOpen={true} onClose={vi.fn()} isDesktopOpen={true} />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText('Care Plans')).not.toBeInTheDocument();
+  });
+
+  it('shows Care Plans for super admin markjsjordan@gmail.com', () => {
+    mockUserState.user = {
+      id: 'usr_super',
+      name: 'Mark Jordan',
+      email: 'markjsjordan@gmail.com',
+      roles: ['SUPER_ADMIN'],
+    };
+
+    render(
+      <MemoryRouter>
+        <Sidebar isOpen={true} onClose={vi.fn()} isDesktopOpen={true} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Care Plans')).toBeInTheDocument();
   });
 });

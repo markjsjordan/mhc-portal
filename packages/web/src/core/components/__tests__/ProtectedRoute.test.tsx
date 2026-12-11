@@ -100,6 +100,87 @@ describe('ProtectedRoute', () => {
     expect(screen.getByText('Protected Content')).toBeInTheDocument();
   });
 
+  it('should render children when user email is in allowedEmails (case-insensitive)', () => {
+    vi.mocked(hooks.useAuth).mockReturnValue({
+      isAuthenticated: true,
+      isInitializing: false,
+      user: { ...mockUser, email: 'MarkJSJordan@gmail.com', roles: ['SUPER_ADMIN'] },
+      token: 'token',
+      login: vi.fn(),
+      logout: vi.fn(),
+      setInitializing: vi.fn(),
+    });
+
+    vi.mocked(hooks.usePermissions).mockReturnValue({
+      can: vi.fn(() => true),
+      canAny: vi.fn(() => true),
+      canAll: vi.fn(() => true),
+      hasRole: vi.fn(() => true),
+      hasAnyRole: vi.fn(() => true),
+      canSection: vi.fn(() => true),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/care-plans']}>
+        <Routes>
+          <Route
+            path="/care-plans"
+            element={
+              <ProtectedRoute allowedEmails={['markjsjordan@gmail.com']}>
+                <div>Care Plans Area</div>
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/admin" element={<div>Admin Dashboard</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Care Plans Area')).toBeInTheDocument();
+  });
+
+  it('should redirect when user email is not in allowedEmails', async () => {
+    vi.mocked(hooks.useAuth).mockReturnValue({
+      isAuthenticated: true,
+      isInitializing: false,
+      user: { ...mockUser, email: 'other@example.com', roles: ['SUPER_ADMIN'] },
+      token: 'token',
+      login: vi.fn(),
+      logout: vi.fn(),
+      setInitializing: vi.fn(),
+    });
+
+    vi.mocked(hooks.usePermissions).mockReturnValue({
+      can: vi.fn(() => true),
+      canAny: vi.fn(() => true),
+      canAll: vi.fn(() => true),
+      hasRole: vi.fn(() => true),
+      hasAnyRole: vi.fn(() => true),
+      canSection: vi.fn(() => true),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/care-plans']}>
+        <Routes>
+          <Route
+            path="/care-plans"
+            element={
+              <ProtectedRoute allowedEmails={['markjsjordan@gmail.com']}>
+                <div>Care Plans Area</div>
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/admin" element={<div>Admin Dashboard</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Admin Dashboard')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Care Plans Area')).not.toBeInTheDocument();
+  });
+
   it('should render children if authenticated and has required permission', () => {
     const canMock = vi.fn((permission: string) => permission === 'clients:read');
 

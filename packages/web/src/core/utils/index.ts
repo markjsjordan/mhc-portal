@@ -4,3 +4,4 @@ export * from './classnames';
 export * from './request-utils';
 export * from './role-routing';
 export * from './auth-storage';
+export * from './super-admin';
