@@ -144,6 +144,18 @@ describe('VisitCard placeholder caregiver flagging (wdvf3aec1t)', () => {
 
     expect(screen.queryByTestId('invalid-caregiver-badge')).not.toBeInTheDocument();
   });
+
+  it('uses title-case "Caregiver" label and never "CAREGIVER" or "Care Giver" (wdvf3aec1z)', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <VisitCard visit={{ ...baseVisit, assignedCaregiverName: undefined }} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByTestId('visit-caregiver-status')).toHaveTextContent('Caregiver Assigned');
+    expect(container.textContent).not.toContain('CAREGIVER');
+    expect(container.textContent).not.toContain('Care Giver');
+  });
 });
 
 describe('VisitCard', () => {
