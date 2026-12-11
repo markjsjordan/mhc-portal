@@ -158,6 +158,9 @@ describe('ScheduleBuilderPage week view and day-cell wiring (wdvf3acuka)', () =>
   it('provides week navigation controls (prev, next, today)', () => {
     renderComponent();
 
+    const weekButtons = screen.getAllByRole('button', { name: /^week$/i });
+    fireEvent.click(weekButtons[0]!);
+
     expect(screen.getByRole('button', { name: /previous week/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /today/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /next week/i })).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -9,6 +9,10 @@ import ScheduleBuilderPage from '../ScheduleBuilderPage.js';
 const mockUseIsMobile = vi.fn();
 vi.mock('@/core/hooks', () => ({
   useIsMobile: () => mockUseIsMobile(),
+}));
+
+vi.mock('@/core/hooks/useTimezone.js', () => ({
+  useTimezone: () => ({ timezone: 'America/New_York' }),
 }));
 
 vi.mock('@/verticals/caregivers/hooks/useCaregivers', () => ({
@@ -47,15 +51,17 @@ vi.mock('@/verticals/scheduling-visits/hooks/useVisits', () => ({
     unassignCaregiver: vi.fn(),
     createPattern: (...args: unknown[]) => mockCreatePattern(...args),
   }),
-  useCaregiverAvailability: () => ({
-    data: [{ caregiver_id: 'cg-1', available: true }],
-  }),
-  useCaregiverAvailabilityRange: () => ({
-    data: [],
-  }),
+  useCaregiverAvailability: (date: Date) => mockUseCaregiverAvailability(date),
+  useCaregiverAvailabilityRange: (startDate: string, endDate: string) =>
+    mockUseCaregiverAvailabilityRange(startDate, endDate),
 }));
 
-const { mockCreatePattern, mockClientsReturn } = vi.hoisted(() => ({
+const {
+  mockCreatePattern,
+  mockClientsReturn,
+  mockUseCaregiverAvailability,
+  mockUseCaregiverAvailabilityRange,
+} = vi.hoisted(() => ({
   mockCreatePattern: vi.fn().mockResolvedValue({ generatedVisitsCount: 4 }),
   mockClientsReturn: vi.fn(() => ({
     data: {
@@ -69,6 +75,12 @@ const { mockCreatePattern, mockClientsReturn } = vi.hoisted(() => ({
       ],
     },
     isLoading: false,
+  })),
+  mockUseCaregiverAvailability: vi.fn((_date?: Date) => ({
+    data: [{ caregiver_id: 'cg-1', available: true }],
+  })),
+  mockUseCaregiverAvailabilityRange: vi.fn((_startDate?: string, _endDate?: string) => ({
+    data: [],
   })),
 }));
 
@@ -406,6 +418,85 @@ describe('ScheduleBuilderPage responsive header (wdvf3abp4v)', () => {
       });
       warningSpy.mockRestore();
 
+    });
+  });
+
+  describe('ScheduleBuilderPage date navigation arrows (wdvf3aeedt)', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-11T15:00:00Z'));
+      mockUseIsMobile.mockReturnValue(false);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('steps selectedDate by 1 day in Day view and keeps date selector populated across week boundaries', () => {
+      renderComponent();
+
+      const dateSelect = document.getElementById('schedule-builder-date-select-desktop')!;
+      expect(dateSelect).toHaveTextContent('Fri, Dec 11');
+      expect(mockUseCaregiverAvailabilityRange).toHaveBeenLastCalledWith('2026-12-06', '2026-12-12');
+
+      const nextBtn = screen.getByRole('button', { name: 'Next day' });
+      fireEvent.click(nextBtn);
+
+      expect(dateSelect).toHaveTextContent('Sat, Dec 12');
+      expect(mockUseCaregiverAvailabilityRange).toHaveBeenLastCalledWith('2026-12-06', '2026-12-12');
+      const afterSatDate = mockUseCaregiverAvailability.mock.calls.at(-1)?.[0];
+      expect(afterSatDate?.toISOString().slice(0, 10)).toBe('2026-12-12');
+
+      // Cross Saturday -> Sunday week boundary
+      fireEvent.click(nextBtn);
+
+      expect(dateSelect).toHaveTextContent('Sun, Dec 13');
+      expect(mockUseCaregiverAvailabilityRange).toHaveBeenLastCalledWith('2026-12-13', '2026-12-19');
+      const afterSunDate = mockUseCaregiverAvailability.mock.calls.at(-1)?.[0];
+      expect(afterSunDate?.toISOString().slice(0, 10)).toBe('2026-12-13');
+    });
+
+    it('steps selectedDate back 1 day across Sunday -> Saturday week boundary without blanking selector', () => {
+      vi.setSystemTime(new Date('2026-12-06T15:00:00Z'));
+      renderComponent();
+
+      const dateSelect = document.getElementById('schedule-builder-date-select-desktop')!;
+      expect(dateSelect).toHaveTextContent('Sun, Dec 6');
+
+      const prevBtn = screen.getByRole('button', { name: 'Previous day' });
+      fireEvent.click(prevBtn);
+
+      expect(dateSelect).toHaveTextContent('Sat, Dec 5');
+      expect(mockUseCaregiverAvailabilityRange).toHaveBeenLastCalledWith('2026-11-29', '2026-12-05');
+      const afterPrevDate = mockUseCaregiverAvailability.mock.calls.at(-1)?.[0];
+      expect(afterPrevDate?.toISOString().slice(0, 10)).toBe('2026-12-05');
+    });
+
+    it('steps selectedDate and weekAnchor by 7 days in Week view and resets on Today', () => {
+      renderComponent();
+
+      const dateSelect = document.getElementById('schedule-builder-date-select-desktop')!;
+      expect(dateSelect).toHaveTextContent('Fri, Dec 11');
+
+      fireEvent.click(screen.getByRole('button', { name: /^Week$/i }));
+
+      const nextWeekBtn = screen.getByRole('button', { name: 'Next week' });
+      const prevWeekBtn = screen.getByRole('button', { name: 'Previous week' });
+
+      fireEvent.click(nextWeekBtn);
+      expect(dateSelect).toHaveTextContent('Fri, Dec 18');
+      expect(mockUseCaregiverAvailabilityRange).toHaveBeenLastCalledWith('2026-12-13', '2026-12-19');
+
+      fireEvent.click(prevWeekBtn);
+      expect(dateSelect).toHaveTextContent('Fri, Dec 11');
+      expect(mockUseCaregiverAvailabilityRange).toHaveBeenLastCalledWith('2026-12-06', '2026-12-12');
+
+      fireEvent.click(nextWeekBtn);
+      expect(dateSelect).toHaveTextContent('Fri, Dec 18');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+      expect(dateSelect).toHaveTextContent('Fri, Dec 11');
+      expect(mockUseCaregiverAvailabilityRange).toHaveBeenLastCalledWith('2026-12-06', '2026-12-12');
     });
   });
 });
