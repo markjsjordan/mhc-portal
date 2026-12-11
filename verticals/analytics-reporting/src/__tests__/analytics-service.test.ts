@@ -60,10 +60,59 @@ describe('AnalyticsService', () => {
 
       expect(kpis).toBeDefined();
       expect(kpis.visits).toBeDefined();
+      expect(kpis.visits.unassigned).toBe(10);
+      expect(kpis.visits.total).toBe(40); // unassigned + scheduled + inProgress + completed
       expect(kpis.evvCompliance).toBeDefined();
       expect(kpis.revenueMetrics).toBeDefined();
       expect(kpis.staffing).toBeDefined();
       expect(kpis.clientMetrics).toBeDefined();
+      expect(kpis.clientMetrics.totalClients).toBe(10);
+    });
+
+    it('queries non-deleted visits, COALESCE(status, employment_status) active caregivers, and total non-deleted clients (wdvf3ae4y7)', async () => {
+      const context = {
+        userId: 'user-1',
+        organizationId: 'org-1',
+        roles: ['ADMIN'],
+        permissions: ['analytics:read'],
+        branchIds: [],
+      };
+
+      const options = {
+        organizationId: 'org-1',
+        dateRange: {
+          startDate: new Date('2026-04-05T00:00:00Z'),
+          endDate: new Date('2026-04-11T23:59:59Z'),
+        },
+      };
+
+      await service.getOperationalKPIs(options, context);
+
+      const executedQueries = (mockDb.query as ReturnType<typeof vi.fn>).mock.calls.map(
+        (call) => String(call[0])
+      );
+
+      // countVisits must exclude soft-deleted visits
+      const visitCountQueries = executedQueries.filter(
+        (q) => q.includes('FROM visits') && q.includes('status = ANY($2)')
+      );
+      expect(visitCountQueries.length).toBeGreaterThanOrEqual(5);
+      for (const q of visitCountQueries) {
+        expect(q).toContain('deleted_at IS NULL');
+      }
+
+      // countActiveCaregivers must align with status/employment_status and exclude soft-deleted
+      const activeCaregiverQuery = executedQueries.find(
+        (q) => q.includes('FROM caregivers') && q.includes("COALESCE(status, employment_status) = 'ACTIVE'")
+      );
+      expect(activeCaregiverQuery).toBeDefined();
+      expect(activeCaregiverQuery).toContain('deleted_at IS NULL');
+
+      // countTotalClients must count all non-deleted clients regardless of status
+      const totalClientsQuery = executedQueries.find(
+        (q) => q.includes('FROM clients') && q.includes('deleted_at IS NULL') && !q.includes("status = 'ACTIVE'")
+      );
+      expect(totalClientsQuery).toBeDefined();
     });
 
     it('should throw error for unauthorized access', async () => {

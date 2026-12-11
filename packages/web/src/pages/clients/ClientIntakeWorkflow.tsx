@@ -2,7 +2,15 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useCreateClient, useClients, useUpdateClient, useBranches } from '@/verticals/client-demographics/hooks';
-import type { CreateClientInput, UpdateClientInput } from '@/verticals/client-demographics/types';
+import type {
+  Allergy,
+  AllergySeverity,
+  AllergyType,
+  CodeStatus,
+  CreateClientInput,
+  MedicalDiagnosis,
+  UpdateClientInput,
+} from '@/verticals/client-demographics/types';
 import { useAuth } from '@/core/hooks';
 import { US_STATES } from '@/core/constants/us-states';
 
@@ -120,13 +128,18 @@ interface IntakeData {
   mobility: 'ambulatory' | 'walker' | 'wheelchair' | 'bedbound';
   cognitive: 'normal' | 'mild' | 'moderate' | 'severe';
   conditions: string[];
+  medicalDiagnoses: MedicalDiagnosis[];
   medications: Array<{
     name: string;
     dosage: string;
     frequency: string;
   }>;
   allergies: string[];
+  allergyDetails: Allergy[];
+  noKnownAllergies: boolean;
   dietaryNeeds: string;
+  codeStatus: CodeStatus | '';
+  codeStatusNotes: string;
 
   // Step 3: Care Plan
   serviceTypes: string[];
@@ -256,7 +269,12 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
     }) ?? {
       emergencyContacts: [{ name: '', relationship: '', phone: '' }],
       medications: [],
+      medicalDiagnoses: [],
       allergies: [],
+      allergyDetails: [],
+      noKnownAllergies: false,
+      codeStatus: '',
+      codeStatusNotes: '',
       conditions: [],
       tasks: [],
       preferredTimes: [],
@@ -603,16 +621,51 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
         // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         validTo: intakeData.authorization?.validTo || undefined,
       },
-      assessmentData: {
-        adls: intakeData.adls,
-        iadls: intakeData.iadls,
-        mobility: intakeData.mobility,
-        cognitive: intakeData.cognitive,
-        conditions: intakeData.conditions,
-        medications: intakeData.medications,
-        allergies: intakeData.allergies,
-        dietaryNeeds: intakeData.dietaryNeeds,
-      },
+      ...(() => {
+        const isNkda = Boolean(intakeData.noKnownAllergies);
+        const filteredAllergies = isNkda
+          ? []
+          : (intakeData.allergyDetails ?? [])
+              .filter((a) => a.allergen.trim().length > 0)
+              .map((a) => ({
+                ...(a.id ? { id: a.id } : {}),
+                allergen: a.allergen.trim(),
+                type: a.type ?? 'OTHER',
+                reaction: (a.reaction ?? '').trim(),
+                severity: a.severity ?? 'MODERATE',
+                ...(a.notes?.trim() ? { notes: a.notes.trim() } : {}),
+              }));
+        const filteredDiagnoses = (intakeData.medicalDiagnoses ?? [])
+          .filter((d) => d.description.trim().length > 0)
+          .map((d) => ({
+            ...(d.code?.trim() ? { code: d.code.trim().toUpperCase() } : {}),
+            description: d.description.trim(),
+            ...(d.isPrimary !== undefined ? { isPrimary: d.isPrimary } : {}),
+            ...(d.notes?.trim() ? { notes: d.notes.trim() } : {}),
+          }));
+        return {
+          allergies: filteredAllergies,
+          noKnownAllergies: isNkda,
+          assessmentData: {
+            adls: intakeData.adls,
+            iadls: intakeData.iadls,
+            mobility: intakeData.mobility,
+            cognitive: intakeData.cognitive,
+            conditions: intakeData.conditions,
+            medicalDiagnoses: filteredDiagnoses.length > 0 ? filteredDiagnoses : undefined,
+            medications: intakeData.medications,
+            allergies: isNkda
+              ? []
+              : filteredAllergies.length > 0
+                ? filteredAllergies.map((a) => a.allergen)
+                : intakeData.allergies,
+            noKnownAllergies: isNkda,
+            dietaryNeeds: intakeData.dietaryNeeds,
+            codeStatus: intakeData.codeStatus ? (intakeData.codeStatus as CodeStatus) : undefined,
+            codeStatusNotes: blankToUndefined(intakeData.codeStatusNotes),
+          },
+        };
+      })(),
       carePlanSummary: {
         serviceTypes: intakeData.serviceTypes,
         visitFrequency: blankToUndefined(intakeData.visitFrequency),
@@ -1370,6 +1423,278 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
               >
                 + Add Medication
               </Button>
+            </div>
+
+            {/* Medical Diagnoses (wdvf3ae55x) */}
+            <div className="mb-8 md:mb-9">
+              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
+                Medical Diagnoses
+              </h3>
+              {(intakeData.medicalDiagnoses ?? []).map((diag, index) => (
+                <div
+                  key={index}
+                  className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-3"
+                >
+                  <div className="flex flex-col md:flex-row gap-3">
+                    <div className="w-full md:w-36">
+                      <Label htmlFor={`diag-code-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                        ICD-10 Code
+                      </Label>
+                      <Input
+                        id={`diag-code-${index}`}
+                        type="text"
+                        className="w-full min-h-[44px]"
+                        value={diag.code ?? ''}
+                        onChange={(e) => {
+                          const list = [...(intakeData.medicalDiagnoses ?? [])];
+                          if (list[index]) list[index] = { ...list[index], code: e.target.value };
+                          updateData('medicalDiagnoses', list);
+                        }}
+                        placeholder="e.g., I10"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <Label htmlFor={`diag-desc-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                        Diagnosis Description
+                      </Label>
+                      <Input
+                        id={`diag-desc-${index}`}
+                        type="text"
+                        className="w-full min-h-[44px]"
+                        value={diag.description}
+                        onChange={(e) => {
+                          const list = [...(intakeData.medicalDiagnoses ?? [])];
+                          if (list[index]) list[index] = { ...list[index], description: e.target.value };
+                          updateData('medicalDiagnoses', list);
+                        }}
+                        placeholder="e.g., Essential hypertension"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                      <Checkbox
+                        checked={Boolean(diag.isPrimary)}
+                        onCheckedChange={(checked) => {
+                          const list = [...(intakeData.medicalDiagnoses ?? [])];
+                          if (list[index]) list[index] = { ...list[index], isPrimary: Boolean(checked) };
+                          updateData('medicalDiagnoses', list);
+                        }}
+                      />
+                      Primary Diagnosis
+                    </label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        const list = (intakeData.medicalDiagnoses ?? []).filter((_, i) => i !== index);
+                        updateData('medicalDiagnoses', list);
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto min-h-[44px]"
+                onClick={() =>
+                  updateData('medicalDiagnoses', [
+                    ...(intakeData.medicalDiagnoses ?? []),
+                    { code: '', description: '', isPrimary: (intakeData.medicalDiagnoses ?? []).length === 0 },
+                  ])
+                }
+              >
+                + Add Diagnosis
+              </Button>
+            </div>
+
+            {/* Allergies & NKDA (wdvf3ae55z) */}
+            <div className="mb-8 md:mb-9">
+              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
+                Allergies &amp; Sensitivities
+              </h3>
+              <div className="mb-4">
+                <label className="flex items-center gap-2.5 text-sm font-medium text-gray-800 cursor-pointer">
+                  <Checkbox
+                    id="no-known-allergies"
+                    checked={Boolean(intakeData.noKnownAllergies)}
+                    onCheckedChange={(checked) => {
+                      const isNkda = Boolean(checked);
+                      updateData('noKnownAllergies', isNkda);
+                      if (isNkda) {
+                        updateData('allergyDetails', []);
+                        updateData('allergies', []);
+                      }
+                    }}
+                  />
+                  No Known Allergies (NKDA)
+                </label>
+              </div>
+              {!intakeData.noKnownAllergies && (
+                <>
+                  {(intakeData.allergyDetails ?? []).map((allergy, index) => (
+                    <div
+                      key={index}
+                      className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-3"
+                    >
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                        <div>
+                          <Label htmlFor={`allergy-name-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                            Allergen
+                          </Label>
+                          <Input
+                            id={`allergy-name-${index}`}
+                            type="text"
+                            className="w-full min-h-[44px]"
+                            value={allergy.allergen}
+                            onChange={(e) => {
+                              const list = [...(intakeData.allergyDetails ?? [])];
+                              if (list[index]) list[index] = { ...list[index], allergen: e.target.value };
+                              updateData('allergyDetails', list);
+                            }}
+                            placeholder="e.g., Penicillin"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`allergy-type-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                            Type
+                          </Label>
+                          <Select
+                            value={allergy.type}
+                            onValueChange={(val) => {
+                              const list = [...(intakeData.allergyDetails ?? [])];
+                              if (list[index]) list[index] = { ...list[index], type: val as AllergyType };
+                              updateData('allergyDetails', list);
+                            }}
+                          >
+                            <SelectTrigger id={`allergy-type-${index}`} className="w-full min-h-[44px]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="MEDICATION">Medication</SelectItem>
+                              <SelectItem value="FOOD">Food</SelectItem>
+                              <SelectItem value="ENVIRONMENTAL">Environmental</SelectItem>
+                              <SelectItem value="OTHER">Other</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div>
+                          <Label htmlFor={`allergy-severity-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                            Severity
+                          </Label>
+                          <Select
+                            value={allergy.severity}
+                            onValueChange={(val) => {
+                              const list = [...(intakeData.allergyDetails ?? [])];
+                              if (list[index]) list[index] = { ...list[index], severity: val as AllergySeverity };
+                              updateData('allergyDetails', list);
+                            }}
+                          >
+                            <SelectTrigger id={`allergy-severity-${index}`} className="w-full min-h-[44px]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="MILD">Mild</SelectItem>
+                              <SelectItem value="MODERATE">Moderate</SelectItem>
+                              <SelectItem value="SEVERE">Severe</SelectItem>
+                              <SelectItem value="LIFE_THREATENING">Life-Threatening</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div>
+                          <Label htmlFor={`allergy-reaction-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                            Reaction
+                          </Label>
+                          <Input
+                            id={`allergy-reaction-${index}`}
+                            type="text"
+                            className="w-full min-h-[44px]"
+                            value={allergy.reaction}
+                            onChange={(e) => {
+                              const list = [...(intakeData.allergyDetails ?? [])];
+                              if (list[index]) list[index] = { ...list[index], reaction: e.target.value };
+                              updateData('allergyDetails', list);
+                            }}
+                            placeholder="e.g., Hives, Anaphylaxis"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            const list = (intakeData.allergyDetails ?? []).filter((_, i) => i !== index);
+                            updateData('allergyDetails', list);
+                          }}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full sm:w-auto min-h-[44px]"
+                    onClick={() =>
+                      updateData('allergyDetails', [
+                        ...(intakeData.allergyDetails ?? []),
+                        { allergen: '', type: 'MEDICATION', reaction: '', severity: 'MODERATE' },
+                      ])
+                    }
+                  >
+                    + Add Allergy
+                  </Button>
+                </>
+              )}
+            </div>
+
+            {/* Code Status & Advance Directives (wdvf3ae55y) */}
+            <div className="mb-4">
+              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
+                Code Status &amp; Advance Directives
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="code-status" className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Code Status
+                  </Label>
+                  <Select
+                    value={intakeData.codeStatus || undefined}
+                    onValueChange={(val) => updateData('codeStatus', val as CodeStatus)}
+                  >
+                    <SelectTrigger id="code-status" className="w-full min-h-[44px]">
+                      <SelectValue placeholder="Select code status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="full_code">Full Code</SelectItem>
+                      <SelectItem value="dnr">DNR (Do Not Resuscitate)</SelectItem>
+                      <SelectItem value="dni">DNI (Do Not Intubate)</SelectItem>
+                      <SelectItem value="dnr_dni">DNR / DNI</SelectItem>
+                      <SelectItem value="comfort_care">Comfort Care Only</SelectItem>
+                      <SelectItem value="unknown">Unknown / Not Documented</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="code-status-notes" className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Advance Directive Notes
+                  </Label>
+                  <Textarea
+                    id="code-status-notes"
+                    rows={2}
+                    value={intakeData.codeStatusNotes ?? ''}
+                    onChange={(e) => updateData('codeStatusNotes', e.target.value)}
+                    placeholder="Location of signed OOH-DNR, POLST/MOLST, or healthcare proxy details"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         )}

@@ -34,7 +34,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Badge } from '@/components/ui/badge.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
 import { formatDate } from '@/core/utils';
-import { useVisit } from '../hooks/useVisits';
+import { useVisit, useCancelVisit, useDeleteVisit } from '../hooks/useVisits';
 import { useClient } from '@/verticals/client-demographics/hooks';
 import { useCaregiver } from '@/verticals/caregivers';
 import { usePermissions } from '@/core/hooks';
@@ -130,14 +130,6 @@ const DEFAULT_INITIAL_ASSESSMENT_CHECKLIST: ChecklistItem[] = [
     completed: true,
   },
   {
-    id: 'chk-evv',
-    category: 'Consents & Regulatory Mandates',
-    title: 'EVV Geofence Calibration & Location Verification',
-    description: 'Verify service delivery coordinates within state geofence parameters.',
-    regulatoryCode: '21st Century Cures Act §12006',
-    completed: true,
-  },
-  {
     id: 'chk-careplan',
     category: 'Care Plan Establishment',
     title: 'Synthesize Intake Findings into Draft Care Plan Tasks',
@@ -177,6 +169,9 @@ export const VisitDetail: React.FC = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+
+  const cancelVisitMutation = useCancelVisit();
+  const deleteVisitMutation = useDeleteVisit();
 
   const { can, hasAnyRole } = usePermissions();
   const { canWrite, readOnly } = useSectionAccess('visits');
@@ -386,7 +381,7 @@ export const VisitDetail: React.FC = () => {
                 disabled={isCancelDisabled}
                 title={
                   isCancelDisabled
-                    ? 'Completed, cancelled, or EVV-clocked visits cannot be cancelled'
+                    ? 'Completed, cancelled, or in-progress visits cannot be cancelled'
                     : 'Cancel this visit (keeps record for billing and audit)'
                 }
                 className="min-h-[44px]"
@@ -402,7 +397,7 @@ export const VisitDetail: React.FC = () => {
                 disabled={isDeleteDisabled}
                 title={
                   isDeleteDisabled
-                    ? 'Completed or EVV-clocked visits cannot be deleted under EVV audit retention mandates'
+                    ? 'Completed or in-progress visits cannot be deleted to preserve audit records'
                     : 'Delete this visit (soft-deletes accidental record)'
                 }
                 className="min-h-[44px]"
@@ -442,7 +437,7 @@ export const VisitDetail: React.FC = () => {
             <p className="font-bold text-sm">Visit Record Locked ({VISIT_STATUS_LABELS[visit.status]})</p>
             <p className="text-amber-800 leading-relaxed">
               {visit.status === 'COMPLETED'
-                ? 'This visit has been verified and completed under 21st Century Cures Act §12006 EVV mandates. Post-visit modifications are locked to preserve audit integrity. Corrections require a supervisor unlock or Visit Maintenance Unlock Request (VMUR).'
+                ? 'This visit has been completed. Post-visit modifications are locked to preserve clinical and audit integrity.'
                 : 'This visit has been cancelled or has active field execution and cannot be edited. Please schedule a new visit if further care is required.'}
             </p>
           </div>
@@ -827,8 +822,36 @@ export const VisitDetail: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsCancelModalOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setIsCancelModalOpen(false)}
+              disabled={cancelVisitMutation.isPending}
+              data-testid="dismiss-cancel-visit-button"
+            >
               Keep Visit
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={cancelVisitMutation.isPending}
+              data-testid="confirm-cancel-visit-button"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    await cancelVisitMutation.mutateAsync({ visitId: visit.id });
+                    setIsCancelModalOpen(false);
+                    toast.success('Visit cancelled successfully.');
+                    void refetch();
+                  } catch (err) {
+                    const message =
+                      err instanceof Error && err.message
+                        ? err.message
+                        : 'Failed to cancel visit. Please try again.';
+                    toast.error(message);
+                  }
+                })();
+              }}
+            >
+              {cancelVisitMutation.isPending ? 'Cancelling...' : 'Confirm Cancel'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -845,8 +868,36 @@ export const VisitDetail: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsDeleteModalOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setIsDeleteModalOpen(false)}
+              disabled={deleteVisitMutation.isPending}
+              data-testid="delete-confirm-cancel"
+            >
               Keep Visit
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteVisitMutation.isPending}
+              data-testid="delete-confirm-submit"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    await deleteVisitMutation.mutateAsync({ visitId: visit.id });
+                    setIsDeleteModalOpen(false);
+                    toast.success('Visit deleted.');
+                    Promise.resolve(navigate('/scheduling')).catch(() => {});
+                  } catch (err) {
+                    const message =
+                      err instanceof Error && err.message
+                        ? err.message
+                        : 'Failed to delete visit. Please try again.';
+                    toast.error(message);
+                  }
+                })();
+              }}
+            >
+              {deleteVisitMutation.isPending ? 'Deleting...' : 'Delete Visit'}
             </Button>
           </DialogFooter>
         </DialogContent>

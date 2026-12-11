@@ -197,6 +197,29 @@ describe('MySchedulePage', () => {
     expect(await screen.findByText(/Availability schedule saved successfully/i)).toBeInTheDocument();
   });
 
+  it('clears timeSlots when marking a previously available day as unavailable before saving', async () => {
+    renderWithProviders(<MySchedulePage />);
+
+    const tuesdayCheckbox = screen.getByRole('checkbox', { name: 'Tuesday available' });
+    expect(tuesdayCheckbox).toBeChecked();
+
+    fireEvent.click(tuesdayCheckbox);
+    expect(tuesdayCheckbox).not.toBeChecked();
+
+    const saveButton = screen.getByRole('button', { name: /save availability/i });
+    fireEvent.click(saveButton);
+
+    await waitFor(() => {
+      expect(mockSaveAvailability).toHaveBeenCalledTimes(1);
+    });
+
+    const payload = mockSaveAvailability.mock.calls[0][0] as {
+      schedule: { tuesday: { available: boolean; timeSlots?: Array<{ startTime: string; endTime: string }> } };
+    };
+    expect(payload.schedule.tuesday.available).toBe(false);
+    expect(payload.schedule.tuesday.timeSlots ?? []).toHaveLength(0);
+  });
+
   it('handles version mismatch error by reloading schedule and notifying user', async () => {
     const mismatchError = {
       code: 'VERSION_MISMATCH',

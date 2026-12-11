@@ -140,4 +140,62 @@ describe('ClientIntakeDetailsCards', () => {
     expect(screen.getByTestId('client-consents-card')).toBeInTheDocument();
     expect(screen.getByText('Eleanor Vance')).toBeInTheDocument();
   });
+
+  it('renders Code Status with alert styling, Medical Diagnoses, and structured Allergies', () => {
+    render(
+      <ClientIntakeDetailsCards
+        client={{
+          ...baseClient,
+          allergies: [
+            {
+              id: 'alg-1',
+              allergen: 'Penicillin',
+              type: 'MEDICATION',
+              reaction: 'Anaphylaxis',
+              severity: 'LIFE_THREATENING',
+            },
+          ],
+          noKnownAllergies: false,
+          assessmentData: {
+            codeStatus: 'dnr_dni',
+            codeStatusNotes: 'Signed Texas OOH-DNR posted on refrigerator',
+            medicalDiagnoses: [
+              { code: 'I10', description: 'Essential hypertension', isPrimary: true },
+              { code: 'E11.9', description: 'Type 2 diabetes', isPrimary: false, notes: 'Diet controlled' },
+            ],
+          },
+        }}
+      />
+    );
+
+    expect(screen.getByTestId('client-assessment-card')).toBeInTheDocument();
+    expect(screen.getByTestId('client-code-status-section')).toHaveClass('bg-red-50');
+    expect(screen.getByTestId('client-code-status-badge')).toHaveTextContent('DNR / DNI');
+    expect(screen.getByText('Signed Texas OOH-DNR posted on refrigerator')).toBeInTheDocument();
+
+    expect(screen.getByTestId('client-medical-diagnoses-section')).toBeInTheDocument();
+    expect(screen.getByText('I10')).toBeInTheDocument();
+    expect(screen.getByText('Essential hypertension')).toBeInTheDocument();
+    expect(screen.getByText('Primary')).toBeInTheDocument();
+
+    expect(screen.getByTestId('client-allergies-section')).toBeInTheDocument();
+    expect(screen.getByText('Penicillin')).toBeInTheDocument();
+    expect(screen.getByText('Life-Threatening')).toBeInTheDocument();
+    expect(screen.getByText('Reaction: Anaphylaxis')).toBeInTheDocument();
+  });
+
+  it('renders NKDA badge when noKnownAllergies is true', () => {
+    render(
+      <ClientIntakeDetailsCards
+        client={{
+          ...baseClient,
+          allergies: [],
+          noKnownAllergies: true,
+        }}
+      />
+    );
+
+    expect(screen.getByTestId('client-assessment-card')).toBeInTheDocument();
+    expect(screen.getByTestId('client-nkda-badge')).toHaveTextContent('No Known Allergies (NKDA)');
+  });
 });

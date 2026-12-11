@@ -39,6 +39,13 @@ import {
   EditVisitCompletionSchema,
   VisitCompletionError,
 } from '../services/visit-completion-service.js';
+import {
+  syncVisitTasks,
+  fetchVisitTasks,
+  syncPatternCreatedTasks,
+  syncPatternUpdatedTasks,
+  type VisitTaskInput,
+} from '../services/visit-tasks-sync.js';
 import knex from 'knex';
 import { z } from 'zod';
 
@@ -705,7 +712,10 @@ export function createVisitRouter(db: Database): Router {
 
         // Ensure user has access to requested branches
         const userBranchIds: string[] = context.branchIds ?? [];
-        const unauthorizedBranches = branchIds.filter(id => userBranchIds.includes(id) === false);
+        const unauthorizedBranches =
+          userBranchIds.length > 0
+            ? branchIds.filter(id => userBranchIds.includes(id) === false)
+            : [];
         if (unauthorizedBranches.length > 0) {
           res.status(403).json({
             success: false,
@@ -784,6 +794,7 @@ export function createVisitRouter(db: Database): Router {
         notes,
         clientInstructions,
         status,
+        tasks,
       } = req.body;
 
       // Validate required fields
@@ -952,6 +963,17 @@ export function createVisitRouter(db: Database): Router {
       }
 
       const createdRow = result.rows[0] as { id: string };
+
+      await syncVisitTasks(db, {
+        visitId: createdRow.id,
+        clientId,
+        assignedCaregiverId,
+        scheduledDate,
+        userId: context.userId,
+        tasks,
+        mode: 'create',
+      });
+
       const responseVisit = await fetchCreatedVisit(db, createdRow.id, result.rows[0]);
 
       res.status(201).json({
@@ -1046,6 +1068,19 @@ export function createVisitRouter(db: Database): Router {
         horizonDays: z.coerce.number().int().min(1).max(365).optional(),
         caregiverTimeOffExceptions: z.array(z.any()).optional(),
         clientHospitalHolds: z.array(z.any()).optional(),
+        tasks: z
+          .array(
+            z.object({
+              id: z.string().optional(),
+              name: z.string(),
+              carePlanId: z.string().nullable().optional(),
+              templateId: z.string().nullable().optional(),
+              category: z.string().optional(),
+              instructions: z.string().optional(),
+              sortOrder: z.number().optional(),
+            })
+          )
+          .optional(),
       });
 
       const parseResult = createSchema.safeParse(req.body);
@@ -1181,6 +1216,14 @@ export function createVisitRouter(db: Database): Router {
         },
         context
       );
+
+      await syncPatternCreatedTasks(db, {
+        visits: result.visits,
+        clientId: validated.clientId,
+        defaultCaregiverId: validated.caregiverId ?? null,
+        userId: context.userId,
+        tasks: validated.tasks,
+      });
 
       if ((result.skippedVisitsCount ?? 0) > 0) {
         console.warn('[POST /api/visits/patterns] Skipped duplicate visits during pattern generation', {
@@ -1340,7 +1383,12 @@ export function createVisitRouter(db: Database): Router {
 
       // Branch scope check for non-org admins
       const isOrgAdmin = context.roles.some((r) => r === 'SUPER_ADMIN' || r === 'ORG_ADMIN');
-      if (!isOrgAdmin && result.pattern.branchId && !context.branchIds.includes(result.pattern.branchId)) {
+      if (
+        !isOrgAdmin &&
+        context.branchIds.length > 0 &&
+        result.pattern.branchId &&
+        !context.branchIds.includes(result.pattern.branchId)
+      ) {
         res.status(403).json({
           success: false,
           error: 'Access denied: Pattern outside branch scope',
@@ -1734,6 +1782,20 @@ export function createVisitRouter(db: Database): Router {
         context
       );
 
+      await syncPatternUpdatedTasks(db, {
+        patternId,
+        organizationId: context.organizationId!,
+        updateMode,
+        targetVisitId,
+        fromDate,
+        singleVisit: result.singleVisit,
+        fallbackClientId: existing.clientId,
+        fallbackCaregiverId: existing.caregiverId ?? null,
+        fallbackStartDate: existing.startDate,
+        userId: context.userId,
+        tasks: req.body?.tasks ?? updates?.tasks,
+      });
+
       res.json({
         success: true,
         data: result,
@@ -1810,9 +1872,19 @@ export function createVisitRouter(db: Database): Router {
         context
       );
 
+      let visitTasks: Awaited<ReturnType<typeof fetchVisitTasks>> = [];
+      try {
+        visitTasks = await fetchVisitTasks(db, visitId);
+      } catch {
+        visitTasks = [];
+      }
+
       res.json({
         success: true,
-        data: projectedVisit,
+        data: {
+          ...projectedVisit,
+          tasks: visitTasks,
+        },
       });
     } catch (error) {
       next(error);
@@ -1944,6 +2016,7 @@ export function createVisitRouter(db: Database): Router {
         notes,
         internalNotes,
         clientInstructions,
+        tasks,
       } = req.body;
 
       // Validate date if supplied
@@ -2027,13 +2100,14 @@ export function createVisitRouter(db: Database): Router {
       // Caregiver assignment handling
       const targetCaregiverId = assignedCaregiverId !== undefined ? assignedCaregiverId : caregiverId;
       let newCaregiverId = existingVisit.assigned_caregiver_id;
-      let newAssignmentMethod = existingVisit.assignment_method;
+      let newAssignmentMethod = existingVisit.assignment_method ?? 'MANUAL';
       let newStatus = existingVisit.status;
 
       if (targetCaregiverId !== undefined) {
         if (targetCaregiverId === null || targetCaregiverId === '') {
           newCaregiverId = null;
-          newAssignmentMethod = null;
+          // visits.assignment_method is NOT NULL DEFAULT 'MANUAL' with a CHECK constraint
+          newAssignmentMethod = 'MANUAL';
           if (newStatus === 'ASSIGNED') {
             newStatus = 'UNASSIGNED';
           }
@@ -2142,6 +2216,18 @@ export function createVisitRouter(db: Database): Router {
       ]);
 
       const updatedRow = updateResult.rows[0];
+
+      if (tasks !== undefined && Array.isArray(tasks)) {
+        await syncVisitTasks(db, {
+          visitId,
+          clientId: existingVisit.client_id,
+          assignedCaregiverId: newCaregiverId,
+          scheduledDate: newDate,
+          userId: context.userId,
+          tasks: tasks as VisitTaskInput[],
+          mode: 'sync',
+        });
+      }
 
       const afterSnapshot = {
         scheduledDate: newDate,
@@ -2827,7 +2913,11 @@ export function createVisitRouter(db: Database): Router {
       }
 
       // Check branch access
-      if (context.branchIds.includes(visit.branch_id) === false) {
+      if (
+        context.branchIds.length > 0 &&
+        visit.branch_id &&
+        context.branchIds.includes(visit.branch_id) === false
+      ) {
         res.status(403).json({
           success: false,
           error: 'No access to this branch',
@@ -3273,6 +3363,437 @@ export function createVisitRouter(db: Database): Router {
       res.json({
         success: true,
         data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  const WEEKDAY_NAMES = [
+    'sunday',
+    'monday',
+    'tuesday',
+    'wednesday',
+    'thursday',
+    'friday',
+    'saturday',
+  ] as const;
+
+  const getMondayOfWeek = (dateStr: string): string => {
+    const d = new Date(`${dateStr}T00:00:00Z`);
+    const day = d.getUTCDay();
+    const diffToMonday = day === 0 ? -6 : 1 - day;
+    return new Date(d.getTime() + diffToMonday * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  };
+
+  const parseTimeToMinutes = (timeVal: unknown): number | null => {
+    if (typeof timeVal !== 'string' || !timeVal) return null;
+    const hhmm = /^(\d{1,2}):(\d{2})/.exec(timeVal);
+    if (hhmm) {
+      return Number(hhmm[1]) * 60 + Number(hhmm[2]);
+    }
+    const parsed = new Date(timeVal);
+    return isNaN(parsed.getTime()) ? null : parsed.getUTCHours() * 60 + parsed.getUTCMinutes();
+  };
+
+  const evaluateCredentialCompliance = (
+    cred: unknown,
+    nowMs: number,
+    thirtyDaysMs: number
+  ): 'non_compliant' | 'expiring' | 'compliant' => {
+    if (!cred || typeof cred !== 'object') return 'compliant';
+    const c = cred as Record<string, unknown>;
+    const credStatus = typeof c['status'] === 'string' ? c['status'].toUpperCase() : '';
+    if (credStatus === 'EXPIRED' || credStatus === 'REVOKED' || credStatus === 'SUSPENDED') {
+      return 'non_compliant';
+    }
+    const expRaw = c['expirationDate'] ?? c['expiration_date'];
+    if (typeof expRaw === 'string' && expRaw) {
+      const expMs = new Date(expRaw).getTime();
+      if (!isNaN(expMs)) {
+        if (expMs < nowMs) return 'non_compliant';
+        if (expMs - nowMs <= thirtyDaysMs) return 'expiring';
+      }
+    }
+    return credStatus === 'EXPIRING_SOON' || credStatus === 'EXPIRING' ? 'expiring' : 'compliant';
+  };
+
+  const computeComplianceStatus = (
+    rawStatus: string | null | undefined,
+    rawCredentials: unknown
+  ): 'compliant' | 'expiring' | 'non_compliant' => {
+    const upper = (rawStatus ?? '').toUpperCase();
+    if (['NON_COMPLIANT', 'EXPIRED', 'SUSPENDED', 'FAILED'].includes(upper)) {
+      return 'non_compliant';
+    }
+    if (['EXPIRING', 'EXPIRING_SOON', 'WARNING', 'PENDING_VERIFICATION'].includes(upper)) {
+      return 'expiring';
+    }
+    if (!Array.isArray(rawCredentials)) return 'compliant';
+
+    const nowMs = Date.now();
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    let hasExpiring = false;
+    for (const cred of rawCredentials) {
+      const status = evaluateCredentialCompliance(cred, nowMs, thirtyDaysMs);
+      if (status === 'non_compliant') return 'non_compliant';
+      if (status === 'expiring') hasExpiring = true;
+    }
+    return hasExpiring ? 'expiring' : 'compliant';
+  };
+
+  const normalizeTimeSlots = (rawSlots: unknown): Array<{ startTime: string; endTime: string }> => {
+    if (!Array.isArray(rawSlots)) return [];
+    const result: Array<{ startTime: string; endTime: string }> = [];
+    for (const s of rawSlots) {
+      if (!s || typeof s !== 'object') continue;
+      const slot = s as Record<string, unknown>;
+      const start = slot['startTime'] ?? slot['start'];
+      const end = slot['endTime'] ?? slot['end'];
+      if (typeof start === 'string' && typeof end === 'string') {
+        result.push({ startTime: start, endTime: end });
+      }
+    }
+    return result;
+  };
+
+  const resolveSingleDayAvailability = (
+    dateStr: string,
+    blackoutDates: Array<Record<string, unknown>>,
+    overrideSchedule: Record<string, unknown> | undefined,
+    templateSchedule: Record<string, unknown>,
+    dayVisits: Array<{
+      id: string;
+      scheduled_date: string;
+      scheduled_start_time: string;
+      scheduled_end_time: string;
+      status: string;
+      client_name: string;
+    }>
+  ): {
+    date: string;
+    status: 'available' | 'unavailable' | 'pto';
+    available: boolean;
+    timeSlots: Array<{ startTime: string; endTime: string }>;
+    label: string;
+    source: 'BLACKOUT' | 'OVERRIDE' | 'TEMPLATE';
+    visits: typeof dayVisits;
+  } => {
+    const matchingBlackout = blackoutDates.find((b) => {
+      const bStart = String(b['startDate'] ?? b['start'] ?? '').slice(0, 10);
+      const bEnd = String(b['endDate'] ?? b['end'] ?? bStart).slice(0, 10);
+      return bStart !== '' && dateStr >= bStart && dateStr <= bEnd;
+    });
+
+    if (matchingBlackout) {
+      const reason = typeof matchingBlackout['reason'] === 'string' && matchingBlackout['reason'].trim() !== ''
+        ? matchingBlackout['reason'].trim()
+        : 'PTO / Unavailable';
+      return {
+        date: dateStr,
+        status: 'pto',
+        available: false,
+        timeSlots: [],
+        label: reason,
+        source: 'BLACKOUT',
+        visits: dayVisits,
+      };
+    }
+
+    const weekdayKey = WEEKDAY_NAMES[new Date(`${dateStr}T00:00:00Z`).getUTCDay()] ?? 'sunday';
+    const overrideDay = overrideSchedule
+      ? new Map(Object.entries(overrideSchedule)).get(weekdayKey)
+      : undefined;
+    const templateDay = new Map(Object.entries(templateSchedule)).get(weekdayKey);
+
+    const hasOverride = Boolean(overrideDay && typeof overrideDay === 'object');
+    let dayConfig: Record<string, unknown> | undefined;
+    if (hasOverride) {
+      dayConfig = overrideDay as Record<string, unknown>;
+    } else if (templateDay && typeof templateDay === 'object') {
+      dayConfig = templateDay as Record<string, unknown>;
+    }
+    const source: 'OVERRIDE' | 'TEMPLATE' = hasOverride ? 'OVERRIDE' : 'TEMPLATE';
+
+    const normalizedSlots = normalizeTimeSlots(dayConfig?.['timeSlots']);
+    const isAvailable = Boolean(dayConfig?.['available']) && normalizedSlots.length > 0;
+    const notes = typeof dayConfig?.['notes'] === 'string' ? dayConfig['notes'].trim() : '';
+
+    if (!isAvailable) {
+      return {
+        date: dateStr,
+        status: 'unavailable',
+        available: false,
+        timeSlots: [],
+        label: notes || 'Unavailable',
+        source,
+        visits: dayVisits,
+      };
+    }
+
+    const slotLabel = normalizedSlots.map((s) => `${s.startTime}-${s.endTime}`).join(', ');
+    return {
+      date: dateStr,
+      status: 'available',
+      available: true,
+      timeSlots: normalizedSlots,
+      label: notes || slotLabel,
+      source,
+      visits: dayVisits,
+    };
+  };
+
+  const validateAvailabilityRangeParams = (
+    startDateStr: string | undefined,
+    endDateStr: string | undefined,
+    organizationId: string | undefined
+  ): { error: string } | { startUtc: Date; daySpan: number; organizationId: string } => {
+    if (!startDateStr || !endDateStr) {
+      return { error: 'Missing required parameters: startDate and endDate (YYYY-MM-DD)' };
+    }
+    const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+    if (!isoDateRegex.test(startDateStr) || !isoDateRegex.test(endDateStr)) {
+      return { error: 'Invalid date format. Use YYYY-MM-DD format for startDate and endDate' };
+    }
+    const startUtc = new Date(`${startDateStr}T00:00:00Z`);
+    const endUtc = new Date(`${endDateStr}T00:00:00Z`);
+    if (isNaN(startUtc.getTime()) || isNaN(endUtc.getTime())) {
+      return { error: 'Invalid calendar date for startDate or endDate' };
+    }
+    if (startUtc > endUtc) {
+      return { error: 'startDate must be on or before endDate' };
+    }
+    const daySpan = Math.floor((endUtc.getTime() - startUtc.getTime()) / (24 * 60 * 60 * 1000)) + 1;
+    if (daySpan > 62) {
+      return { error: 'Date range cannot exceed 62 days' };
+    }
+    if (organizationId === undefined) {
+      return { error: 'Organization ID is required for this endpoint' };
+    }
+    if (isValidUUID(organizationId) === false) {
+      return { error: 'Invalid organization ID format' };
+    }
+    return { startUtc, daySpan, organizationId };
+  };
+
+  /**
+   * GET /api/visits/caregivers/availability/range
+   * Org-wide scheduler availability & capacity across a date range [startDate..endDate].
+   * Resolves per-day effective availability (blackoutDates -> weekly overrides -> template),
+   * joins booked visits, and computes capacity/overtime risk and compliance status.
+   *
+   * Query params:
+   * - startDate: Start date (YYYY-MM-DD, required)
+   * - endDate: End date (YYYY-MM-DD, required)
+   * - branch_ids: Optional comma-separated branch UUIDs to filter
+   */
+  router.get('/caregivers/availability/range', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      const startDateStr = req.query['startDate'] as string | undefined;
+      const endDateStr = req.query['endDate'] as string | undefined;
+      const branchIdsStr = req.query['branch_ids'] as string | undefined;
+
+      const validated = validateAvailabilityRangeParams(startDateStr, endDateStr, context.organizationId);
+      if ('error' in validated) {
+        res.status(400).json({ success: false, error: validated.error });
+        return;
+      }
+
+      const { startUtc, daySpan, organizationId } = validated;
+      const validStartDate = startDateStr!;
+      const validEndDate = endDateStr!;
+
+      const branchIds = branchIdsStr != null && branchIdsStr !== ''
+        ? branchIdsStr.split(',').map((id) => id.trim()).filter((id) => id !== '')
+        : context.branchIds;
+
+      const dates: string[] = Array.from({ length: daySpan }, (_, i) =>
+        new Date(startUtc.getTime() + i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+      );
+
+      // 1. Fetch active caregivers in org
+      const caregiversResult = await db.query(
+        `SELECT
+           cg.id as caregiver_id,
+           cg.first_name,
+           cg.last_name,
+           cg.status as caregiver_status,
+           cg.availability,
+           cg.max_hours_per_week,
+           cg.compliance_status,
+           cg.credentials
+         FROM caregivers cg
+         WHERE cg.organization_id = $1
+           AND cg.deleted_at IS NULL
+           AND cg.status = 'ACTIVE'
+           AND ($2::uuid[] IS NULL OR cg.branch_ids && $2::uuid[])
+         ORDER BY cg.last_name, cg.first_name`,
+        [organizationId, branchIds.length > 0 ? branchIds : null]
+      );
+
+      interface CaregiverRow {
+        caregiver_id: string;
+        first_name: string;
+        last_name: string;
+        caregiver_status: string;
+        availability: Record<string, unknown> | null;
+        max_hours_per_week: number | null;
+        compliance_status: string | null;
+        credentials: unknown;
+      }
+
+      const caregivers = caregiversResult.rows as unknown as CaregiverRow[];
+      if (caregivers.length === 0) {
+        res.json({
+          success: true,
+          data: [],
+          meta: { startDate: validStartDate, endDate: validEndDate, count: 0 },
+        });
+        return;
+      }
+
+      const caregiverIds = caregivers.map((c) => c.caregiver_id);
+      const minWeekStart = getMondayOfWeek(validStartDate);
+      const maxWeekStart = getMondayOfWeek(validEndDate);
+
+      // 2. Fetch weekly availability overrides overlapping the date range
+      const overridesResult = await db.query(
+        `SELECT
+           caregiver_id,
+           TO_CHAR(week_start, 'YYYY-MM-DD') as week_start,
+           schedule
+         FROM caregiver_availability_overrides
+         WHERE organization_id = $1
+           AND caregiver_id = ANY($2::uuid[])
+           AND week_start >= $3::date
+           AND week_start <= $4::date
+           AND deleted_at IS NULL`,
+        [organizationId, caregiverIds, minWeekStart, maxWeekStart]
+      );
+
+      const overrideMap = new Map<string, Record<string, unknown>>();
+      for (const row of overridesResult.rows as Array<{
+        caregiver_id: string;
+        week_start: string;
+        schedule: Record<string, unknown>;
+      }>) {
+        const wk = typeof row.week_start === 'string'
+          ? row.week_start.slice(0, 10)
+          : new Date(row.week_start).toISOString().slice(0, 10);
+        overrideMap.set(`${row.caregiver_id}:${wk}`, row.schedule);
+      }
+
+      // 3. Fetch booked visits in [validStartDate..validEndDate]
+      const visitsResult = await db.query(
+        `SELECT
+           v.id,
+           v.assigned_caregiver_id as caregiver_id,
+           TO_CHAR(v.scheduled_date, 'YYYY-MM-DD') as scheduled_date,
+           v.scheduled_start_time,
+           v.scheduled_end_time,
+           v.status,
+           COALESCE(c.first_name || ' ' || c.last_name, '') as client_name
+         FROM visits v
+         LEFT JOIN clients c ON v.client_id = c.id
+         WHERE v.organization_id = $1
+           AND v.assigned_caregiver_id = ANY($2::uuid[])
+           AND v.scheduled_date >= $3::date
+           AND v.scheduled_date <= $4::date
+           AND v.deleted_at IS NULL
+           AND v.status NOT IN ('CANCELLED', 'NO_SHOW_CAREGIVER')
+         ORDER BY v.scheduled_date, v.scheduled_start_time`,
+        [organizationId, caregiverIds, validStartDate, validEndDate]
+      );
+
+      interface VisitRow {
+        id: string;
+        caregiver_id: string;
+        scheduled_date: string;
+        scheduled_start_time: string;
+        scheduled_end_time: string;
+        status: string;
+        client_name: string;
+      }
+
+      const visitsByCaregiver = new Map<string, VisitRow[]>();
+      for (const v of visitsResult.rows as unknown as VisitRow[]) {
+        const list = visitsByCaregiver.get(v.caregiver_id) ?? [];
+        list.push(v);
+        visitsByCaregiver.set(v.caregiver_id, list);
+      }
+
+      // 4. Resolve per-caregiver daily availability, capacity, and compliance
+      const data = caregivers.map((cg) => {
+        const availObj = (cg.availability && typeof cg.availability === 'object') ? cg.availability : {};
+        const blackoutDates = Array.isArray(availObj['blackoutDates'])
+          ? (availObj['blackoutDates'] as Array<Record<string, unknown>>)
+          : [];
+        const templateSchedule = (availObj['schedule'] && typeof availObj['schedule'] === 'object')
+          ? (availObj['schedule'] as Record<string, unknown>)
+          : {};
+
+        const cgVisits = (visitsByCaregiver.get(cg.caregiver_id) ?? []).map((v) => ({
+          id: v.id,
+          scheduled_date: String(v.scheduled_date).slice(0, 10),
+          scheduled_start_time: v.scheduled_start_time,
+          scheduled_end_time: v.scheduled_end_time,
+          status: v.status,
+          client_name: v.client_name,
+        }));
+
+        const daysMap = new Map<string, ReturnType<typeof resolveSingleDayAvailability>>();
+        for (const dateStr of dates) {
+          const dayVisits = cgVisits.filter((v) => v.scheduled_date === dateStr);
+          const overrideSchedule = overrideMap.get(`${cg.caregiver_id}:${getMondayOfWeek(dateStr)}`);
+          daysMap.set(
+            dateStr,
+            resolveSingleDayAvailability(
+              dateStr,
+              blackoutDates,
+              overrideSchedule,
+              templateSchedule,
+              dayVisits
+            )
+          );
+        }
+        const days = Object.fromEntries(daysMap);
+
+        const totalMinutes = cgVisits.reduce((acc, v) => {
+          const startMin = parseTimeToMinutes(v.scheduled_start_time);
+          const endMin = parseTimeToMinutes(v.scheduled_end_time);
+          return startMin !== null && endMin !== null && endMin > startMin ? acc + (endMin - startMin) : acc;
+        }, 0);
+
+        const bookedHours = Math.round((totalMinutes / 60) * 100) / 100;
+        const maxHoursPerWeek = Number(cg.max_hours_per_week) > 0 ? Number(cg.max_hours_per_week) : 40;
+        const remainingHours = Math.round(Math.max(0, maxHoursPerWeek - bookedHours) * 100) / 100;
+        const overtimeRisk = bookedHours >= maxHoursPerWeek * 0.875 || bookedHours >= 35;
+        const complianceStatus = computeComplianceStatus(cg.compliance_status, cg.credentials);
+
+        return {
+          caregiver_id: cg.caregiver_id,
+          first_name: cg.first_name,
+          last_name: cg.last_name,
+          caregiver_status: cg.caregiver_status,
+          days,
+          visits: cgVisits,
+          bookedHours,
+          maxHoursPerWeek,
+          remainingHours,
+          overtimeRisk,
+          complianceStatus,
+        };
+      });
+
+      res.json({
+        success: true,
+        data,
+        meta: {
+          startDate: validStartDate,
+          endDate: validEndDate,
+          count: data.length,
+        },
       });
     } catch (error) {
       next(error);

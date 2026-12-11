@@ -24,7 +24,7 @@ interface RawTask {
   completionNote?: string;
 }
 
-interface VisitWithTasks extends Visit {
+interface VisitWithTasks extends Omit<Visit, 'tasks'> {
   tasks?: RawTask[];
 }
 

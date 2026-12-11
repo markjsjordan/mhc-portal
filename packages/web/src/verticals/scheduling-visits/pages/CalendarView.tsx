@@ -25,9 +25,15 @@ import {
   Zap,
   Plus,
   HardDriveDownload,
+  AlertTriangle,
 } from 'lucide-react';
-import { useCalendarVisits, useVisitApi, useCaregiverAvailability } from '../hooks/useVisits';
-import { isVisitUnassigned } from '../types';
+import { useCalendarVisits, useVisitApi, useCaregiverAvailability, useCaregiverAvailabilityRange } from '../hooks/useVisits';
+import {
+  buildAvailabilityRangeMap,
+  getDayAvailability,
+  formatDayAvailabilityWindow,
+} from '../utils/availability-overlay.js';
+import { isVisitUnassigned, hasInvalidCaregiverRecord } from '../types';
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
 import { useMyCaregiverId } from '@/verticals/caregivers/hooks/useMyCaregiverId';
 import { useAuth } from '@/core/hooks';
@@ -50,7 +56,6 @@ import {
   MobileAgendaView,
   MobileFilterDrawer,
   ReassignVisitModal,
-  VisitDetailsPanel,
 } from '../components';
 import { CalendarVisitActionModal } from '../components/calendar/CalendarVisitActionModal.js';
 const ScheduleBackupsModal = React.lazy(() => import('../components/ScheduleBackupsModal.js').then(m => ({ default: m.ScheduleBackupsModal })));
@@ -186,6 +191,19 @@ const computeVisitMetrics = (visits: Visit[]) => {
   return { unassigned, inProgress, completed, needsReview, cancelled };
 };
 
+const matchesSingleStatusFilter = (visit: Visit, statusFilter: string): boolean => {
+  if (statusFilter === 'UNASSIGNED') {
+    return isVisitUnassigned(visit);
+  }
+  if (statusFilter === 'INVALID_CAREGIVER') {
+    return hasInvalidCaregiverRecord(visit);
+  }
+  if (statusFilter === 'NEEDS_REVIEW') {
+    return (visit.status as string) === 'NEEDS_REVIEW' || Boolean(visit.requiresSupervision);
+  }
+  return visit.status === statusFilter;
+};
+
 const filterCalendarVisits = (
   visits: Visit[],
   statusFilter: string | null,
@@ -196,23 +214,11 @@ const filterCalendarVisits = (
 ): Visit[] => {
   return visits.filter((visit: Visit) => {
     if (statusFilter) {
-      if (statusFilter === 'UNASSIGNED') {
-        if (!isVisitUnassigned(visit)) return false;
-      } else if (statusFilter === 'NEEDS_REVIEW') {
-        if ((visit.status as string) !== 'NEEDS_REVIEW' && !visit.requiresSupervision) return false;
-      } else {
-        if (visit.status !== statusFilter) return false;
-      }
+      if (!matchesSingleStatusFilter(visit, statusFilter)) return false;
     } else if (selectedStatusFilterIds.length > 0) {
-      const matchesSelectedStatus = selectedStatusFilterIds.some((st) => {
-        if (st === 'UNASSIGNED') {
-          return isVisitUnassigned(visit);
-        }
-        if (st === 'NEEDS_REVIEW') {
-          return (visit.status as string) === 'NEEDS_REVIEW' || Boolean(visit.requiresSupervision);
-        }
-        return visit.status === st;
-      });
+      const matchesSelectedStatus = selectedStatusFilterIds.some((st) =>
+        matchesSingleStatusFilter(visit, st)
+      );
       if (!matchesSelectedStatus) {
         return false;
       }
@@ -554,7 +560,13 @@ const useCaregiverAssignment = (
         return true;
       } catch (error) {
         console.error('Error assigning caregiver:', error);
-        toast.error('Failed to assign caregiver');
+        const isBranchError =
+          error instanceof Error && error.message.includes('No access to this branch');
+        toast.error(
+          isBranchError
+            ? 'You do not have permission to modify visits in this branch.'
+            : 'Failed to assign caregiver'
+        );
         return false;
       }
     },
@@ -849,7 +861,6 @@ export const CalendarView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   // State for visit selection and quick actions
-  const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null);
   const [selectedVisitForAction, setSelectedVisitForAction] = useState<Visit | null>(null);
 
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -861,7 +872,9 @@ export const CalendarView: React.FC = () => {
   const [reassignVisit, setReassignVisit] = useState<Visit | null>(null);
 
   // Status and Caregiver filter chips (interactive KPI row)
-  const [statusFilter, setStatusFilter] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string | null>(() =>
+    searchParams.get('filter') === 'invalid-caregiver' ? 'INVALID_CAREGIVER' : null
+  );
   const [selectedCaregiverFilter, setSelectedCaregiverFilter] = useState<string | null>(null);
 
   const isCaregiverRole = user?.roles.some((role) =>
@@ -1002,6 +1015,20 @@ export const CalendarView: React.FC = () => {
     isLoading: isLoadingAvailability,
   } = useCaregiverAvailability(currentDate, branchIds);
 
+  // Fetch caregiver availability range (graceful fallback if 404/empty)
+  const rangeStartStr = startDate.toISOString().split('T')[0]!;
+  const rangeEndStr = endDate.toISOString().split('T')[0]!;
+  const currentDateStr = currentDate.toISOString().split('T')[0]!;
+  const { data: availabilityRangeData = [] } = useCaregiverAvailabilityRange(
+    rangeStartStr,
+    rangeEndStr,
+    branchIds
+  );
+  const availabilityRangeMap = useMemo(
+    () => buildAvailabilityRangeMap(availabilityRangeData),
+    [availabilityRangeData]
+  );
+
   // Fetch caregivers list for reassignment options
   const { data: caregiversData } = useCaregivers();
   const caregiversList = useMemo(() => {
@@ -1049,6 +1076,11 @@ export const CalendarView: React.FC = () => {
     return days;
   }, [visits]);
 
+  const invalidCaregiverCount = useMemo(
+    () => visits.filter(hasInvalidCaregiverRecord).length,
+    [visits]
+  );
+
   // Filter visits based on active KPI chips, filter bar, and search
   const filteredVisits = useMemo(() => {
     return filterCalendarVisits(
@@ -1080,25 +1112,8 @@ export const CalendarView: React.FC = () => {
   const { handleEventDrop, handleEventResize } = useCalendarDragDrop(checkAndAssignCaregiver, refetch);
 
   const handleSelectEvent = useCallback((event: CalendarEvent) => {
-    setSelectedVisitId(event.resource.id);
     setSelectedVisitForAction(event.resource);
   }, []);
-
-  const orderedEvents = useMemo(
-    () => [...events].sort((a, b) => a.start.getTime() - b.start.getTime()),
-    [events]
-  );
-  const selectedIndex =
-    selectedVisitId != null ? orderedEvents.findIndex((e) => e.id === selectedVisitId) : -1;
-  const closePanel = useCallback(() => setSelectedVisitId(null), []);
-  const goPrevious = useCallback(() => {
-    const prev = orderedEvents[selectedIndex - 1];
-    if (prev) setSelectedVisitId(prev.id);
-  }, [orderedEvents, selectedIndex]);
-  const goNext = useCallback(() => {
-    const next = orderedEvents[selectedIndex + 1];
-    if (next) setSelectedVisitId(next.id);
-  }, [orderedEvents, selectedIndex]);
 
   const handleSelectSlot = useCallback((slotInfo: SlotInfo) => {
     setCreateVisitSlotInfo(slotInfo);
@@ -1113,7 +1128,12 @@ export const CalendarView: React.FC = () => {
     setSelectedCaregiverFilterIds([]);
     setSelectedClientFilterIds([]);
     setSelectedStatusFilterIds([]);
-  }, []);
+    if (searchParams.has('filter')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('filter');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const isAnyFilterActive =
     statusFilter !== null ||
@@ -1130,15 +1150,25 @@ export const CalendarView: React.FC = () => {
 
   // Caregiver card items for CaregiverAvailabilityRail
   const caregiverCardItems = useMemo(() => {
-    return allCaregivers.map((cg) => ({
-      id: cg.id,
-      name: cg.name,
-      color: cg.color,
-      scheduledHours: cg.scheduledHours,
-      visitCount: cg.visitCount,
-      role: cg.role ?? 'Caregiver',
-    }));
-  }, [allCaregivers]);
+    return allCaregivers.map((cg) => {
+      const rangeItem = availabilityRangeMap.get(cg.id);
+      const dayAvail = getDayAvailability(rangeItem, currentDateStr);
+      return {
+        id: cg.id,
+        name: cg.name,
+        color: cg.color,
+        scheduledHours: cg.scheduledHours,
+        visitCount: cg.visitCount,
+        role: cg.role ?? 'Caregiver',
+        availabilityWindow: formatDayAvailabilityWindow(dayAvail),
+        isBlackout: Boolean(dayAvail?.isBlackout),
+        bookedHours: rangeItem?.bookedHours,
+        maxHoursPerWeek: rangeItem?.maxHoursPerWeek,
+        overtimeRisk: rangeItem?.overtimeRisk,
+        complianceStatus: rangeItem?.complianceStatus,
+      };
+    });
+  }, [allCaregivers, availabilityRangeMap, currentDateStr]);
 
   const handleToggleCaregiverInAvailability = (caregiverId: string) => {
     if (selectedCaregiverFilterIds.includes(caregiverId)) {
@@ -1257,6 +1287,54 @@ export const CalendarView: React.FC = () => {
           handleClearAllFilters={handleClearAllFilters}
         />
       </header>
+
+      {invalidCaregiverCount > 0 && (
+        <div
+          role="alert"
+          data-testid="invalid-caregiver-banner"
+          className="bg-red-50 border-b border-red-200 px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap text-sm text-red-900 flex-shrink-0"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-red-600 flex-shrink-0" />
+            <span>
+              <strong>{invalidCaregiverCount}</strong>{' '}
+              {invalidCaregiverCount === 1 ? 'visit has' : 'visits have'} invalid caregiver records — these will fail EVV submission
+            </span>
+          </div>
+          {statusFilter === 'INVALID_CAREGIVER' ? (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              data-testid="clear-invalid-caregiver-filter"
+              onClick={() => {
+                setStatusFilter(null);
+                const next = new URLSearchParams(searchParams);
+                next.delete('filter');
+                setSearchParams(next, { replace: true });
+              }}
+              className="h-auto p-0 text-xs font-semibold text-red-800 underline hover:text-red-950"
+            >
+              Show all visits
+            </Button>
+          ) : (
+            <a
+              href="?filter=invalid-caregiver"
+              data-testid="view-invalid-caregiver-visits-link"
+              onClick={(e) => {
+                e.preventDefault();
+                setStatusFilter('INVALID_CAREGIVER');
+                const next = new URLSearchParams(searchParams);
+                next.set('filter', 'invalid-caregiver');
+                setSearchParams(next, { replace: true });
+              }}
+              className="text-xs font-semibold text-red-800 underline hover:text-red-950"
+            >
+              View flagged visits
+            </a>
+          )}
+        </div>
+      )}
 
       {/* Subheader Toolbar: View Switcher, Date Navigation, and Filters */}
       <div className="bg-white border-b border-gray-200 px-4 py-2.5 flex-shrink-0">
@@ -1490,7 +1568,6 @@ export const CalendarView: React.FC = () => {
               visits={filteredVisits}
               caregiverColorMap={caregiverColorMap}
               onSelectVisit={(visit) => {
-                setSelectedVisitId(visit.id);
                 setSelectedVisitForAction(visit);
               }}
               onReassignVisit={(visit) => setReassignVisit(visit)}
@@ -1723,21 +1800,6 @@ export const CalendarView: React.FC = () => {
           onViewDetails={(id) => {
             Promise.resolve(navigate(`/visits/${id}`)).catch(() => {});
           }}
-        />
-      )}
-
-      {/* Visit details side panel */}
-      {selectedVisitId != null && !selectedVisitForAction && (
-        <VisitDetailsPanel
-          visitId={selectedVisitId}
-          onClose={closePanel}
-          onPrevious={selectedIndex > 0 ? goPrevious : undefined}
-          onNext={
-            selectedIndex >= 0 && selectedIndex < orderedEvents.length - 1 ? goNext : undefined
-          }
-          positionLabel={
-            selectedIndex >= 0 ? `${selectedIndex + 1} of ${orderedEvents.length}` : undefined
-          }
         />
       )}
 

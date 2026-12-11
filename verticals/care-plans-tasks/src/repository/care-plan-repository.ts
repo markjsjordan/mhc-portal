@@ -545,6 +545,7 @@ export class CarePlanRepository extends Repository<CarePlan> {
         required_signature,
         required_note,
         status,
+        sort_order,
         created_by,
         updated_by,
         created_at,
@@ -552,27 +553,28 @@ export class CarePlanRepository extends Repository<CarePlan> {
         version
       ) VALUES (
         gen_random_uuid(),
-        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15,
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16,
         NOW(), NOW(), 1
       )
       RETURNING *
     `;
 
     const result = await this.database.query(query, [
-      input.carePlanId,
+      input.carePlanId ?? null,
       input.templateId,
       input.visitId,
       input.clientId,
       input.assignedCaregiverId,
       input.name,
-      input.description,
-      input.category,
-      input.instructions,
+      input.description ?? '',
+      input.category ?? 'OTHER',
+      input.instructions ?? '',
       input.scheduledDate,
       input.scheduledTime,
       input.requiredSignature,
       input.requiredNote,
       input.status,
+      input.sortOrder ?? 0,
       input.createdBy,
     ]);
 
@@ -963,7 +965,7 @@ export class CarePlanRepository extends Repository<CarePlan> {
   private mapRowToTaskInstance(row: any): TaskInstance {
     return ({
       id: row.id,
-      carePlanId: row.care_plan_id,
+      carePlanId: row.care_plan_id ?? null,
       templateId: row.template_id,
       visitId: row.visit_id,
       clientId: row.client_id,
@@ -972,6 +974,7 @@ export class CarePlanRepository extends Repository<CarePlan> {
       description: row.description,
       category: row.category,
       instructions: row.instructions,
+      sortOrder: row.sort_order ?? 0,
       scheduledDate: new Date(row.scheduled_date),
       scheduledTime: row.scheduled_time,
       timeOfDay: row.time_of_day,

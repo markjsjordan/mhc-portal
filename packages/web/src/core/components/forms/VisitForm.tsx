@@ -20,6 +20,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select.js';
+import { VisitTasksField, type VisitTaskItem } from './VisitTasksField.js';
+import { CarePlanTaskQuickPick } from './CarePlanTaskQuickPick.js';
+import { serializeVisitTasksForPayload } from './visitTaskHelpers.js';
 
 interface ClientItem {
   id: string;
@@ -45,6 +48,7 @@ interface VisitFormData {
   address?: string;
   notes?: string;
   clientInstructions?: string;
+  tasks?: VisitTaskItem[];
 }
 
 const DURATION_OPTIONS = [
@@ -124,6 +128,8 @@ export const VisitForm: React.FC<VisitFormProps> = ({
     setFormData((prev) => ({ ...prev, visitType: initialVisitType }));
   }, [initialVisitType]);
 
+  const [tasks, setTasks] = useState<VisitTaskItem[]>([{ name: '' }]);
+
   const [errors, setErrors] = useState<Partial<Record<keyof VisitFormData, string>>>({});
 
   // Fetch clients
@@ -201,9 +207,11 @@ export const VisitForm: React.FC<VisitFormProps> = ({
     }
 
     try {
+      const serializedTasks = serializeVisitTasksForPayload(tasks);
       await onSubmit({
         ...formData,
         caregiverId: formData.caregiverId && formData.caregiverId.length > 0 ? formData.caregiverId : undefined,
+        ...(serializedTasks.length > 0 ? { tasks: serializedTasks } : {}),
       });
     } catch {
       toast.error('Failed to create visit');
@@ -462,6 +470,30 @@ export const VisitForm: React.FC<VisitFormProps> = ({
           rows={3}
         />
       </div>
+
+      {/* Visit Tasks (Optional) */}
+      <VisitTasksField
+        value={tasks}
+        onChange={setTasks}
+        disabled={isSubmitting}
+        renderHeaderAction={
+          <CarePlanTaskQuickPick
+            clientId={formData.clientId || undefined}
+            existingTasks={tasks}
+            onAddTasks={(added) => {
+              setTasks((prev) => {
+                const isSingleEmptyPlaceholder =
+                  prev.length === 1 &&
+                  !prev[0]?.name.trim() &&
+                  !prev[0]?.id &&
+                  !prev[0]?.templateId;
+                return isSingleEmptyPlaceholder ? [...added] : [...prev, ...added];
+              });
+            }}
+            disabled={isSubmitting}
+          />
+        }
+      />
 
       {/* Submit Button */}
       <div className="flex justify-end gap-3 pt-4">

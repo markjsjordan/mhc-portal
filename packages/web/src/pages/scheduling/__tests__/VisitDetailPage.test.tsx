@@ -35,6 +35,8 @@ vi.mock('@/core/hooks/permissions', () => ({
 let mockVisitData: Visit | null = null;
 let mockVisitError: (Error & { status?: number }) | null = null;
 const mockRefetch = vi.fn();
+const mockCancelVisitMutateAsync = vi.fn().mockResolvedValue(undefined);
+const mockDeleteVisitMutateAsync = vi.fn().mockResolvedValue(undefined);
 const mockUseClient = vi.fn((_id?: string) => ({ data: undefined }));
 const mockUseCaregiver = vi.fn((_id?: string) => ({ data: undefined }));
 vi.mock('../../../verticals/client-demographics', () => ({
@@ -56,6 +58,14 @@ vi.mock('../../../verticals/scheduling-visits', () => ({
   }),
   useUpdateVisit: () => ({
     mutateAsync: vi.fn(),
+    isPending: false,
+  }),
+  useCancelVisit: () => ({
+    mutateAsync: mockCancelVisitMutateAsync,
+    isPending: false,
+  }),
+  useDeleteVisit: () => ({
+    mutateAsync: mockDeleteVisitMutateAsync,
     isPending: false,
   }),
   EditVisitModal: ({
@@ -319,21 +329,20 @@ describe('VisitDetailPage', () => {
     renderPage('vis-nursing-1');
 
     // Tasks should reflect Skilled Nursing, NOT the hardcoded morning shower
-    expect(screen.getByText(/Clinical assessment of vital signs/i)).toBeInTheDocument();
-    expect(screen.getByText(/Medication administration & reconciliation/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Clinical assessment of vital signs/i)[0]).toBeInTheDocument();
+    expect(screen.getAllByText(/Medication administration & reconciliation/i)[0]).toBeInTheDocument();
     expect(screen.queryByText(/Assist with morning shower and dressing/i)).not.toBeInTheDocument();
 
     // Progress bar for scheduled visit starts at 0%
     expect(screen.getByText(/0 of 4 completed \(0%\)/i)).toBeInTheDocument();
 
-    // EVV verification reflects SCHEDULED status with planned method
-    expect(screen.getByText('PENDING')).toBeInTheDocument();
-    expect(screen.getByText('GPS Mobile App (Planned)')).toBeInTheDocument();
-    expect(screen.getByText('Pending arrival')).toBeInTheDocument();
-    expect(screen.getByText('Pending')).toBeInTheDocument(); // actual check-in
+    // EVV is not displayed on visit detail
+    expect(screen.queryByText(/EVV Verification Status/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/GPS Mobile App/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Geofence Status/i)).not.toBeInTheDocument();
   });
 
-  it('dynamically renders EVV records, verified status, and completed progress for COMPLETED visits', () => {
+  it('does not display EVV records and renders completed progress for COMPLETED visits', () => {
     mockVisitData = {
       id: 'vis-completed-1',
       visitNumber: 'VST-COMP-01',
@@ -369,11 +378,11 @@ describe('VisitDetailPage', () => {
 
     renderPage('vis-completed-1');
 
-    // EVV status is VERIFIED
-    expect(screen.getByText('VERIFIED')).toBeInTheDocument();
-    expect(screen.getByText('GPS Mobile App')).toBeInTheDocument();
-    expect(screen.getByText(/Within 100m \(14m dist\)/i)).toBeInTheDocument();
-    expect(screen.getByText('08:24 AM')).toBeInTheDocument();
+    // EVV UI is not rendered even when background EVV data exists on the visit
+    expect(screen.queryByText(/EVV Verification Status/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('VERIFIED')).not.toBeInTheDocument();
+    expect(screen.queryByText('GPS Mobile App')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Within 100m/i)).not.toBeInTheDocument();
 
     // All tasks completed for COMPLETED visit
     expect(screen.getByText(/4 of 4 completed \(100%\)/i)).toBeInTheDocument();
@@ -409,14 +418,14 @@ describe('VisitDetailPage', () => {
     expect(screen.getByText(/0 of 4 completed \(0%\)/i)).toBeInTheDocument();
 
     // Click first task to complete it
-    const firstTask = screen.getByText(/Assist with morning shower/i);
+    const firstTask = screen.getAllByText(/Assist with morning shower/i)[0];
     fireEvent.click(firstTask);
 
     // Progress updates to 1 of 4 (25%)
     expect(screen.getByText(/1 of 4 completed \(25%\)/i)).toBeInTheDocument();
 
     // Click second task to complete it
-    const secondTask = screen.getByText(/Prepare low-sodium breakfast/i);
+    const secondTask = screen.getAllByText(/Prepare low-sodium breakfast/i)[0];
     fireEvent.click(secondTask);
 
     // Progress updates to 2 of 4 (50%)
@@ -660,10 +669,44 @@ describe('VisitDetailPage', () => {
 
       fireEvent.click(screen.getByTestId('cancel-visit-button'));
       expect(screen.getByTestId('cancel-visit-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('confirm-cancel-visit-button')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Keep Visit' }));
 
       fireEvent.click(screen.getByTestId('delete-visit-button'));
       expect(screen.getByTestId('delete-visit-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('delete-confirm-submit')).toBeInTheDocument();
+    });
+
+    it('invokes useCancelVisit when Confirm Cancel is clicked', async () => {
+      mockCancelVisitMutateAsync.mockClear();
+      mockRole('ORG_ADMIN');
+      mockVisitData = { ...baseScheduledVisit };
+
+      renderPage('vis-123');
+
+      fireEvent.click(screen.getByTestId('cancel-visit-button'));
+      fireEvent.click(screen.getByTestId('confirm-cancel-visit-button'));
+
+      expect(mockCancelVisitMutateAsync).toHaveBeenCalledWith({
+        visitId: 'vis-123',
+        options: undefined,
+      });
+    });
+
+    it('invokes useDeleteVisit when Delete Visit is confirmed', async () => {
+      mockDeleteVisitMutateAsync.mockClear();
+      mockRole('ORG_ADMIN');
+      mockVisitData = { ...baseScheduledVisit };
+
+      renderPage('vis-123');
+
+      fireEvent.click(screen.getByTestId('delete-visit-button'));
+      fireEvent.click(screen.getByTestId('delete-confirm-submit'));
+
+      expect(mockDeleteVisitMutateAsync).toHaveBeenCalledWith({
+        visitId: 'vis-123',
+        updateMode: undefined,
+      });
     });
   });
 });

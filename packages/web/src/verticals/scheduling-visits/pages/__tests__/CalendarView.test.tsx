@@ -162,6 +162,11 @@ vi.mock('../../hooks/useVisits', () => ({
     isLoading: false,
     error: null,
   }),
+  useCaregiverAvailabilityRange: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+  }),
   useVisitApi: () => ({
     assignCaregiver: mockAssignCaregiver,
     checkConflicts: mockCheckConflicts,
@@ -316,8 +321,9 @@ describe('CalendarView', () => {
     const eventElement = screen.getByTestId('calendar-event-visit-1');
     await user.click(eventElement);
 
-    // Modal opens with visit details
+    // Modal opens with visit details and does not mount VisitDetailsPanel
     expect(screen.getByTestId('visit-action-modal')).toBeInTheDocument();
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
     expect(screen.getByText('Eleanor Vance')).toBeInTheDocument();
     expect(screen.getByText('Personal Care')).toBeInTheDocument();
 
@@ -335,6 +341,28 @@ describe('CalendarView', () => {
       expect(mockCheckConflicts).toHaveBeenCalledWith('visit-1', 'cg-1');
       expect(mockAssignCaregiver).toHaveBeenCalledWith('visit-1', 'cg-1', false);
     });
+
+    // Modal closes cleanly without mounting a duplicate VisitDetailsPanel drawer
+    await waitFor(() => {
+      expect(screen.queryByTestId('visit-action-modal')).not.toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
+  });
+
+  it('closes visit-action-modal without opening a second VisitDetailsPanel drawer (wdvf3ae4x8)', async () => {
+    const user = userEvent.setup();
+    render(<CalendarView />);
+
+    await user.click(screen.getByTestId('calendar-event-visit-1'));
+    expect(screen.getByTestId('visit-action-modal')).toBeInTheDocument();
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
+
+    // Click the modal close (X) button
+    const closeButton = screen.getByRole('button', { name: /close/i });
+    await user.click(closeButton);
+
+    expect(screen.queryByTestId('visit-action-modal')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
   });
 
   it('navigates to full visit details from the quick action modal', async () => {
@@ -437,5 +465,35 @@ describe('CalendarView', () => {
     expect(screen.getByTestId('calendar-event-visit-1')).toBeInTheDocument();
     expect(screen.queryByTestId('calendar-event-visit-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('calendar-event-visit-3')).not.toBeInTheDocument();
+  });
+
+  it('shows invalid caregiver banner with count=2 and filters to flagged visits (wdvf3aec1t)', async () => {
+    mockAuthUser = { id: 'user-1', roles: ['COORDINATOR', 'ADMINISTRATOR'] };
+    mockMyCaregiverId = undefined;
+    const user = userEvent.setup();
+
+    const origName2 = mockVisits[1]!.assignedCaregiverName;
+    const origName3 = mockVisits[2]!.assignedCaregiverName;
+    mockVisits[1]!.assignedCaregiverName = 'Care Giver';
+    mockVisits[2]!.assignedCaregiverName = 'Caregiver Name';
+
+    try {
+      render(<CalendarView />);
+
+      const banner = screen.getByTestId('invalid-caregiver-banner');
+      expect(banner).toBeInTheDocument();
+      expect(banner).toHaveTextContent(
+        '2 visits have invalid caregiver records — these will fail EVV submission'
+      );
+
+      await user.click(screen.getByTestId('view-invalid-caregiver-visits-link'));
+
+      expect(screen.queryByTestId('calendar-event-visit-1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('calendar-event-visit-2')).toBeInTheDocument();
+      expect(screen.getByTestId('calendar-event-visit-3')).toBeInTheDocument();
+    } finally {
+      mockVisits[1]!.assignedCaregiverName = origName2;
+      mockVisits[2]!.assignedCaregiverName = origName3;
+    }
   });
 });

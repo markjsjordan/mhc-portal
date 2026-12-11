@@ -33,7 +33,7 @@ export { TemplateFamilyRepository } from './repository/template-family-repositor
 export { ServiceAuthorizationRepository } from './repository/service-authorization-repository.js';
 
 // Service
-export { CarePlanService } from './service/care-plan-service';
+export { CarePlanService, resolveWeekdayInTimeZone } from './service/care-plan-service';
 export { TemplateService } from './service/template.service';
 
 // Templates

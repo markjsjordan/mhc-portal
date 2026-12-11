@@ -103,6 +103,17 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
   }, [initialTasks]);
 
   useEffect(() => {
+    const isUnstartedVisit =
+      (visit.status === 'UNASSIGNED' || visit.status === 'SCHEDULED') &&
+      !visit.actualStartTime &&
+      !visit.actualEndTime;
+
+    if (isUnstartedVisit) {
+      setCompletion(null);
+      setLoading(false);
+      return;
+    }
+
     let active = true;
     const loadCompletion = async () => {
       setLoading(true);
@@ -125,7 +136,7 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
     return () => {
       active = false;
     };
-  }, [apiClient, visit.id]);
+  }, [apiClient, visit.id, visit.status, visit.actualStartTime, visit.actualEndTime]);
 
   const liveDurationMinutes = useMemo(() => {
     const start = Date.parse(timeIn);

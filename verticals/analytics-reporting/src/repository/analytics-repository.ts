@@ -31,6 +31,7 @@ export class AnalyticsRepository {
       WHERE organization_id = $1
         AND status = ANY($2)
         AND scheduled_date BETWEEN $3 AND $4
+        AND deleted_at IS NULL
     `;
     const params: unknown[] = [orgId, statuses, dateRange.startDate, dateRange.endDate];
 
@@ -256,7 +257,7 @@ export class AnalyticsRepository {
       SELECT COUNT(*) as count
       FROM caregivers
       WHERE organization_id = $1
-        AND employment_status = 'ACTIVE'
+        AND COALESCE(status, employment_status) = 'ACTIVE'
         AND deleted_at IS NULL
     `;
     const params: unknown[] = [orgId];
@@ -313,6 +314,27 @@ export class AnalyticsRepository {
 
     if (branchId) {
       query += ' AND $3 = ANY(branch_ids)';
+      params.push(branchId);
+    }
+
+    const result = await this.database.query(query, params);
+    return parseInt(result.rows[0]?.count as string) || 0;
+  }
+
+  /**
+   * Count total non-deleted clients (all statuses)
+   */
+  async countTotalClients(orgId: string, branchId?: string): Promise<number> {
+    let query = `
+      SELECT COUNT(*) as count
+      FROM clients
+      WHERE organization_id = $1
+        AND deleted_at IS NULL
+    `;
+    const params: unknown[] = [orgId];
+
+    if (branchId) {
+      query += ' AND branch_id = $2';
       params.push(branchId);
     }
 

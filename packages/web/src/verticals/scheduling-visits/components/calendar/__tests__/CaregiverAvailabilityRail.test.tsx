@@ -100,4 +100,52 @@ describe('CaregiverAvailabilityRail', () => {
 
     expect(mockClose).toHaveBeenCalledTimes(1);
   });
+
+  it('displays daily availability window, weekly capacity bar, and compliance status badge (wdvf3ae5c8)', () => {
+    const enrichedCaregivers = [
+      {
+        id: 'cg-1',
+        name: 'Helen Brown',
+        color: '#0D9488',
+        visitCount: 5,
+        scheduledHours: 10.5,
+        availabilityWindow: '08:00–16:00',
+        bookedHours: 32,
+        maxHoursPerWeek: 40,
+        overtimeRisk: false,
+        complianceStatus: 'COMPLIANT',
+      },
+      {
+        id: 'cg-2',
+        name: 'John Smith',
+        color: '#3B82F6',
+        visitCount: 2,
+        scheduledHours: 4.0,
+        availabilityWindow: 'PTO / Off',
+        isBlackout: true,
+        bookedHours: 42,
+        maxHoursPerWeek: 40,
+        overtimeRisk: true,
+        complianceStatus: 'NON_COMPLIANT',
+      },
+    ];
+
+    render(
+      <CaregiverAvailabilityRail
+        isOpen={true}
+        onClose={vi.fn()}
+        caregivers={enrichedCaregivers}
+        selectedCaregiverIds={[]}
+        onToggleCaregiver={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('rail-availability-window-cg-1')).toHaveTextContent('08:00–16:00');
+    expect(screen.getByTestId('rail-capacity-bar-cg-1')).toHaveTextContent('32 / 40 hrs');
+    expect(screen.getByTestId('rail-compliance-badge-cg-1')).toHaveTextContent('Compliant');
+
+    expect(screen.getByTestId('rail-availability-window-cg-2')).toHaveTextContent('PTO / Off');
+    expect(screen.getByTestId('rail-capacity-bar-cg-2')).toHaveTextContent('42 / 40 hrs');
+    expect(screen.getByTestId('rail-compliance-badge-cg-2')).toHaveTextContent('Non-Compliant');
+  });
 });

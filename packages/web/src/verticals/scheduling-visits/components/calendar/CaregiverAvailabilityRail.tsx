@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+/* eslint-disable @typescript-eslint/prefer-nullish-coalescing, sonarjs/no-nested-conditional */
+import React, { useState, useEffect } from 'react';
 import { ChevronRight, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 
@@ -10,6 +11,12 @@ export interface CaregiverCardItem {
   color: string;
   visitCount: number;
   scheduledHours: number;
+  availabilityWindow?: string | null;
+  isBlackout?: boolean;
+  bookedHours?: number;
+  maxHoursPerWeek?: number;
+  overtimeRisk?: boolean;
+  complianceStatus?: 'COMPLIANT' | 'EXPIRING_SOON' | 'NON_COMPLIANT' | string;
 }
 
 export interface CaregiverAvailabilityRailProps {
@@ -19,6 +26,7 @@ export interface CaregiverAvailabilityRailProps {
   selectedCaregiverIds: string[];
   onToggleCaregiver: (caregiverId: string) => void;
   onAssignVisitToCaregiver?: (visitId: string, caregiverId: string) => void;
+  onAllUnavailableChange?: (allUnavailable: boolean) => void;
   isLoading?: boolean;
 }
 
@@ -34,6 +42,21 @@ const getCompactCardBorderClass = (isDragOver: boolean, isSelected: boolean): st
   return 'border-gray-150 hover:bg-gray-50';
 };
 
+const getComplianceBadge = (status?: string): { label: string; className: string } | null => {
+  if (!status) return null;
+  const normalized = status.toUpperCase();
+  if (normalized === 'COMPLIANT') {
+    return { label: 'Compliant', className: 'bg-emerald-100 text-emerald-800' };
+  }
+  if (normalized === 'EXPIRING_SOON') {
+    return { label: 'Expiring Soon', className: 'bg-amber-100 text-amber-800' };
+  }
+  if (normalized === 'NON_COMPLIANT') {
+    return { label: 'Non-Compliant', className: 'bg-red-100 text-red-800' };
+  }
+  return { label: status, className: 'bg-gray-100 text-gray-700' };
+};
+
 export const CaregiverAvailabilityRail: React.FC<CaregiverAvailabilityRailProps> = ({
   isOpen,
   onClose,
@@ -41,10 +64,25 @@ export const CaregiverAvailabilityRail: React.FC<CaregiverAvailabilityRailProps>
   selectedCaregiverIds,
   onToggleCaregiver,
   onAssignVisitToCaregiver,
+  onAllUnavailableChange,
   isLoading = false,
 }) => {
   const [inactiveExpanded, setInactiveExpanded] = useState(false);
   const [dragOverCaregiverId, setDragOverCaregiverId] = useState<string | null>(null);
+
+  const allUnavailable =
+    !isLoading &&
+    caregivers.length > 0 &&
+    caregivers.every(
+      (cg) =>
+        Boolean(cg.isBlackout) ||
+        Boolean(cg.availabilityWindow?.includes('Off')) ||
+        cg.availabilityWindow === 'Unavailable'
+    );
+
+  useEffect(() => {
+    onAllUnavailableChange?.(allUnavailable);
+  }, [allUnavailable, onAllUnavailableChange]);
 
   if (!isOpen) {
     return null;
@@ -153,6 +191,60 @@ export const CaregiverAvailabilityRail: React.FC<CaregiverAvailabilityRailProps>
                       {cg.visitCount} {cg.visitCount === 1 ? 'visit' : 'visits'} |{' '}
                       {cg.scheduledHours.toFixed(1)} hrs
                     </div>
+                    {(cg.availabilityWindow || cg.complianceStatus) && (
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        {cg.availabilityWindow && (
+                          <span
+                            data-testid={`rail-availability-window-${cg.id}`}
+                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                              cg.isBlackout || cg.availabilityWindow.includes('Off')
+                                ? 'bg-red-100 text-red-700'
+                                : 'bg-blue-50 text-blue-700'
+                            }`}
+                          >
+                            {cg.availabilityWindow}
+                          </span>
+                        )}
+                        {(() => {
+                          const badge = getComplianceBadge(cg.complianceStatus);
+                          if (!badge) return null;
+                          return (
+                            <span
+                              data-testid={`rail-compliance-badge-${cg.id}`}
+                              className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${badge.className}`}
+                            >
+                              {badge.label}
+                            </span>
+                          );
+                        })()}
+                      </div>
+                    )}
+                    {cg.maxHoursPerWeek != null && cg.maxHoursPerWeek > 0 && (() => {
+                      const booked = cg.bookedHours ?? cg.scheduledHours;
+                      const pct = Math.min(100, Math.round((booked / cg.maxHoursPerWeek) * 100));
+                      const isOver = Boolean(cg.overtimeRisk) || booked > cg.maxHoursPerWeek;
+                      const barColor = isOver
+                        ? 'bg-red-500'
+                        : pct >= 85
+                          ? 'bg-amber-500'
+                          : 'bg-teal-500';
+                      return (
+                        <div className="mt-1.5" data-testid={`rail-capacity-bar-${cg.id}`}>
+                          <div className="flex items-center justify-between text-[10px] text-gray-500 mb-0.5">
+                            <span>Weekly capacity</span>
+                            <span className={isOver ? 'font-semibold text-red-700' : 'font-medium text-gray-700'}>
+                              {Number.isInteger(booked) ? booked : booked.toFixed(1)} / {cg.maxHoursPerWeek} hrs
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${barColor}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -204,6 +296,34 @@ export const CaregiverAvailabilityRail: React.FC<CaregiverAvailabilityRailProps>
                         </span>
                         <span className="text-[10px] text-gray-400">0 visits</span>
                       </div>
+                      {(cg.availabilityWindow || cg.complianceStatus) && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          {cg.availabilityWindow && (
+                            <span
+                              data-testid={`rail-availability-window-${cg.id}`}
+                              className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                                cg.isBlackout || cg.availabilityWindow.includes('Off')
+                                  ? 'bg-red-100 text-red-700'
+                                  : 'bg-blue-50 text-blue-700'
+                              }`}
+                            >
+                              {cg.availabilityWindow}
+                            </span>
+                          )}
+                          {(() => {
+                            const badge = getComplianceBadge(cg.complianceStatus);
+                            if (!badge) return null;
+                            return (
+                              <span
+                                data-testid={`rail-compliance-badge-${cg.id}`}
+                                className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${badge.className}`}
+                              >
+                                {badge.label}
+                              </span>
+                            );
+                          })()}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

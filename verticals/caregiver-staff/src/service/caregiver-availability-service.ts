@@ -35,6 +35,12 @@ export class SystemClock implements Clock {
   }
 }
 
+export interface BlackoutDateRange {
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  reason?: string;
+}
+
 export interface BookedVisitConflict {
   visitId: string;
   date: string; // YYYY-MM-DD
@@ -44,17 +50,45 @@ export interface BookedVisitConflict {
 
 export interface ResolvedAvailability {
   schedule: WeeklyAvailability;
+  templateSchedule?: WeeklyAvailability;
+  maxHoursPerWeek?: number | null;
+  blackoutDates?: BlackoutDateRange[];
   editable: boolean;
   cutoffAt: string; // ISO string
   conflicts: BookedVisitConflict[];
   version: number;
+  templateVersion?: number;
   source: 'OVERRIDE' | 'TEMPLATE';
+}
+
+export interface GetAvailabilityOptions {
+  bypassCutoff?: boolean;
 }
 
 export interface SaveAvailabilityInput {
   weekStart: string; // YYYY-MM-DD
   schedule: WeeklyAvailability;
   expectedVersion: number;
+}
+
+export interface CoordinatorSaveAvailabilityInput {
+  weekStart?: string; // YYYY-MM-DD
+  schedule?: WeeklyAvailability;
+  templateSchedule?: WeeklyAvailability;
+  maxHoursPerWeek?: number | null;
+  blackoutDates?: BlackoutDateRange[];
+  expectedVersion?: number;
+}
+
+export interface CoordinatorSaveAvailabilityResult {
+  schedule: WeeklyAvailability;
+  templateSchedule: WeeklyAvailability;
+  maxHoursPerWeek: number | null;
+  blackoutDates: BlackoutDateRange[];
+  version: number;
+  templateVersion: number;
+  source: 'OVERRIDE' | 'TEMPLATE';
+  before?: unknown;
 }
 
 export class AvailabilityCutoffError extends ConflictError {
@@ -95,6 +129,74 @@ const WEEKDAYS = [
 ] as const;
 
 type WeekdayKey = (typeof WEEKDAYS)[number];
+
+const EMPTY_WEEKLY_SCHEDULE: WeeklyAvailability = {
+  monday: { available: false },
+  tuesday: { available: false },
+  wednesday: { available: false },
+  thursday: { available: false },
+  friday: { available: false },
+  saturday: { available: false },
+  sunday: { available: false },
+};
+
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function toDateOnlyString(value: Date | string): string {
+  if (typeof value === 'string') {
+    return value.slice(0, 10);
+  }
+  return value.toISOString().slice(0, 10);
+}
+
+function normalizeBlackoutDates(
+  raw: Array<{ startDate: Date | string; endDate: Date | string; reason?: string }> | undefined
+): BlackoutDateRange[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw
+    .filter((item) => Boolean(item?.startDate && item?.endDate))
+    .map((item) => {
+      const range: BlackoutDateRange = {
+        startDate: toDateOnlyString(item.startDate),
+        endDate: toDateOnlyString(item.endDate),
+      };
+      if (item.reason !== undefined) {
+        range.reason = item.reason;
+      }
+      return range;
+    });
+}
+
+function isDateInBlackoutRanges(dateStr: string, blackoutDates: BlackoutDateRange[] | undefined): boolean {
+  if (!blackoutDates || blackoutDates.length === 0) {
+    return false;
+  }
+  return blackoutDates.some((range) => dateStr >= range.startDate && dateStr <= range.endDate);
+}
+
+function applyBlackoutDatesToWeekSchedule(
+  schedule: WeeklyAvailability,
+  weekStart: string,
+  blackoutDates: BlackoutDateRange[]
+): WeeklyAvailability {
+  if (blackoutDates.length === 0) {
+    return schedule;
+  }
+  const [year, month, day] = weekStart.split('-').map((v) => parseInt(v, 10)) as [number, number, number];
+  const baseUtc = Date.UTC(year, month - 1, day);
+  const resolved: WeeklyAvailability = { ...schedule };
+
+  for (let i = 0; i < WEEKDAYS.length; i++) {
+    const dayKey = WEEKDAYS[i]!;
+    const dateStr = new Date(baseUtc + i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    if (isDateInBlackoutRanges(dateStr, blackoutDates)) {
+      resolved[dayKey] = { available: false };
+    }
+  }
+  return resolved;
+}
 
 export class CaregiverAvailabilityService {
   private repository: CaregiverRepository;
@@ -314,12 +416,42 @@ export class CaregiverAvailabilityService {
   }
 
   /**
+   * Validate blackout date ranges (PTO / unavailable date spans)
+   */
+  public validateBlackoutDates(blackoutDates: BlackoutDateRange[]): void {
+    if (!Array.isArray(blackoutDates)) {
+      throw new ValidationError('blackoutDates must be an array');
+    }
+    for (const range of blackoutDates) {
+      if (!range || typeof range !== 'object') {
+        throw new ValidationError('Each blackout date entry must be an object');
+      }
+      if (!DATE_REGEX.test(range.startDate) || !DATE_REGEX.test(range.endDate)) {
+        throw new ValidationError(
+          `Blackout date range must use YYYY-MM-DD format (got ${range.startDate} to ${range.endDate})`
+        );
+      }
+      const start = new Date(`${range.startDate}T00:00:00Z`);
+      const end = new Date(`${range.endDate}T00:00:00Z`);
+      if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+        throw new ValidationError(`Invalid blackout date range: ${range.startDate} to ${range.endDate}`);
+      }
+      if (range.startDate > range.endDate) {
+        throw new ValidationError(
+          `Blackout startDate (${range.startDate}) must be on or before endDate (${range.endDate})`
+        );
+      }
+    }
+  }
+
+  /**
    * Get resolved availability for a caregiver
    */
   public async getAvailability(
     caregiverId: string,
     weekStart: string,
-    context: UserContext
+    context: UserContext,
+    options?: GetAvailabilityOptions
   ): Promise<ResolvedAvailability> {
     this.validateWeekStart(weekStart);
 
@@ -339,7 +471,7 @@ export class CaregiverAvailabilityService {
     const weekStartInstant = this.getWeekStartInstant(weekStart, timeZone);
     const cutoffAtInstant = new Date(weekStartInstant.getTime() - 24 * 60 * 60 * 1000);
     const now = this.clock.now();
-    const editable = now.getTime() < cutoffAtInstant.getTime();
+    const editable = options?.bypassCutoff ? true : now.getTime() < cutoffAtInstant.getTime();
 
     // Check for override
     const overrideRes = await this.database.query(
@@ -348,46 +480,87 @@ export class CaregiverAvailabilityService {
       [caregiverId, weekStart, caregiver.organizationId]
     );
 
-    let schedule: WeeklyAvailability;
+    const templateSchedule: WeeklyAvailability =
+      caregiver.availability?.schedule ?? EMPTY_WEEKLY_SCHEDULE;
+    const blackoutDates = normalizeBlackoutDates(caregiver.availability?.blackoutDates);
+
+    let rawSchedule: WeeklyAvailability;
     let version = caregiver.version;
     let source: 'OVERRIDE' | 'TEMPLATE' = 'TEMPLATE';
 
     if (overrideRes.rows.length > 0) {
       const row = overrideRes.rows[0]!;
-      schedule = typeof row['schedule'] === 'string' ? JSON.parse(row['schedule']) : row['schedule'];
+      rawSchedule = typeof row['schedule'] === 'string' ? JSON.parse(row['schedule']) : row['schedule'];
       version = Number(row['version'] ?? 1);
       source = 'OVERRIDE';
     } else {
-      schedule = caregiver.availability?.schedule ?? {
-        monday: { available: false },
-        tuesday: { available: false },
-        wednesday: { available: false },
-        thursday: { available: false },
-        friday: { available: false },
-        saturday: { available: false },
-        sunday: { available: false },
-      };
+      rawSchedule = templateSchedule;
     }
+
+    const schedule = applyBlackoutDatesToWeekSchedule(rawSchedule, weekStart, blackoutDates);
 
     return {
       schedule,
+      templateSchedule,
+      maxHoursPerWeek: caregiver.maxHoursPerWeek ?? null,
+      blackoutDates,
       editable,
       cutoffAt: cutoffAtInstant.toISOString(),
       conflicts: [],
       version,
+      templateVersion: caregiver.version,
       source,
     };
   }
 
   /**
-   * Query booked visits that conflict with proposed schedule
+   * Get coordinator/admin view of caregiver availability (supports optional weekStart; bypasses cutoff)
+   */
+  public async getCoordinatorAvailability(
+    caregiverId: string,
+    weekStart: string | undefined,
+    context: UserContext
+  ): Promise<ResolvedAvailability> {
+    if (weekStart) {
+      return this.getAvailability(caregiverId, weekStart, context, { bypassCutoff: true });
+    }
+
+    const caregiver = await this.repository.findById(caregiverId);
+    if (!caregiver) {
+      throw new NotFoundError(`Caregiver not found: ${caregiverId}`);
+    }
+    if (context.organizationId && caregiver.organizationId !== context.organizationId) {
+      throw new NotFoundError(`Caregiver not found: ${caregiverId}`);
+    }
+
+    const templateSchedule: WeeklyAvailability =
+      caregiver.availability?.schedule ?? EMPTY_WEEKLY_SCHEDULE;
+    const blackoutDates = normalizeBlackoutDates(caregiver.availability?.blackoutDates);
+
+    return {
+      schedule: templateSchedule,
+      templateSchedule,
+      maxHoursPerWeek: caregiver.maxHoursPerWeek ?? null,
+      blackoutDates,
+      editable: true,
+      cutoffAt: this.clock.now().toISOString(),
+      conflicts: [],
+      version: caregiver.version,
+      templateVersion: caregiver.version,
+      source: 'TEMPLATE',
+    };
+  }
+
+  /**
+   * Query booked visits that conflict with proposed schedule or blackout dates
    */
   public async findVisitConflicts(
     caregiverId: string,
     organizationId: string,
     proposedSchedule: WeeklyAvailability,
     timeZone: string,
-    weekStartStr?: string
+    weekStartStr?: string,
+    blackoutDates?: BlackoutDateRange[]
   ): Promise<BookedVisitConflict[]> {
     let query = `
       SELECT id, scheduled_date, scheduled_start_time, scheduled_end_time, timezone
@@ -420,7 +593,11 @@ export class CaregiverAvailabilityService {
 
     for (const row of visitsRes.rows) {
       const visitId = String(row['id']);
-      const scheduledDate = String(row['scheduled_date']).slice(0, 10);
+      const rawScheduledDate = row['scheduled_date'];
+      const scheduledDate =
+        rawScheduledDate instanceof Date
+          ? rawScheduledDate.toISOString().slice(0, 10)
+          : String(rawScheduledDate).slice(0, 10);
       const startTimeStr = String(row['scheduled_start_time']).slice(0, 5);
       const endTimeStr = String(row['scheduled_end_time']).slice(0, 5);
       const visitTz = (row['timezone'] as string) || timeZone;
@@ -438,7 +615,8 @@ export class CaregiverAvailabilityService {
       const localEnd = this.getLocalDayAndTime(visitEndUtc, timeZone);
 
       const daySched = proposedSchedule[localStart.weekday];
-      const covered = this.isVisitCovered(localStart.time, localEnd.time, daySched);
+      const inBlackout = isDateInBlackoutRanges(localStart.date, blackoutDates);
+      const covered = !inBlackout && this.isVisitCovered(localStart.time, localEnd.time, daySched);
 
       if (!covered) {
         conflicts.push({
@@ -459,7 +637,8 @@ export class CaregiverAvailabilityService {
   public async saveAvailabilityOverride(
     caregiverId: string,
     input: SaveAvailabilityInput,
-    context: UserContext
+    context: UserContext,
+    options?: GetAvailabilityOptions
   ): Promise<{ version: number; schedule: WeeklyAvailability; before?: unknown }> {
     this.validateWeekStart(input.weekStart);
     this.validateSchedule(input.schedule);
@@ -478,16 +657,20 @@ export class CaregiverAvailabilityService {
       caregiver.organizationId
     );
 
-    // Cutoff check: 00:00 on weekStart in caregiver timezone - 24 hours
-    const weekStartInstant = this.getWeekStartInstant(input.weekStart, timeZone);
-    const cutoffAtInstant = new Date(weekStartInstant.getTime() - 24 * 60 * 60 * 1000);
-    const now = this.clock.now();
+    // Cutoff check: 00:00 on weekStart in caregiver timezone - 24 hours (bypassed for coordinators/admins)
+    if (!options?.bypassCutoff) {
+      const weekStartInstant = this.getWeekStartInstant(input.weekStart, timeZone);
+      const cutoffAtInstant = new Date(weekStartInstant.getTime() - 24 * 60 * 60 * 1000);
+      const now = this.clock.now();
 
-    if (now.getTime() >= cutoffAtInstant.getTime()) {
-      throw new AvailabilityCutoffError(
-        `Availability edit cutoff passed for week ${input.weekStart} (cutoff was ${cutoffAtInstant.toISOString()})`
-      );
+      if (now.getTime() >= cutoffAtInstant.getTime()) {
+        throw new AvailabilityCutoffError(
+          `Availability edit cutoff passed for week ${input.weekStart} (cutoff was ${cutoffAtInstant.toISOString()})`
+        );
+      }
     }
+
+    const blackoutDates = normalizeBlackoutDates(caregiver.availability?.blackoutDates);
 
     // Check conflicts with booked visits in this week
     const conflicts = await this.findVisitConflicts(
@@ -495,7 +678,8 @@ export class CaregiverAvailabilityService {
       caregiver.organizationId,
       input.schedule,
       timeZone,
-      input.weekStart
+      input.weekStart,
+      blackoutDates
     );
 
     if (conflicts.length > 0) {
@@ -570,6 +754,238 @@ export class CaregiverAvailabilityService {
         version: nextVersion,
         schedule: input.schedule,
         before: beforeSchedule,
+      };
+    });
+  }
+
+  /**
+   * Save caregiver availability from a coordinator/admin endpoint.
+   * Supports updating recurring template (`templateSchedule`), per-week override (`weekStart` + `schedule`),
+   * `maxHoursPerWeek`, and `blackoutDates` (PTO). Bypasses the 24h pre-week caregiver self-service cutoff.
+   */
+  public async saveCoordinatorAvailability(
+    caregiverId: string,
+    input: CoordinatorSaveAvailabilityInput,
+    context: UserContext
+  ): Promise<CoordinatorSaveAvailabilityResult> {
+    const hasOverride = input.schedule !== undefined;
+    const hasTemplate = input.templateSchedule !== undefined;
+    const hasMaxHours = input.maxHoursPerWeek !== undefined;
+    const hasBlackout = input.blackoutDates !== undefined;
+
+    if (!hasOverride && !hasTemplate && !hasMaxHours && !hasBlackout) {
+      throw new ValidationError(
+        'At least one of schedule, templateSchedule, maxHoursPerWeek, or blackoutDates must be provided'
+      );
+    }
+
+    if (hasOverride) {
+      if (!input.weekStart) {
+        throw new ValidationError('weekStart is required when updating per-week schedule override');
+      }
+      this.validateWeekStart(input.weekStart);
+      this.validateSchedule(input.schedule!);
+    } else if (input.weekStart) {
+      this.validateWeekStart(input.weekStart);
+    }
+
+    if (hasTemplate) {
+      this.validateSchedule(input.templateSchedule!);
+    }
+
+    if (hasMaxHours && input.maxHoursPerWeek !== null) {
+      if (
+        typeof input.maxHoursPerWeek !== 'number' ||
+        !Number.isFinite(input.maxHoursPerWeek) ||
+        input.maxHoursPerWeek < 0 ||
+        input.maxHoursPerWeek > 168
+      ) {
+        throw new ValidationError('maxHoursPerWeek must be a number between 0 and 168');
+      }
+    }
+
+    if (hasBlackout) {
+      this.validateBlackoutDates(input.blackoutDates!);
+    }
+
+    const caregiver = await this.repository.findById(caregiverId);
+    if (!caregiver) {
+      throw new NotFoundError(`Caregiver not found: ${caregiverId}`);
+    }
+    if (context.organizationId && caregiver.organizationId !== context.organizationId) {
+      throw new NotFoundError(`Caregiver not found: ${caregiverId}`);
+    }
+
+    const timeZone = await this.getEffectiveTimezone(
+      caregiver.timezone,
+      caregiver.organizationId
+    );
+
+    const existingBlackoutDates = normalizeBlackoutDates(caregiver.availability?.blackoutDates);
+    const effectiveBlackoutDates = hasBlackout ? input.blackoutDates! : existingBlackoutDates;
+    const existingTemplateSchedule: WeeklyAvailability =
+      caregiver.availability?.schedule ?? EMPTY_WEEKLY_SCHEDULE;
+    const effectiveTemplateSchedule = hasTemplate ? input.templateSchedule! : existingTemplateSchedule;
+
+    // Conflict checks (coordinators/admins bypass 24h cutoff, but booked visit conflicts still apply)
+    if (hasOverride && input.weekStart) {
+      const overrideConflicts = await this.findVisitConflicts(
+        caregiverId,
+        caregiver.organizationId,
+        input.schedule!,
+        timeZone,
+        input.weekStart,
+        effectiveBlackoutDates
+      );
+      if (overrideConflicts.length > 0) {
+        throw new AvailabilityConflictError(overrideConflicts);
+      }
+    }
+
+    if (hasTemplate || hasBlackout) {
+      const futureConflicts = await this.findVisitConflicts(
+        caregiverId,
+        caregiver.organizationId,
+        effectiveTemplateSchedule,
+        timeZone,
+        undefined,
+        effectiveBlackoutDates
+      );
+      if (futureConflicts.length > 0) {
+        throw new AvailabilityConflictError(futureConflicts);
+      }
+    }
+
+    return await this.database.transaction(async (client) => {
+      const lockRes = await client.query(
+        'SELECT id, version, availability, max_hours_per_week FROM caregivers WHERE id = $1 AND organization_id = $2 FOR UPDATE',
+        [caregiverId, caregiver.organizationId]
+      );
+      if (lockRes.rows.length === 0) {
+        throw new NotFoundError(`Caregiver not found: ${caregiverId}`);
+      }
+
+      const lockedRow = lockRes.rows[0]!;
+      let caregiverVersion = Number(lockedRow['version'] ?? caregiver.version ?? 1);
+      const rawAvailability =
+        typeof lockedRow['availability'] === 'string'
+          ? JSON.parse(lockedRow['availability'])
+          : (lockedRow['availability'] as Record<string, unknown> | null) ?? {};
+
+      const beforeState = {
+        templateSchedule: existingTemplateSchedule,
+        maxHoursPerWeek: caregiver.maxHoursPerWeek ?? null,
+        blackoutDates: existingBlackoutDates,
+      };
+
+      const updatedMaxHours = hasMaxHours
+        ? input.maxHoursPerWeek ?? null
+        : (caregiver.maxHoursPerWeek ?? null);
+
+      const updatesCaregiverRecord = hasTemplate || hasMaxHours || hasBlackout;
+      if (updatesCaregiverRecord) {
+        if (!hasOverride && input.expectedVersion !== undefined && input.expectedVersion !== caregiverVersion) {
+          throw new VersionMismatchError(
+            `Version mismatch: expected version ${input.expectedVersion}, but found version ${caregiverVersion}`
+          );
+        }
+
+        const nextAvailability = {
+          ...rawAvailability,
+          schedule: effectiveTemplateSchedule,
+          blackoutDates: effectiveBlackoutDates,
+          lastUpdated: this.clock.now().toISOString(),
+        };
+
+        caregiverVersion += 1;
+        await client.query(
+          `UPDATE caregivers
+           SET availability = $1, max_hours_per_week = $2, version = $3, updated_by = $4, updated_at = NOW()
+           WHERE id = $5 AND organization_id = $6`,
+          [
+            JSON.stringify(nextAvailability),
+            updatedMaxHours,
+            caregiverVersion,
+            context.userId,
+            caregiverId,
+            caregiver.organizationId,
+          ]
+        );
+      }
+
+      let finalVersion = caregiverVersion;
+      let resolvedSchedule = effectiveTemplateSchedule;
+      let source: 'OVERRIDE' | 'TEMPLATE' = 'TEMPLATE';
+
+      if (hasOverride && input.weekStart) {
+        const existingOverride = await client.query(
+          `SELECT id, schedule, version FROM caregiver_availability_overrides
+           WHERE caregiver_id = $1 AND week_start = $2 AND organization_id = $3 AND deleted_at IS NULL FOR UPDATE`,
+          [caregiverId, input.weekStart, caregiver.organizationId]
+        );
+
+        const currentOverrideVersion =
+          existingOverride.rows.length > 0
+            ? Number(existingOverride.rows[0]!['version'] ?? 1)
+            : Number(lockedRow['version'] ?? caregiver.version ?? 1);
+
+        if (input.expectedVersion !== undefined && input.expectedVersion !== currentOverrideVersion) {
+          throw new VersionMismatchError(
+            `Version mismatch: expected version ${input.expectedVersion}, but found version ${currentOverrideVersion}`
+          );
+        }
+
+        const nextOverrideVersion = currentOverrideVersion + 1;
+        if (existingOverride.rows.length > 0) {
+          const overrideId = existingOverride.rows[0]!['id'];
+          await client.query(
+            `UPDATE caregiver_availability_overrides
+             SET schedule = $1, version = $2, updated_by = $3, updated_at = NOW()
+             WHERE id = $4`,
+            [JSON.stringify(input.schedule), nextOverrideVersion, context.userId, overrideId]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO caregiver_availability_overrides (
+               id, organization_id, caregiver_id, week_start, schedule, version, created_by, updated_by, created_at, updated_at
+             ) VALUES (
+               gen_random_uuid(), $1, $2, $3, $4, $5, $6, $6, NOW(), NOW()
+             )`,
+            [
+              caregiver.organizationId,
+              caregiverId,
+              input.weekStart,
+              JSON.stringify(input.schedule),
+              nextOverrideVersion,
+              context.userId,
+            ]
+          );
+        }
+
+        finalVersion = nextOverrideVersion;
+        resolvedSchedule = applyBlackoutDatesToWeekSchedule(
+          input.schedule!,
+          input.weekStart,
+          effectiveBlackoutDates
+        );
+        source = 'OVERRIDE';
+      } else if (input.weekStart) {
+        resolvedSchedule = applyBlackoutDatesToWeekSchedule(
+          effectiveTemplateSchedule,
+          input.weekStart,
+          effectiveBlackoutDates
+        );
+      }
+
+      return {
+        schedule: resolvedSchedule,
+        templateSchedule: effectiveTemplateSchedule,
+        maxHoursPerWeek: updatedMaxHours,
+        blackoutDates: effectiveBlackoutDates,
+        version: finalVersion,
+        templateVersion: caregiverVersion,
+        source,
+        before: beforeState,
       };
     });
   }
