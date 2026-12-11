@@ -1,12 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import React from 'react';
 import { VisitCard } from '../VisitCard';
 import type { Visit } from '../../types';
-
-vi.mock('react-router-dom', () => ({
-  useNavigate: () => vi.fn(),
-}));
 
 const baseVisit: Visit = {
   id: 'visit-1',
@@ -41,9 +38,41 @@ const baseVisit: Visit = {
   updatedAt: '2026-10-01T00:00:00Z',
 };
 
+const BASE_VISIT: Visit = {
+  id: 'visit-1',
+  visitNumber: 'VST-001',
+  organizationId: 'org-1',
+  clientId: 'client-1',
+  clientFirstName: 'Jane',
+  clientLastName: 'Doe',
+  serviceTypeId: 'svc-1',
+  serviceTypeName: 'Personal Care',
+  visitType: 'REGULAR',
+  scheduledDate: '2026-06-15',
+  scheduledStartTime: '09:00',
+  scheduledEndTime: '11:00',
+  scheduledDuration: 120,
+  status: 'SCHEDULED',
+  address: {
+    line1: '123 Main St',
+    city: 'Austin',
+    state: 'TX',
+    postalCode: '78701',
+  },
+  isEvvRequired: true,
+  isUrgent: false,
+  isPriority: false,
+  createdAt: new Date('2026-06-01T00:00:00Z'),
+  updatedAt: new Date('2026-06-01T00:00:00Z'),
+};
+
 describe('VisitCard placeholder caregiver flagging (wdvf3aec1t)', () => {
   it('renders red "Invalid record" badge when assignedCaregiverName is "Care Giver"', () => {
-    render(<VisitCard visit={{ ...baseVisit, assignedCaregiverName: 'Care Giver' }} />);
+    render(
+      <MemoryRouter>
+        <VisitCard visit={{ ...baseVisit, assignedCaregiverName: 'Care Giver' }} />
+      </MemoryRouter>
+    );
 
     const badge = screen.getByTestId('invalid-caregiver-badge');
     expect(badge).toBeInTheDocument();
@@ -54,7 +83,9 @@ describe('VisitCard placeholder caregiver flagging (wdvf3aec1t)', () => {
   it('renders "Invalid record" badge for case-insensitive placeholder variants', () => {
     for (const placeholder of ['caregiver', 'Caregiver Name', 'CARE GIVER', 'caregiver name']) {
       const { unmount } = render(
-        <VisitCard visit={{ ...baseVisit, assignedCaregiverName: placeholder }} />
+        <MemoryRouter>
+          <VisitCard visit={{ ...baseVisit, assignedCaregiverName: placeholder }} />
+        </MemoryRouter>
       );
       expect(screen.getByTestId('invalid-caregiver-badge')).toHaveTextContent('Invalid record');
       unmount();
@@ -62,7 +93,11 @@ describe('VisitCard placeholder caregiver flagging (wdvf3aec1t)', () => {
   });
 
   it('renders "Invalid record" badge in compact mode for placeholder caregiver', () => {
-    render(<VisitCard visit={{ ...baseVisit, assignedCaregiverName: 'Care Giver' }} compact />);
+    render(
+      <MemoryRouter>
+        <VisitCard visit={{ ...baseVisit, assignedCaregiverName: 'Care Giver' }} compact />
+      </MemoryRouter>
+    );
 
     const badge = screen.getByTestId('invalid-caregiver-badge');
     expect(badge).toBeInTheDocument();
@@ -70,8 +105,57 @@ describe('VisitCard placeholder caregiver flagging (wdvf3aec1t)', () => {
   });
 
   it('does not render "Invalid record" badge for a valid caregiver name', () => {
-    render(<VisitCard visit={{ ...baseVisit, assignedCaregiverName: 'Jane Doe' }} />);
+    render(
+      <MemoryRouter>
+        <VisitCard visit={{ ...baseVisit, assignedCaregiverName: 'Jane Doe' }} />
+      </MemoryRouter>
+    );
 
     expect(screen.queryByTestId('invalid-caregiver-badge')).not.toBeInTheDocument();
+  });
+});
+
+describe('VisitCard', () => {
+  it('shows Assign Caregiver button when visit is unassigned and fires onAssignCaregiver', () => {
+    const onAssignCaregiver = vi.fn();
+    const onClick = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <VisitCard
+          visit={BASE_VISIT}
+          onClick={onClick}
+          onAssignCaregiver={onAssignCaregiver}
+        />
+      </MemoryRouter>
+    );
+
+    const assignBtn = screen.getByTestId('assign-caregiver-btn');
+    expect(assignBtn).toBeInTheDocument();
+    expect(assignBtn).toHaveTextContent('Assign Caregiver');
+
+    fireEvent.click(assignBtn);
+    expect(onAssignCaregiver).toHaveBeenCalledTimes(1);
+    expect(onAssignCaregiver).toHaveBeenCalledWith(BASE_VISIT);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('hides Assign Caregiver button when visit is assigned', () => {
+    const assignedVisit: Visit = {
+      ...BASE_VISIT,
+      status: 'ASSIGNED',
+      assignedCaregiverId: 'cg-1',
+      caregiverFirstName: 'Maria',
+      caregiverLastName: 'Garcia',
+    };
+
+    render(
+      <MemoryRouter>
+        <VisitCard visit={assignedVisit} />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByTestId('assign-caregiver-btn')).not.toBeInTheDocument();
+    expect(screen.getByTestId('visit-caregiver-status')).toHaveTextContent('Maria Garcia');
   });
 });

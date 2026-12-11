@@ -39,8 +39,15 @@ import {
   SelectValue,
 } from '@/components/ui/select.js';
 import { CreateVisitModal } from '@/core/components/forms/CreateVisitModal';
-import { useVisits } from '../hooks/useVisits';
-import { VisitCard, SummaryCard, VisitFilters } from '../components';
+import { useVisits, useCaregiverAvailability } from '../hooks/useVisits';
+import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
+import {
+  VisitCard,
+  SummaryCard,
+  VisitFilters,
+  AssignCaregiverDrawer,
+  type AssignableCaregiver,
+} from '../components';
 import { VISIT_TYPES } from '../config/visitTypeConfig';
 import type { VisitSearchFilters, Visit, VisitType } from '../types';
 import { VISIT_STATUS_LABELS, VISIT_TYPE_LABELS, isVisitUnassigned } from '../types';
@@ -102,6 +109,26 @@ export const VisitList: React.FC = () => {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedVisitType, setSelectedVisitType] = useState<VisitType>('REGULAR');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [assignDrawerVisit, setAssignDrawerVisit] = useState<Visit | null>(null);
+
+  const { data: caregiversResult } = useCaregivers({}, 1, 100);
+  const assignDate = useMemo(
+    () => (assignDrawerVisit ? new Date(assignDrawerVisit.scheduledDate) : new Date()),
+    [assignDrawerVisit]
+  );
+  const { data: caregiverAvailability } = useCaregiverAvailability(assignDate);
+  const assignableCaregivers: AssignableCaregiver[] = useMemo(() => {
+    const availIds =
+      caregiverAvailability && caregiverAvailability.length > 0
+        ? new Set(caregiverAvailability.map((c) => c.caregiver_id))
+        : null;
+    return (caregiversResult?.items ?? []).map((cg) => ({
+      id: cg.id,
+      name: `${cg.firstName} ${cg.lastName}`,
+      role: cg.role,
+      availableToday: availIds === null || availIds.has(cg.id),
+    }));
+  }, [caregiversResult, caregiverAvailability]);
 
   const handleOpenCreateModal = (type: VisitType = 'REGULAR') => {
     setSelectedVisitType(type);
@@ -730,6 +757,7 @@ export const VisitList: React.FC = () => {
                 key={visit.id}
                 visit={visit}
                 compact={viewMode === 'list'}
+                onAssignCaregiver={setAssignDrawerVisit}
               />
             ))}
           </div>
@@ -832,6 +860,32 @@ export const VisitList: React.FC = () => {
         onClose={() => setIsCreateModalOpen(false)}
         initialVisitType={selectedVisitType}
         onSuccess={() => {
+          void refetch();
+        }}
+      />
+
+      <AssignCaregiverDrawer
+        open={assignDrawerVisit !== null}
+        visit={
+          assignDrawerVisit
+            ? {
+                id: assignDrawerVisit.id,
+                clientName:
+                  assignDrawerVisit.clientFirstName && assignDrawerVisit.clientLastName
+                    ? `${assignDrawerVisit.clientFirstName} ${assignDrawerVisit.clientLastName}`
+                    : 'Client',
+                scheduledDate:
+                  typeof assignDrawerVisit.scheduledDate === 'string'
+                    ? assignDrawerVisit.scheduledDate.split('T')[0]
+                    : assignDrawerVisit.scheduledDate.toISOString().split('T')[0],
+                startTime: assignDrawerVisit.scheduledStartTime,
+                endTime: assignDrawerVisit.scheduledEndTime,
+              }
+            : null
+        }
+        caregivers={assignableCaregivers}
+        onClose={() => setAssignDrawerVisit(null)}
+        onAssigned={() => {
           void refetch();
         }}
       />

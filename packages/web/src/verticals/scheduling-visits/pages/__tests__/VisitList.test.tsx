@@ -8,12 +8,23 @@ import { isVisitUnassigned, type Visit } from '../../types';
 let mockVisitsData: Visit[] = [];
 
 vi.mock('../../hooks/useVisits', () => ({
-  useVisitApi: () => ({}),
+  useVisitApi: () => ({ assignCaregiver: vi.fn() }),
   useVisits: () => ({
     data: mockVisitsData,
     isLoading: false,
     error: null,
     refetch: vi.fn(),
+  }),
+  useCaregiverAvailability: () => ({
+    data: [],
+    isLoading: false,
+  }),
+}));
+
+vi.mock('@/verticals/caregivers/hooks/useCaregivers', () => ({
+  useCaregivers: () => ({
+    data: { items: [], total: 0 },
+    isLoading: false,
   }),
 }));
 

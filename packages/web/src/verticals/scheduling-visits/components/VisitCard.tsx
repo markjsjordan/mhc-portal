@@ -1,18 +1,25 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, Clock, MapPin, User, AlertCircle, ChevronRight } from 'lucide-react';
+import { Calendar, Clock, MapPin, User, AlertCircle, ChevronRight, UserPlus } from 'lucide-react';
 import type { Visit } from '../types';
 import { VISIT_STATUS_LABELS, VISIT_STATUS_COLORS, hasInvalidCaregiverRecord } from '../types';
 import { getVisitTypeConfig } from '../config/visitTypeConfig';
 import { formatCalendarDate } from '@/core/utils';
+import { Button } from '@/components/ui/button.js';
 
 interface VisitCardProps {
   visit: Visit;
   compact?: boolean;
   onClick?: () => void;
+  onAssignCaregiver?: (visit: Visit) => void;
 }
 
-export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, onClick }) => {
+export const VisitCard: React.FC<VisitCardProps> = ({
+  visit,
+  compact = false,
+  onClick,
+  onAssignCaregiver,
+}) => {
   const navigate = useNavigate();
   const statusColor = VISIT_STATUS_COLORS[visit.status];
   const isUrgent = visit.isUrgent || visit.isPriority;
@@ -20,6 +27,20 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
 
   const visitConfig = getVisitTypeConfig(visit.visitType);
   const TypeIcon = visitConfig.icon;
+
+  const isUnassigned =
+    !visit.assignedCaregiverId &&
+    visit.status !== 'CANCELLED' &&
+    visit.status !== 'COMPLETED';
+
+  const handleAssignClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (onAssignCaregiver) {
+      onAssignCaregiver(visit);
+    } else {
+      Promise.resolve(navigate(`/scheduling/visits/${visit.id}`)).catch(() => {});
+    }
+  };
 
   const handleCardClick = () => {
     if (onClick) {
@@ -122,6 +143,19 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
               <span className="text-gray-400 ml-1">({visit.scheduledDuration} min)</span>
             )}
           </div>
+          {isUnassigned && (
+            <Button
+              type="button"
+              size="xs"
+              data-testid="assign-caregiver-btn"
+              onClick={handleAssignClick}
+              onKeyDown={(e) => e.stopPropagation()}
+              className="flex-shrink-0"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Assign Caregiver
+            </Button>
+          )}
           <span className={getStatusBadgeClasses()}>
             {VISIT_STATUS_LABELS[visit.status]}
           </span>
@@ -211,30 +245,45 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
           </div>
 
           {/* Caregiver */}
-          <div className="flex items-center gap-1.5 text-gray-600 min-w-0 flex-wrap">
-            <User className="h-3.5 w-3.5 mr-0.5 text-gray-400 flex-shrink-0" />
-            {visit.assignedCaregiverId ? (
-              <span
-                data-testid="visit-caregiver-status"
-                className="text-gray-700 font-medium truncate"
+          <div className="flex items-center justify-between gap-2 text-gray-600 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+              <User className="h-3.5 w-3.5 mr-0.5 text-gray-400 flex-shrink-0" />
+              {visit.assignedCaregiverId ? (
+                <span
+                  data-testid="visit-caregiver-status"
+                  className="text-gray-700 font-medium truncate"
+                >
+                  {getCaregiverName() ?? 'Caregiver Assigned'}
+                </span>
+              ) : (
+                <span
+                  data-testid="visit-caregiver-status"
+                  className="text-amber-700 font-medium bg-amber-50 px-1.5 py-0.2 rounded text-[11px]"
+                >
+                  Unassigned
+                </span>
+              )}
+              {hasInvalidCaregiver && (
+                <span
+                  data-testid="invalid-caregiver-badge"
+                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200 flex-shrink-0"
+                >
+                  Invalid record
+                </span>
+              )}
+            </div>
+            {isUnassigned && (
+              <Button
+                type="button"
+                size="xs"
+                data-testid="assign-caregiver-btn"
+                onClick={handleAssignClick}
+                onKeyDown={(e) => e.stopPropagation()}
+                className="flex-shrink-0"
               >
-                {getCaregiverName() ?? 'Caregiver Assigned'}
-              </span>
-            ) : (
-              <span
-                data-testid="visit-caregiver-status"
-                className="text-amber-700 font-medium bg-amber-50 px-1.5 py-0.2 rounded text-[11px]"
-              >
-                Unassigned
-              </span>
-            )}
-            {hasInvalidCaregiver && (
-              <span
-                data-testid="invalid-caregiver-badge"
-                className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200 flex-shrink-0"
-              >
-                Invalid record
-              </span>
+                <UserPlus className="h-3.5 w-3.5" />
+                Assign Caregiver
+              </Button>
             )}
           </div>
         </div>
