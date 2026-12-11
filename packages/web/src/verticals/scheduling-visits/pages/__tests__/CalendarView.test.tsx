@@ -232,6 +232,8 @@ vi.mock('react-big-calendar/lib/addons/dragAndDrop', () => ({
 describe('CalendarView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCalendarVisitsData = mockVisits;
+    mockCalendarVisitsLoading = false;
     mockAuthUser = { id: 'user-1', roles: ['COORDINATOR', 'ADMINISTRATOR'] };
     mockMyCaregiverId = undefined;
   });
@@ -554,5 +556,46 @@ describe('CalendarView', () => {
     } finally {
       mockCalendarVisitsData = mockVisits;
     }
+  });
+
+  it('renders KPI chips in priority order: Unassigned, In Progress, Weekly/Today, Completed, Needs Review (wdvf3aec1v)', () => {
+    render(<CalendarView />);
+
+    const kpiRegion = screen.getByRole('region', { name: 'Visit summary metrics' });
+    const buttons = Array.from(kpiRegion.querySelectorAll('button[data-testid^="kpi-"]'));
+    const testIds = buttons.map((btn) => btn.getAttribute('data-testid'));
+
+    expect(testIds).toEqual([
+      'kpi-unassigned',
+      'kpi-in-progress',
+      'kpi-weekly',
+      'kpi-completed',
+      'kpi-needs-review',
+    ]);
+  });
+
+  it('applies amber tint to Unassigned chip when count > 0 and primary blue/green tokens to Weekly and Completed chips (wdvf3aec1v)', () => {
+    render(<CalendarView />);
+
+    const unassignedChip = screen.getByTestId('kpi-unassigned');
+    expect(unassignedChip.className).toContain('bg-[#FFF3BF]');
+    expect(unassignedChip.className).toContain('text-[#E67700]');
+
+    const weeklyChip = screen.getByTestId('kpi-weekly');
+    expect(weeklyChip.className).toContain('bg-[#3B5BDB]');
+
+    const completedChip = screen.getByTestId('kpi-completed');
+    expect(completedChip.className).toContain('bg-[#D3F9D8]');
+    expect(completedChip.className).toContain('text-[#2F9E44]');
+  });
+
+  it('renders Unassigned chip without amber tint when count is 0 (wdvf3aec1v)', () => {
+    mockCalendarVisitsData = mockVisits.filter((v) => v.status !== 'UNASSIGNED');
+    render(<CalendarView />);
+
+    const unassignedChip = screen.getByTestId('kpi-unassigned');
+    expect(unassignedChip).toHaveTextContent('0 Unassigned');
+    expect(unassignedChip.className).not.toContain('bg-[#FFF3BF]');
+    expect(unassignedChip.className).toContain('text-muted-foreground');
   });
 });
