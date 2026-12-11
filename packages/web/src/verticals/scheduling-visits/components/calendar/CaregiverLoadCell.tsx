@@ -82,6 +82,7 @@ export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
       variant="ghost"
       onClick={onClick}
       aria-label={ariaLabel}
+      title={ariaLabel}
       style={{
         width: '100%',
         minHeight: '44px',
@@ -91,6 +92,8 @@ export const CaregiverLoadCell: React.FC<CaregiverLoadCellProps> = ({
         alignItems: 'center',
         justifyContent: 'center',
         gap: '4px',
+        overflow: 'visible',
+        whiteSpace: 'nowrap',
         background: cellBackground,
         border: availabilityBadge === 'PTO' ? '1px solid #fecaca' : '1px solid #e5e7eb',
         borderRadius: '6px',

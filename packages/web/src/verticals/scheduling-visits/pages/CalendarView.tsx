@@ -35,6 +35,13 @@ import {
 } from '../utils/availability-overlay.js';
 import { isVisitUnassigned, hasInvalidCaregiverRecord } from '../types';
 import { computeVisitMetrics } from '../utils/visit-metrics.js';
+import {
+  getCaregiverInitials,
+  getCaregiverBadgeColor,
+  formatHourRange,
+  formatTruncatedVisitId,
+  shouldShowInlineTimeRange,
+} from '../utils/calendar-event-helpers.js';
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
 import { useMyCaregiverId } from '@/verticals/caregivers/hooks/useMyCaregiverId';
 import { useAuth } from '@/core/hooks';
@@ -108,8 +115,9 @@ interface CalendarEvent {
 }
 
 // Custom Event Component with tooltip and icon
-interface CustomEventProps extends EventProps<CalendarEvent> {
+export interface CustomEventProps extends EventProps<CalendarEvent> {
   densityMode: DensityMode;
+  caregiverColorMap?: Map<string, string>;
 }
 
 const VisitTypeIconRenderer: React.FC<{ serviceTypeName: string; className?: string }> = ({
@@ -269,7 +277,11 @@ const mapVisitsToEvents = (
   });
 };
 
-const CustomEvent: React.FC<CustomEventProps> = ({ event, densityMode }) => {
+export const CustomEvent: React.FC<CustomEventProps> = ({
+  event,
+  densityMode,
+  caregiverColorMap,
+}) => {
   const [showTooltip, setShowTooltip] = useState(false);
   const isUltraCompact = densityMode === 'ultra-compact';
 
@@ -278,17 +290,50 @@ const CustomEvent: React.FC<CustomEventProps> = ({ event, densityMode }) => {
       ? `${event.resource.clientFirstName} ${event.resource.clientLastName}`
       : 'Unknown Client';
 
-  const startTime = moment(event.start).format('h:mm A');
-  const endTime = moment(event.end).format('h:mm A');
+  const fallbackCaregiverLabel = event.resource.assignedCaregiverId
+    ? 'Caregiver Assigned'
+    : 'Unassigned';
+  const caregiverDisplayName =
+    event.resource.caregiverFirstName && event.resource.caregiverLastName
+      ? `${event.resource.caregiverFirstName} ${event.resource.caregiverLastName}`
+      : event.resource.caregiverName ??
+        event.resource.assignedCaregiverName ??
+        fallbackCaregiverLabel;
+
+  let caregiverInitials: string | null = null;
+  if (!isVisitUnassigned(event.resource)) {
+    const derivedInitials = getCaregiverInitials(
+      event.resource.caregiverFirstName,
+      event.resource.caregiverLastName,
+      event.resource.caregiverName ?? event.resource.assignedCaregiverName
+    );
+    caregiverInitials = derivedInitials ?? (event.resource.assignedCaregiverId ? 'CG' : null);
+  }
+
+  const badgeColor = getCaregiverBadgeColor(
+    event.resource.assignedCaregiverId,
+    caregiverColorMap
+  );
+
+  const hourRange = formatHourRange(event.start, event.end);
   const duration = moment(event.end).diff(moment(event.start), 'minutes');
   const durationText =
     duration >= 60 ? `${Math.floor(duration / 60)}h ${duration % 60}m` : `${duration}m`;
+  const showInlineTimeRange = shouldShowInlineTimeRange(event.start, event.end);
+  const truncatedVisitId = formatTruncatedVisitId(event.resource.id);
+  const nativeTitle = `${clientName} | ${hourRange} | ${caregiverDisplayName} | ID: ${event.resource.id}`;
 
   return (
     <div
       className="relative h-full w-full"
+      tabIndex={0}
+      title={nativeTitle}
+      data-testid={`calendar-visit-block-${event.resource.id}`}
+      data-visit-id={event.resource.id}
       onMouseEnter={() => setShowTooltip(true)}
       onMouseLeave={() => setShowTooltip(false)}
+      onFocus={() => setShowTooltip(true)}
+      onBlur={() => setShowTooltip(false)}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData('text/plain', event.resource.id);
@@ -297,44 +342,85 @@ const CustomEvent: React.FC<CustomEventProps> = ({ event, densityMode }) => {
     >
       {/* Event content */}
       <div
-        className={`flex items-start gap-1 h-full overflow-hidden ${
-          isUltraCompact ? 'px-1' : 'px-2 py-1'
+        className={`flex flex-col justify-start gap-0.5 h-full ${
+          isUltraCompact ? 'px-1 py-0.5' : 'px-1.5 py-1'
         }`}
       >
-        <VisitTypeIconRenderer
-          serviceTypeName={event.resource.serviceTypeName}
-          className={`flex-shrink-0 ${isUltraCompact ? 'h-3 w-3' : 'h-4 w-4'}`}
-        />
-        {!isUltraCompact && (
-          <span className="truncate text-xs font-medium">{event.title}</span>
+        <div className="flex items-center gap-1 min-w-0">
+          {caregiverInitials ? (
+            <span
+              data-testid="caregiver-initials-badge"
+              className="inline-flex items-center justify-center flex-shrink-0 rounded-full text-[10px] font-bold text-white leading-none h-5 w-5 border border-white/50 shadow-xs"
+              style={{ backgroundColor: badgeColor }}
+              aria-label={`Caregiver ${caregiverDisplayName}`}
+            >
+              {caregiverInitials}
+            </span>
+          ) : (
+            <VisitTypeIconRenderer
+              serviceTypeName={event.resource.serviceTypeName}
+              className={`flex-shrink-0 ${isUltraCompact ? 'h-3 w-3' : 'h-4 w-4'}`}
+            />
+          )}
+          {!isUltraCompact && (
+            <span className="truncate text-xs font-semibold leading-tight flex-1 min-w-0">
+              {clientName}
+            </span>
+          )}
+          <span
+            data-testid="visit-id-short"
+            className="font-mono text-[10px] leading-none opacity-85 flex-shrink-0"
+          >
+            #{truncatedVisitId}
+          </span>
+        </div>
+
+        {showInlineTimeRange && (
+          <div
+            data-testid="visit-time-range"
+            className="text-[11px] font-medium leading-tight whitespace-nowrap opacity-95"
+          >
+            {hourRange}
+          </div>
         )}
       </div>
 
-      {/* Tooltip */}
+      {/* Hover / Focus Tooltip */}
       {showTooltip && (
-        <div className="absolute left-full top-0 ml-2 z-50 bg-gray-900 text-white text-xs rounded-lg shadow-lg p-3 min-w-[200px] pointer-events-none">
+        <div
+          role="tooltip"
+          data-testid="visit-block-tooltip"
+          className="absolute left-full top-0 ml-2 z-50 bg-gray-900 text-white text-xs rounded-lg shadow-lg p-3 min-w-[220px] pointer-events-none"
+        >
           <div className="font-semibold mb-1">{clientName}</div>
           <div className="text-gray-300 mb-2">{event.resource.serviceTypeName}</div>
           <div className="flex items-center gap-2 text-gray-300">
-            <Clock className="h-3 w-3" />
-            <span>
-              {startTime} - {endTime} ({durationText})
+            <Clock className="h-3 w-3 flex-shrink-0" />
+            <span data-testid="visit-tooltip-time">
+              {hourRange} ({durationText})
             </span>
           </div>
-          {event.resource.assignedCaregiverId && (
-            <div className="mt-2 pt-2 border-t border-gray-700 text-gray-300">
-              {event.resource.caregiverFirstName && event.resource.caregiverLastName
-                ? `${event.resource.caregiverFirstName} ${event.resource.caregiverLastName}`
-                : event.resource.caregiverName ??
-                  event.resource.assignedCaregiverName ??
-                  'Caregiver Assigned'}
+          {event.resource.assignedCaregiverId ? (
+            <div
+              data-testid="visit-tooltip-caregiver"
+              className="mt-2 pt-2 border-t border-gray-700 text-gray-300"
+            >
+              {caregiverDisplayName}
             </div>
-          )}
-          {isVisitUnassigned(event.resource) && (
-            <div className="mt-2 pt-2 border-t border-gray-700 text-amber-400 font-medium">
+          ) : (
+            <div
+              data-testid="visit-tooltip-caregiver"
+              className="mt-2 pt-2 border-t border-gray-700 text-amber-400 font-medium"
+            >
               Needs Assignment
             </div>
           )}
+          <div
+            data-testid="visit-tooltip-id"
+            className="mt-2 pt-2 border-t border-gray-700 font-mono text-[11px] text-gray-200 break-all"
+          >
+            ID: {event.resource.id}
+          </div>
         </div>
       )}
     </div>
@@ -1746,7 +1832,13 @@ export const CalendarView: React.FC = () => {
                     day: 'Day',
                   }}
                   components={{
-                    event: (props) => <CustomEvent {...props} densityMode={densityMode} />,
+                    event: (props) => (
+                      <CustomEvent
+                        {...props}
+                        densityMode={densityMode}
+                        caregiverColorMap={caregiverColorMap}
+                      />
+                    ),
                   }}
                 />
               </div>
