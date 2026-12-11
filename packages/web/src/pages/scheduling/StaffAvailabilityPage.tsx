@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components, sonarjs/cognitive-complexity, sonarjs/no-nested-conditional, sonarjs/no-nested-functions, sonarjs/prefer-read-only-props, @typescript-eslint/prefer-nullish-coalescing, @typescript-eslint/no-misused-promises, @typescript-eslint/no-floating-promises */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   Calendar,
@@ -530,43 +530,6 @@ export function StaffAvailabilityPage() {
           </Button>
         </div>
       </div>
-
-      {/* Scheduling Navigation Tabs */}
-      <nav
-        aria-label="Scheduling navigation"
-        className="flex items-center border-b border-border gap-6 text-sm font-medium overflow-x-auto"
-      >
-        <Link
-          to="/scheduling"
-          className="pb-3 text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap"
-        >
-          Visits List
-        </Link>
-        <Link
-          to="/scheduling/calendar"
-          className="pb-3 text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap"
-        >
-          Calendar
-        </Link>
-        <Link
-          to="/scheduling/patterns"
-          className="pb-3 text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap"
-        >
-          Recurring Patterns
-        </Link>
-        <Link
-          to="/scheduling/builder"
-          className="pb-3 text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap"
-        >
-          Builder
-        </Link>
-        <Link
-          to="/scheduling/availability"
-          className="pb-3 border-b-2 border-primary text-primary font-semibold whitespace-nowrap"
-        >
-          Staff Availability
-        </Link>
-      </nav>
 
       {/* Week Range & Filter Bar */}
       <div
