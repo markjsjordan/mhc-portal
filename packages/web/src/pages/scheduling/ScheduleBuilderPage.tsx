@@ -26,6 +26,7 @@ import {
   computeCaregiverWeekLoad,
   getTodayDateString,
   addDaysToDateString,
+  parseISODateParts,
   DEFAULT_WEEK_START,
 } from '@/verticals/scheduling-visits/utils/week-load.js';
 import { CaregiverWeekGrid } from '@/verticals/scheduling-visits/components/calendar/CaregiverWeekGrid.js';
@@ -149,6 +150,16 @@ function toDisplayVisit(v: ApiVisit, caregiverNameById: Map<string, string>): Vi
   };
 }
 
+function formatDateSelectLabel(dateStr: string): string {
+  const parts = parseISODateParts(dateStr);
+  const dateObj = parts ? new Date(parts.year, parts.month, parts.day) : new Date(dateStr);
+  return dateObj.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
 interface ServiceTypeOption {
   id: string;
   code: string;
@@ -258,13 +269,19 @@ export default function ScheduleBuilderPage() {
     setViewMode('day');
   }, []);
 
-  const handleWeekPrev = useCallback(() => {
-    setWeekAnchor(prev => addDaysToDateString(prev, -7));
-  }, []);
+  const handleNavPrev = useCallback(() => {
+    const step = viewMode === 'day' ? -1 : -7;
+    const nextDate = addDaysToDateString(selectedDate, step);
+    setSelectedDate(nextDate);
+    setWeekAnchor(nextDate);
+  }, [viewMode, selectedDate]);
 
-  const handleWeekNext = useCallback(() => {
-    setWeekAnchor(prev => addDaysToDateString(prev, 7));
-  }, []);
+  const handleNavNext = useCallback(() => {
+    const step = viewMode === 'day' ? 1 : 7;
+    const nextDate = addDaysToDateString(selectedDate, step);
+    setSelectedDate(nextDate);
+    setWeekAnchor(nextDate);
+  }, [viewMode, selectedDate]);
 
   const handleWeekToday = useCallback(() => {
     setWeekAnchor(todayStr);
@@ -573,6 +590,7 @@ export default function ScheduleBuilderPage() {
                 Select Date
               </Label>
               <Select value={selectedDate} onValueChange={(val) => {
+                if (!val) return;
                 setSelectedDate(val);
                 setWeekAnchor(val);
               }}>
@@ -586,11 +604,7 @@ export default function ScheduleBuilderPage() {
                 <SelectContent>
                   {weekDates.map(date => (
                     <SelectItem key={date} value={date}>
-                      {new Date(date).toLocaleDateString('en-US', {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric',
-                      })}
+                      {formatDateSelectLabel(date)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -618,6 +632,7 @@ export default function ScheduleBuilderPage() {
                 Select Date
               </Label>
               <Select value={selectedDate} onValueChange={(val) => {
+                if (!val) return;
                 setSelectedDate(val);
                 setWeekAnchor(val);
               }}>
@@ -631,25 +646,21 @@ export default function ScheduleBuilderPage() {
                 <SelectContent>
                   {weekDates.map(date => (
                     <SelectItem key={date} value={date}>
-                      {new Date(date).toLocaleDateString('en-US', {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric',
-                      })}
+                      {formatDateSelectLabel(date)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </>
           )}
-          {/* Week Navigation Controls */}
+          {/* Day/Week Navigation Controls */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
             <Button
               variant="outline"
               size="sm"
-              onClick={handleWeekPrev}
-              aria-label="Previous week"
-              title="Previous week"
+              onClick={handleNavPrev}
+              aria-label={viewMode === 'day' ? 'Previous day' : 'Previous week'}
+              title={viewMode === 'day' ? 'Previous day' : 'Previous week'}
               style={{ padding: '0 8px', height: '36px' }}
             >
               <ChevronLeft size={16} aria-hidden="true" />
@@ -665,9 +676,9 @@ export default function ScheduleBuilderPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={handleWeekNext}
-              aria-label="Next week"
-              title="Next week"
+              onClick={handleNavNext}
+              aria-label={viewMode === 'day' ? 'Next day' : 'Next week'}
+              title={viewMode === 'day' ? 'Next day' : 'Next week'}
               style={{ padding: '0 8px', height: '36px' }}
             >
               <ChevronRight size={16} aria-hidden="true" />

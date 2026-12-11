@@ -285,6 +285,7 @@ test.describe("FC-AUDIT-SCHEDULING GATE-2: /scheduling/builder — real persiste
       weekday: "short",
       month: "short",
       day: "numeric",
+      timeZone: "UTC",
     });
     const dateSelect = page.locator("#schedule-builder-date-select-desktop");
     await expect(dateSelect).toContainText(expectedLabel);
