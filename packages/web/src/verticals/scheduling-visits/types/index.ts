@@ -41,6 +41,8 @@ export interface Visit {
   caregiverFirstName?: string;
   caregiverLastName?: string;
   caregiverName?: string;
+  lastCaregiverId?: string;
+  lastCaregiverName?: string;
 
   // Client info (denormalized for display)
   clientFirstName?: string;

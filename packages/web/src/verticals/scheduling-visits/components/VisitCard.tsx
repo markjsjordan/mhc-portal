@@ -12,6 +12,7 @@ interface VisitCardProps {
   compact?: boolean;
   onClick?: () => void;
   onAssignCaregiver?: (visit: Visit) => void;
+  onLastCaregiverClick?: (visit: Visit, caregiverId?: string) => void;
 }
 
 export const VisitCard: React.FC<VisitCardProps> = ({
@@ -19,6 +20,7 @@ export const VisitCard: React.FC<VisitCardProps> = ({
   compact = false,
   onClick,
   onAssignCaregiver,
+  onLastCaregiverClick,
 }) => {
   const navigate = useNavigate();
   const statusColor = VISIT_STATUS_COLORS[visit.status];
@@ -94,6 +96,16 @@ export const VisitCard: React.FC<VisitCardProps> = ({
     return `${baseClasses} ${colorClasses[statusColor] ?? colorClasses.gray}`;
   };
 
+  const trimmedLastCaregiver = visit.lastCaregiverName?.trim();
+  const lastCaregiverName =
+    trimmedLastCaregiver && trimmedLastCaregiver.length > 0 ? trimmedLastCaregiver : undefined;
+  const showLastCaregiverHint = !visit.assignedCaregiverId && Boolean(lastCaregiverName);
+
+  const handleLastCaregiverChipClick = (e: React.MouseEvent | React.KeyboardEvent) => {
+    e.stopPropagation();
+    onLastCaregiverClick?.(visit, visit.lastCaregiverId);
+  };
+
   if (compact) {
     return (
       <div
@@ -143,22 +155,38 @@ export const VisitCard: React.FC<VisitCardProps> = ({
               <span className="text-gray-400 ml-1">({visit.scheduledDuration} min)</span>
             )}
           </div>
-          {isUnassigned && (
-            <Button
-              type="button"
-              size="xs"
-              data-testid="assign-caregiver-btn"
-              onClick={handleAssignClick}
-              onKeyDown={(e) => e.stopPropagation()}
-              className="flex-shrink-0"
-            >
-              <UserPlus className="h-3.5 w-3.5" />
-              Assign Caregiver
-            </Button>
-          )}
-          <span className={getStatusBadgeClasses()}>
-            {VISIT_STATUS_LABELS[visit.status]}
-          </span>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {showLastCaregiverHint && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="last-caregiver-chip"
+                aria-label={`Last caregiver: ${lastCaregiverName}`}
+                title={`Last caregiver: ${lastCaregiverName}`}
+                onClick={handleLastCaregiverChipClick}
+                className="h-auto px-2 py-0.5 rounded text-[11px] font-normal bg-muted text-muted-foreground hover:bg-muted/80 hover:text-muted-foreground border border-border/60 transition-colors max-w-[140px]"
+              >
+                <span className="truncate">Last: {lastCaregiverName}</span>
+              </Button>
+            )}
+            {isUnassigned && (
+              <Button
+                type="button"
+                size="xs"
+                data-testid="assign-caregiver-btn"
+                onClick={handleAssignClick}
+                onKeyDown={(e) => e.stopPropagation()}
+                className="flex-shrink-0"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Assign Caregiver
+              </Button>
+            )}
+            <span className={getStatusBadgeClasses()}>
+              {VISIT_STATUS_LABELS[visit.status]}
+            </span>
+          </div>
           <ChevronRight className="h-4 w-4 text-gray-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
         </div>
       </div>
@@ -256,12 +284,28 @@ export const VisitCard: React.FC<VisitCardProps> = ({
                   {getCaregiverName() ?? 'Caregiver Assigned'}
                 </span>
               ) : (
-                <span
-                  data-testid="visit-caregiver-status"
-                  className="text-amber-700 font-medium bg-amber-50 px-1.5 py-0.2 rounded text-[11px]"
-                >
-                  Unassigned
-                </span>
+                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                  <span
+                    data-testid="visit-caregiver-status"
+                    className="text-amber-700 font-medium bg-amber-50 px-1.5 py-0.2 rounded text-[11px]"
+                  >
+                    Unassigned
+                  </span>
+                  {showLastCaregiverHint && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      data-testid="last-caregiver-chip"
+                      aria-label={`Last caregiver: ${lastCaregiverName}`}
+                      title={`Last caregiver: ${lastCaregiverName}`}
+                      onClick={handleLastCaregiverChipClick}
+                      className="h-auto px-1.5 py-0.5 rounded text-[11px] font-normal bg-muted text-muted-foreground hover:bg-muted/80 hover:text-muted-foreground border border-border/60 transition-colors max-w-[150px]"
+                    >
+                      <span className="truncate">Last: {lastCaregiverName}</span>
+                    </Button>
+                  )}
+                </div>
               )}
               {hasInvalidCaregiver && (
                 <span

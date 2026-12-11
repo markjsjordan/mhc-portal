@@ -46,6 +46,7 @@ import {
   SummaryCard,
   VisitFilters,
   AssignCaregiverDrawer,
+  MatchAssignCaregiverModal,
   type AssignableCaregiver,
 } from '../components';
 import { VISIT_TYPES } from '../config/visitTypeConfig';
@@ -129,6 +130,12 @@ export const VisitList: React.FC = () => {
       availableToday: availIds === null || availIds.has(cg.id),
     }));
   }, [caregiversResult, caregiverAvailability]);
+
+  // Assign caregiver modal state (opened from continuity hint chip)
+  const [assigningVisit, setAssigningVisit] = useState<{
+    visit: Visit;
+    caregiverId?: string;
+  } | null>(null);
 
   const handleOpenCreateModal = (type: VisitType = 'REGULAR') => {
     setSelectedVisitType(type);
@@ -758,6 +765,9 @@ export const VisitList: React.FC = () => {
                 visit={visit}
                 compact={viewMode === 'list'}
                 onAssignCaregiver={setAssignDrawerVisit}
+                onLastCaregiverClick={(v, caregiverId) =>
+                  setAssigningVisit({ visit: v, caregiverId })
+                }
               />
             ))}
           </div>
@@ -889,6 +899,24 @@ export const VisitList: React.FC = () => {
           void refetch();
         }}
       />
+
+      {assigningVisit && (
+        <MatchAssignCaregiverModal
+          visit={assigningVisit.visit}
+          clientName={
+            assigningVisit.visit.clientFirstName && assigningVisit.visit.clientLastName
+              ? `${assigningVisit.visit.clientFirstName} ${assigningVisit.visit.clientLastName}`
+              : undefined
+          }
+          isOpen={true}
+          preselectedCaregiverId={assigningVisit.caregiverId}
+          onClose={() => setAssigningVisit(null)}
+          onAssigned={() => {
+            setAssigningVisit(null);
+            void refetch();
+          }}
+        />
+      )}
     </div>
   );
 };
