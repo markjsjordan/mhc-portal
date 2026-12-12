@@ -8,6 +8,7 @@ import { VisitForm } from '@/core/components/forms/VisitForm.js';
 import { useApiClient } from '@/core/hooks/index.js';
 import {
   createVisitApiService,
+  isCreatePatternPayload,
   type CreatePatternPayload,
   type CreateVisitPayload,
 } from '@/verticals/scheduling-visits/services/visit-api.js';
@@ -38,7 +39,7 @@ export const CreateRecurringPatternPage: React.FC = () => {
     '/scheduling/patterns'
   );
 
-  const createMutation = useMutation({
+  const createPatternMutation = useMutation({
     mutationFn: (data: CreatePatternPayload) =>
       visitApi.createPattern({ ...data, horizonDays: 90 }),
     onSuccess: (result) => {
@@ -63,9 +64,29 @@ export const CreateRecurringPatternPage: React.FC = () => {
     },
   });
 
+  const createVisitMutation = useMutation({
+    mutationFn: (data: CreateVisitPayload) => visitApi.createVisit(data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['visits'] });
+      toast.success('Visit scheduled successfully');
+      Promise.resolve(navigate(returnTo)).catch(() => {});
+    },
+    onError: (error: unknown) => {
+      const message =
+        error instanceof Error ? error.message : 'Failed to create visit';
+      toast.error(message);
+    },
+  });
+
   const handleSubmit = async (data: CreateVisitPayload | CreatePatternPayload) => {
-    await createMutation.mutateAsync(data as CreatePatternPayload);
+    if (isCreatePatternPayload(data)) {
+      await createPatternMutation.mutateAsync(data);
+    } else {
+      await createVisitMutation.mutateAsync(data);
+    }
   };
+
+  const isSubmitting = createPatternMutation.isPending || createVisitMutation.isPending;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6">
@@ -84,7 +105,7 @@ export const CreateRecurringPatternPage: React.FC = () => {
             New Recurring Schedule
           </h1>
           <p className="text-sm text-muted-foreground">
-            Create a recurring visit pattern and generate visits for the next 90 days.
+            Create a recurring visit schedule (generating visits for the next 90 days) or uncheck recurring to schedule a single visit.
           </p>
         </div>
       </div>
@@ -100,7 +121,7 @@ export const CreateRecurringPatternPage: React.FC = () => {
           initialVisitType={visitType}
           onSubmit={handleSubmit}
           onCancel={() => { Promise.resolve(navigate(returnTo)).catch(() => {}); }}
-          isSubmitting={createMutation.isPending}
+          isSubmitting={isSubmitting}
         />
       </div>
     </div>

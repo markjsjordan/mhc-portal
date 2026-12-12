@@ -143,6 +143,7 @@ export const VisitForm: React.FC<VisitFormProps> = ({
   isSubmitting = false,
 }) => {
   const apiClient = useApiClient();
+  const [isRecurring, setIsRecurring] = useState<boolean>(mode === 'recurring');
   const [visitType, setVisitType] = useState<VisitType>(initialVisitType);
   const [durationMinutes, setDurationMinutes] = useState<number>(() =>
     computeInitialDuration(initialStartTime, initialEndTime)
@@ -228,6 +229,16 @@ export const VisitForm: React.FC<VisitFormProps> = ({
       }
     }
 
+    if (isRecurring) {
+      if (formData.endDate && formData.scheduledDate && formData.endDate < formData.scheduledDate) {
+        newErrors.endDate = 'End date must be on or after start date';
+      }
+      const freq = formData.frequency ?? 'WEEKLY';
+      if ((freq === 'WEEKLY' || freq === 'BIWEEKLY') && (!formData.dayOfWeek || formData.dayOfWeek.length === 0)) {
+        newErrors.dayOfWeek = 'Select at least one day of the week';
+      }
+    }
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -256,6 +267,9 @@ export const VisitForm: React.FC<VisitFormProps> = ({
         : [...current, day];
       return { ...prev, dayOfWeek: next };
     });
+    if (errors.dayOfWeek) {
+      setErrors((prev) => ({ ...prev, dayOfWeek: undefined }));
+    }
   };
 
   const handleSubmit = async (e: React.SyntheticEvent) => {
@@ -273,7 +287,7 @@ export const VisitForm: React.FC<VisitFormProps> = ({
           ? formData.caregiverId
           : undefined;
 
-      if (mode === 'recurring') {
+      if (isRecurring) {
         const patternPayload: CreatePatternPayload = {
           clientId: formData.clientId,
           caregiverId,
@@ -287,8 +301,10 @@ export const VisitForm: React.FC<VisitFormProps> = ({
           startTime: formData.scheduledStartTime,
           duration: durationMinutes,
           notes: formData.notes ?? undefined,
+          clientInstructions: formData.clientInstructions ?? undefined,
           skipHolidays: formData.skipHolidays ?? true,
           horizonDays: 90,
+          ...(serializedTasks.length > 0 ? { tasks: serializedTasks } : {}),
         };
         await onSubmit(patternPayload);
       } else {
@@ -308,7 +324,7 @@ export const VisitForm: React.FC<VisitFormProps> = ({
         await onSubmit(visitPayload);
       }
     } catch {
-      toast.error(mode === 'recurring' ? 'Failed to create recurring schedule' : 'Failed to create visit');
+      toast.error(isRecurring ? 'Failed to create recurring schedule' : 'Failed to create visit');
     }
   };
 
@@ -367,7 +383,7 @@ export const VisitForm: React.FC<VisitFormProps> = ({
     }
   };
 
-  const defaultSubmitText = mode === 'recurring' ? 'Create Recurring Schedule' : 'Create Visit';
+  const defaultSubmitText = isRecurring ? 'Create Recurring Schedule' : 'Create Visit';
   const buttonLabel = isSubmitting ? 'Creating...' : (submitLabel ?? defaultSubmitText);
 
   return (
@@ -409,10 +425,10 @@ export const VisitForm: React.FC<VisitFormProps> = ({
       </div>
 
       {/* Date (and End Date for recurring) */}
-      <div className={mode === 'recurring' ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'space-y-1'}>
+      <div className={isRecurring ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'space-y-1'}>
         <div className="space-y-1">
           <Label htmlFor="visit-date" className="text-sm font-medium">
-            {mode === 'recurring' ? 'Start Date' : 'Date'} <span className="text-destructive">*</span>
+            {isRecurring ? 'Start Date' : 'Date'} <span className="text-destructive">*</span>
           </Label>
           <Input
             id="visit-date"
@@ -425,7 +441,7 @@ export const VisitForm: React.FC<VisitFormProps> = ({
           {errors.scheduledDate && <p className="mt-1 text-sm text-destructive">{errors.scheduledDate}</p>}
         </div>
 
-        {mode === 'recurring' && (
+        {isRecurring && (
           <div className="space-y-1">
             <Label htmlFor="visit-end-date" className="text-sm font-medium">
               End Date (Optional)
@@ -435,69 +451,93 @@ export const VisitForm: React.FC<VisitFormProps> = ({
               type="date"
               value={formData.endDate ?? ''}
               onChange={(e) => handleChange('endDate', e.target.value)}
+              aria-invalid={!!errors.endDate}
+              className={errors.endDate ? 'border-destructive' : ''}
             />
+            {errors.endDate && <p className="mt-1 text-sm text-destructive">{errors.endDate}</p>}
           </div>
         )}
       </div>
 
-      {mode === 'recurring' && (
-        <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-4">
-          <div className="space-y-1">
-            <Label htmlFor="visit-frequency" className="text-sm font-medium">
-              Frequency
-            </Label>
-            <Select
-              value={formData.frequency ?? 'WEEKLY'}
-              onValueChange={(val) => handleChange('frequency', val)}
-            >
-              <SelectTrigger id="visit-frequency">
-                <SelectValue placeholder="Select frequency" />
-              </SelectTrigger>
-              <SelectContent>
-                {FREQUENCY_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+      {/* Recurring Schedule Toggle & Options */}
+      <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-4">
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="visit-is-recurring"
+            checked={isRecurring}
+            onCheckedChange={(checked) => {
+              const nextRecurring = checked === true;
+              setIsRecurring(nextRecurring);
+              if (!nextRecurring) {
+                setErrors((prev) => ({ ...prev, endDate: undefined, dayOfWeek: undefined }));
+              }
+            }}
+          />
+          <Label htmlFor="visit-is-recurring" className="text-sm font-medium cursor-pointer">
+            Recurring visit schedule
+          </Label>
+        </div>
 
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium">Days of Week</Label>
-            <div className="flex flex-wrap gap-2">
-              {DAYS_OF_WEEK.map((day) => {
-                const selected = (formData.dayOfWeek ?? []).includes(day.value);
-                return (
-                  <Button
-                    key={day.value}
-                    type="button"
-                    size="sm"
-                    variant={selected ? 'default' : 'outline'}
-                    aria-pressed={selected}
-                    onClick={() => toggleDayOfWeek(day.value)}
-                  >
-                    {day.label}
-                  </Button>
-                );
-              })}
+        {isRecurring && (
+          <div className="space-y-4 pt-2 border-t border-border">
+            <div className="space-y-1">
+              <Label htmlFor="visit-frequency" className="text-sm font-medium">
+                Frequency
+              </Label>
+              <Select
+                value={formData.frequency ?? 'WEEKLY'}
+                onValueChange={(val) => handleChange('frequency', val)}
+              >
+                <SelectTrigger id="visit-frequency">
+                  <SelectValue placeholder="Select frequency" />
+                </SelectTrigger>
+                <SelectContent>
+                  {FREQUENCY_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-sm font-medium">Days of Week</Label>
+              <div className="flex flex-wrap gap-2">
+                {DAYS_OF_WEEK.map((day) => {
+                  const selected = (formData.dayOfWeek ?? []).includes(day.value);
+                  return (
+                    <Button
+                      key={day.value}
+                      type="button"
+                      size="sm"
+                      variant={selected ? 'default' : 'outline'}
+                      aria-pressed={selected}
+                      onClick={() => toggleDayOfWeek(day.value)}
+                    >
+                      {day.label}
+                    </Button>
+                  );
+                })}
+              </div>
+              {errors.dayOfWeek && <p className="mt-1 text-sm text-destructive">{errors.dayOfWeek}</p>}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="visit-skip-holidays"
+                checked={formData.skipHolidays ?? true}
+                onCheckedChange={(checked) =>
+                  setFormData((prev) => ({ ...prev, skipHolidays: checked === true }))
+                }
+              />
+              <Label htmlFor="visit-skip-holidays" className="text-sm font-normal">
+                Skip US Federal Holidays
+              </Label>
             </div>
           </div>
-
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="visit-skip-holidays"
-              checked={formData.skipHolidays ?? true}
-              onCheckedChange={(checked) =>
-                setFormData((prev) => ({ ...prev, skipHolidays: checked === true }))
-              }
-            />
-            <Label htmlFor="visit-skip-holidays" className="text-sm font-normal">
-              Skip US Federal Holidays
-            </Label>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Start Time, Duration, and End Time */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

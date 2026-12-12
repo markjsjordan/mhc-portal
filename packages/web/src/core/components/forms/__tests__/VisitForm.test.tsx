@@ -268,6 +268,7 @@ describe('VisitForm (wdvf3add18)', () => {
       />
     );
 
+    expect(screen.getByLabelText(/recurring visit schedule/i)).toBeChecked();
     expect(screen.getByLabelText(/start date/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/end date/i)).toBeInTheDocument();
     expect(screen.getByTestId('visit-frequency')).toBeInTheDocument();
@@ -294,6 +295,96 @@ describe('VisitForm (wdvf3add18)', () => {
           dayOfWeek: expect.arrayContaining(['MO', 'WE', 'FR', 'TU']),
           skipHolidays: true,
           horizonDays: 90,
+        })
+      );
+    });
+  });
+
+  it('toggles recurring section via checkbox in standard mode and submits CreatePatternPayload when checked (wdvf3aeeyx)', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderWithQueryClient(
+      <VisitForm
+        mode="standard"
+        initialDate="2026-11-25"
+        initialStartTime="09:00"
+        initialEndTime="10:30"
+        onSubmit={onSubmit}
+      />
+    );
+
+    const recurringCheckbox = screen.getByLabelText(/recurring visit schedule/i);
+    expect(recurringCheckbox).not.toBeChecked();
+    expect(screen.queryByTestId('visit-frequency')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/end date/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /create visit/i })).toBeInTheDocument();
+
+    // Toggle recurring ON
+    fireEvent.click(recurringCheckbox);
+    expect(recurringCheckbox).toBeChecked();
+    expect(screen.getByLabelText(/start date/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/end date/i)).toBeInTheDocument();
+    expect(screen.getByTestId('visit-frequency')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /create recurring schedule/i })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText('Jane Doe')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId('visit-client'), { target: { value: 'client-1' } });
+    fireEvent.change(screen.getByTestId('visit-frequency'), { target: { value: 'WEEKLY' } });
+    fireEvent.click(screen.getByRole('button', { name: /create recurring schedule/i }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: 'client-1',
+          serviceTypeId: 'st-1',
+          frequency: 'WEEKLY',
+          startDate: '2026-11-25',
+          startTime: '09:00',
+          duration: 90,
+          horizonDays: 90,
+        })
+      );
+    });
+  });
+
+  it('allows unchecking recurring checkbox in recurring mode to submit a single CreateVisitPayload (wdvf3aeeyx)', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderWithQueryClient(
+      <VisitForm
+        mode="recurring"
+        initialDate="2026-11-25"
+        initialStartTime="09:00"
+        initialEndTime="10:00"
+        onSubmit={onSubmit}
+      />
+    );
+
+    const recurringCheckbox = screen.getByLabelText(/recurring visit schedule/i);
+    expect(recurringCheckbox).toBeChecked();
+
+    // Uncheck recurring
+    fireEvent.click(recurringCheckbox);
+    expect(recurringCheckbox).not.toBeChecked();
+    expect(screen.queryByTestId('visit-frequency')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /create visit/i })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText('Jane Doe')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId('visit-client'), { target: { value: 'client-1' } });
+    fireEvent.click(screen.getByRole('button', { name: /create visit/i }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: 'client-1',
+          serviceTypeId: 'st-1',
+          scheduledDate: '2026-11-25',
+          scheduledStartTime: '09:00',
+          scheduledEndTime: '10:00',
         })
       );
     });
