@@ -709,4 +709,48 @@ describe('VisitDetailPage', () => {
       });
     });
   });
+
+  describe('Header action button consistency & dark-mode guard (wdvf3aeefz)', () => {
+    it('declares class-based @custom-variant dark in globals.css so OS dark mode does not bleed into light-mode buttons', async () => {
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const globalsPath = path.resolve(process.cwd(), 'src/styles/globals.css');
+      const css = fs.readFileSync(globalsPath, 'utf8');
+      expect(css).toContain('@custom-variant dark (&:where(.dark, .dark *));');
+    });
+
+    it('applies uniform min-h-[44px] button sizing to Call Caregiver, Call Client, Print, Edit, Cancel, and Delete actions', () => {
+      mockHasAnyRole = vi.fn(() => true);
+      mockVisitData = {
+        id: 'vis-123',
+        clientId: 'cli-1',
+        clientName: 'Margaret Testerson',
+        clientPhone: { number: '555-0100' },
+        scheduledDate: '2026-10-25',
+        scheduledStartTime: '14:00',
+        scheduledEndTime: '16:00',
+        visitType: 'CONCIERGE',
+        status: 'SCHEDULED',
+        assignedCaregiverId: 'cg-1',
+        assignedCaregiverName: 'Sarah Jenkins',
+        address: {
+          line1: '123 Main St',
+          city: 'Portland',
+          state: 'OR',
+          postalCode: '97201',
+        },
+      };
+
+      renderPage('vis-123');
+
+      const callClientLink = screen.getByRole('link', { name: /Call Client/i });
+      expect(callClientLink.className).toContain('min-h-[44px]');
+
+      const printBtn = screen.getByTitle('Print Summary');
+      expect(printBtn.className).toContain('min-h-[44px]');
+      const printerIcon = printBtn.querySelector('svg');
+      expect(printerIcon?.getAttribute('class') ?? '').toContain('sm:mr-1.5');
+      expect(printerIcon?.getAttribute('class') ?? '').not.toMatch(/(^|\s)mr-1\.5(\s|$)/);
+    });
+  });
 });

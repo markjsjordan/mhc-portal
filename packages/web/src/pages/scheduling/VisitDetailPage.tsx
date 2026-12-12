@@ -49,7 +49,8 @@ import {
   deriveVisitTasks,
   type VisitTaskItem,
 } from './visitTaskUtils';
-import { Button } from '@/components/ui/button.js';
+import { Button, buttonVariants } from '@/components/ui/button.js';
+import { cn } from '@/lib/utils.js';
 import {
   Dialog,
   DialogContent,
@@ -397,18 +398,24 @@ export const VisitDetailPage: React.FC = () => {
           {caregiverPhone && (
             <a
               href={`tel:${caregiverPhone}`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm transition-colors"
+              className={cn(
+                buttonVariants({ variant: 'default', size: 'sm' }),
+                'min-h-[44px] bg-emerald-600 text-white hover:bg-emerald-700'
+              )}
             >
-              <Phone className="w-4 h-4" />
+              <Phone className="w-4 h-4 mr-1.5" />
               Call Caregiver
             </a>
           )}
           {visit.clientPhone?.number && (
             <a
               href={`tel:${visit.clientPhone.number}`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
+              className={cn(
+                buttonVariants({ variant: 'outline', size: 'sm' }),
+                'min-h-[44px]'
+              )}
             >
-              <Phone className="w-4 h-4" />
+              <Phone className="w-4 h-4 mr-1.5" />
               Call Client
             </a>
           )}
@@ -419,7 +426,7 @@ export const VisitDetailPage: React.FC = () => {
             title="Print Summary"
             className="min-h-[44px]"
           >
-            <Printer className="w-4 h-4 mr-1.5 text-gray-500" />
+            <Printer className="w-4 h-4 sm:mr-1.5 text-gray-500" />
             <span className="hidden sm:inline">Print</span>
           </Button>
           {!isLocked && canEditVisit && (
