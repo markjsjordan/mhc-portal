@@ -203,8 +203,16 @@ export interface CreatePatternPayload {
   duration: number;
   status?: string;
   notes?: string;
+  clientInstructions?: string;
   skipHolidays?: boolean;
   horizonDays?: number;
+  tasks?: VisitTaskItem[];
+}
+
+export function isCreatePatternPayload(
+  payload: CreateVisitPayload | CreatePatternPayload
+): payload is CreatePatternPayload {
+  return 'startDate' in payload && 'startTime' in payload;
 }
 
 export interface CreateVisitPayload {

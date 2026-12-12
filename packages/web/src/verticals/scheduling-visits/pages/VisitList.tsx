@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { toDateKey } from '@/core/utils';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
   Grid,
@@ -18,7 +18,6 @@ import {
   Zap,
   Plus,
   ChevronDown,
-  Repeat,
   UserX,
 } from 'lucide-react';
 import { LoadingSpinner, EmptyState, ErrorMessage } from '@/core/components';
@@ -135,10 +134,12 @@ export const VisitList: React.FC = () => {
     caregiverId?: string;
   } | null>(null);
 
+  const location = useLocation();
   const navigate = useNavigate();
   const handleOpenCreateModal = (type: VisitType = 'REGULAR') => {
     setIsDropdownOpen(false);
-    Promise.resolve(navigate(`/visits/new?visitType=${encodeURIComponent(type)}&returnTo=${encodeURIComponent('/visits')}`)).catch(() => {});
+    const returnTo = location.pathname.startsWith('/scheduling') ? '/scheduling' : '/visits';
+    Promise.resolve(navigate(`/visits/new?visitType=${encodeURIComponent(type)}&returnTo=${encodeURIComponent(returnTo)}`)).catch(() => {});
   };
 
   // Search state with 300ms debounce
@@ -437,15 +438,6 @@ export const VisitList: React.FC = () => {
             </PopoverContent>
           </Popover>
 
-          <Link to="/scheduling/patterns">
-            <Button
-              variant="outline"
-              size="sm"
-            >
-              <Repeat className="h-4 w-4 mr-2 text-gray-600" />
-              Recurring Patterns
-            </Button>
-          </Link>
           <div className="flex border border-input rounded-md overflow-hidden">
             <Button
               variant={viewMode === 'grid' ? 'secondary' : 'ghost'}

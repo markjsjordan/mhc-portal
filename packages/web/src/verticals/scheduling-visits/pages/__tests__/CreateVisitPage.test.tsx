@@ -7,6 +7,7 @@ import { CreateVisitPage } from '../CreateVisitPage.js';
 
 const mockNavigate = vi.fn();
 const mockCreateVisit = vi.fn();
+const mockCreatePattern = vi.fn();
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
@@ -20,11 +21,18 @@ vi.mock('@/core/hooks/index.js', () => ({
   useApiClient: () => ({}),
 }));
 
-vi.mock('@/verticals/scheduling-visits/services/visit-api.js', () => ({
-  createVisitApiService: () => ({
-    createVisit: (...args: unknown[]) => mockCreateVisit(...args),
-  }),
-}));
+vi.mock('@/verticals/scheduling-visits/services/visit-api.js', async () => {
+  const actual = await vi.importActual<
+    typeof import('@/verticals/scheduling-visits/services/visit-api.js')
+  >('@/verticals/scheduling-visits/services/visit-api.js');
+  return {
+    ...actual,
+    createVisitApiService: () => ({
+      createVisit: (...args: unknown[]) => mockCreateVisit(...args),
+      createPattern: (...args: unknown[]) => mockCreatePattern(...args),
+    }),
+  };
+});
 
 vi.mock('@/core/components/forms/VisitForm.js', () => ({
   VisitForm: ({
@@ -64,6 +72,22 @@ vi.mock('@/core/components/forms/VisitForm.js', () => ({
       >
         Submit Mock
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          void onSubmit({
+            clientId: initialClientId ?? 'client-1',
+            serviceTypeId: 'st-1',
+            startDate: initialDate ?? '2026-12-01',
+            startTime: initialStartTime ?? '09:00',
+            duration: 60,
+            frequency: 'WEEKLY',
+            horizonDays: 90,
+          })
+        }
+      >
+        Submit Recurring Mock
+      </button>
       <button type="button" onClick={onCancel}>
         Cancel Mock
       </button>
@@ -74,6 +98,7 @@ vi.mock('@/core/components/forms/VisitForm.js', () => ({
 vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
+    warning: vi.fn(),
     error: vi.fn(),
   },
 }));
@@ -82,6 +107,11 @@ describe('CreateVisitPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCreateVisit.mockResolvedValue({ id: 'visit-1' });
+    mockCreatePattern.mockResolvedValue({
+      pattern: { id: 'pat-1' },
+      generatedVisitsCount: 10,
+      skippedVisitsCount: 0,
+    });
   });
 
   it('pre-populates VisitForm from URL query params and navigates to safe returnTo on submit', async () => {
@@ -130,5 +160,34 @@ describe('CreateVisitPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel Mock' }));
     expect(mockNavigate).toHaveBeenCalledWith('/visits');
+  });
+
+  it('calls createPattern when submitting a recurring schedule from standard scheduling page (wdvf3aeeyx)', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter
+          initialEntries={['/visits/new?clientId=c-9&returnTo=%2Fscheduling']}
+        >
+          <CreateVisitPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Recurring Mock' }));
+
+    await waitFor(() => {
+      expect(mockCreatePattern).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: 'c-9',
+          horizonDays: 90,
+        })
+      );
+      expect(mockCreateVisit).not.toHaveBeenCalled();
+      expect(mockNavigate).toHaveBeenCalledWith('/scheduling');
+    });
   });
 });

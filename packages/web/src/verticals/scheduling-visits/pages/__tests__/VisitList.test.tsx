@@ -71,6 +71,24 @@ describe('VisitList (wdvf3ad4h8)', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByText('Schedule by Visit Type')).not.toBeInTheDocument();
   });
+
+  it('does not render a Recurring Patterns button in the /scheduling header (wdvf3aeeyx)', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/scheduling']}>
+          <VisitList />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.queryByRole('button', { name: /recurring patterns/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /recurring patterns/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/recurring patterns/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /schedule visit/i })).toBeInTheDocument();
+  });
 });
 
 const makeVisit = (overrides: Partial<Visit>): Visit => ({

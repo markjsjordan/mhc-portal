@@ -8,6 +8,7 @@ import { VisitForm } from '@/core/components/forms/VisitForm.js';
 import { useApiClient } from '@/core/hooks/index.js';
 import {
   createVisitApiService,
+  isCreatePatternPayload,
   type CreatePatternPayload,
   type CreateVisitPayload,
 } from '@/verticals/scheduling-visits/services/visit-api.js';
@@ -35,7 +36,7 @@ export const CreateVisitPage: React.FC = () => {
   const visitType = (searchParams.get('visitType') as VisitType | null) ?? undefined;
   const returnTo = getSafeReturnTo(searchParams.get('returnTo'), '/visits');
 
-  const createMutation = useMutation({
+  const createVisitMutation = useMutation({
     mutationFn: (data: CreateVisitPayload) => visitApi.createVisit(data),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['visits'] });
@@ -49,9 +50,40 @@ export const CreateVisitPage: React.FC = () => {
     },
   });
 
+  const createPatternMutation = useMutation({
+    mutationFn: (data: CreatePatternPayload) =>
+      visitApi.createPattern({ ...data, horizonDays: 90 }),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ['patterns'] });
+      void queryClient.invalidateQueries({ queryKey: ['visits'] });
+      toast.success(
+        `Recurring schedule created (${result.generatedVisitsCount} visits generated)`
+      );
+      if ((result.skippedVisitsCount ?? 0) > 0) {
+        toast.warning(
+          `${result.skippedVisitsCount} visit(s) skipped due to holidays or conflicts`
+        );
+      }
+      Promise.resolve(navigate(returnTo)).catch(() => {});
+    },
+    onError: (error: unknown) => {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Failed to create recurring schedule';
+      toast.error(message);
+    },
+  });
+
   const handleSubmit = async (data: CreateVisitPayload | CreatePatternPayload) => {
-    await createMutation.mutateAsync(data as CreateVisitPayload);
+    if (isCreatePatternPayload(data)) {
+      await createPatternMutation.mutateAsync(data);
+    } else {
+      await createVisitMutation.mutateAsync(data);
+    }
   };
+
+  const isSubmitting = createVisitMutation.isPending || createPatternMutation.isPending;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6">
@@ -68,7 +100,7 @@ export const CreateVisitPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Schedule New Visit</h1>
           <p className="text-sm text-muted-foreground">
-            Create a single visit and optionally assign a caregiver and tasks.
+            Schedule a single or recurring visit and optionally assign a caregiver and tasks.
           </p>
         </div>
       </div>
@@ -84,7 +116,7 @@ export const CreateVisitPage: React.FC = () => {
           initialVisitType={visitType}
           onSubmit={handleSubmit}
           onCancel={() => { Promise.resolve(navigate(returnTo)).catch(() => {}); }}
-          isSubmitting={createMutation.isPending}
+          isSubmitting={isSubmitting}
         />
       </div>
     </div>
