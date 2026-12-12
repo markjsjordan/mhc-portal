@@ -9,6 +9,7 @@ import { ProtectedRoute, FamilyProtectedRoute, PublicRoute, LoadingSpinner, Upda
 import { AppShell } from './app/components';
 import { initAuthStorage } from './core/utils/auth-storage';
 import { CARE_PLANS_SUPER_ADMIN_EMAIL } from './core/utils/super-admin';
+import { CarePlansDevBanner } from './verticals/care-plans/components/CarePlansDevBanner';
 
 // Lazy load analytics and search
 const Analytics = React.lazy(() => import('@vercel/analytics/react').then((m) => ({ default: m.Analytics })));
@@ -502,6 +503,7 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <CarePlanList />
             </AppShell>
           </ProtectedRoute>
@@ -512,6 +514,7 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <CreateCarePlanPage />
             </AppShell>
           </ProtectedRoute>
@@ -522,6 +525,7 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <CreateFromTemplatePage />
             </AppShell>
           </ProtectedRoute>
@@ -532,6 +536,7 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <CustomizeTemplatePage />
             </AppShell>
           </ProtectedRoute>
@@ -542,6 +547,7 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <CarePlanDetail />
             </AppShell>
           </ProtectedRoute>
@@ -552,6 +558,7 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <EditCarePlanPage />
             </AppShell>
           </ProtectedRoute>
@@ -562,6 +569,7 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <ProgressNotesPage />
             </AppShell>
           </ProtectedRoute>

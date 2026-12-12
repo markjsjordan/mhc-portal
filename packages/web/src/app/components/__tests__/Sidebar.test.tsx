@@ -258,5 +258,7 @@ describe('Sidebar component', () => {
     );
 
     expect(screen.getByText('Care Plans')).toBeInTheDocument();
+    expect(screen.getByLabelText('In development — not live')).toBeInTheDocument();
+    expect(screen.getByText('Not Live')).toBeInTheDocument();
   });
 });
