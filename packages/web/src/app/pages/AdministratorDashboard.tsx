@@ -13,6 +13,13 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/core/hooks';
 import { EmptyState, LoadingSpinner, ErrorMessage } from '@/core/components';
 import { Button } from '@/components/ui/button.js';
+import { SHOW_CAREGIVER_CREDENTIALS } from '@/core/constants/feature-flags.js';
+
+const CAREGIVER_CREDENTIAL_ALERT_TYPES = new Set([
+  'CREDENTIAL_EXPIRING',
+  'TRAINING_EXPIRING',
+  'BACKGROUND_CHECK_EXPIRING',
+]);
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card.js';
 import {
   Users,
@@ -308,6 +315,7 @@ export const AdministratorDashboard: React.FC = () => {
 
   // Map real compliance alerts
   const complianceAlerts = (alerts ?? [])
+    .filter((alert) => SHOW_CAREGIVER_CREDENTIALS || !CAREGIVER_CREDENTIAL_ALERT_TYPES.has(alert.type))
     .slice(0, 4) // Show top 4 alerts
     .map((alert) => {
       const severityMap: Record<string, 'critical' | 'warning' | 'info'> = {

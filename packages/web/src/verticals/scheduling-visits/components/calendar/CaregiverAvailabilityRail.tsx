@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { ChevronRight, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
+import { SHOW_CAREGIVER_CREDENTIALS } from '@/core/constants/feature-flags.js';
 
 export interface CaregiverCardItem {
   id: string;
@@ -191,7 +192,7 @@ export const CaregiverAvailabilityRail: React.FC<CaregiverAvailabilityRailProps>
                       {cg.visitCount} {cg.visitCount === 1 ? 'visit' : 'visits'} |{' '}
                       {cg.scheduledHours.toFixed(1)} hrs
                     </div>
-                    {(cg.availabilityWindow || cg.complianceStatus) && (
+                    {(cg.availabilityWindow || (SHOW_CAREGIVER_CREDENTIALS && cg.complianceStatus)) && (
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         {cg.availabilityWindow && (
                           <span
@@ -205,7 +206,7 @@ export const CaregiverAvailabilityRail: React.FC<CaregiverAvailabilityRailProps>
                             {cg.availabilityWindow}
                           </span>
                         )}
-                        {(() => {
+                        {SHOW_CAREGIVER_CREDENTIALS && (() => {
                           const badge = getComplianceBadge(cg.complianceStatus);
                           if (!badge) return null;
                           return (
@@ -296,7 +297,7 @@ export const CaregiverAvailabilityRail: React.FC<CaregiverAvailabilityRailProps>
                         </span>
                         <span className="text-[10px] text-gray-400">0 visits</span>
                       </div>
-                      {(cg.availabilityWindow || cg.complianceStatus) && (
+                      {(cg.availabilityWindow || (SHOW_CAREGIVER_CREDENTIALS && cg.complianceStatus)) && (
                         <div className="flex flex-wrap items-center gap-1 mt-1">
                           {cg.availabilityWindow && (
                             <span
@@ -310,7 +311,7 @@ export const CaregiverAvailabilityRail: React.FC<CaregiverAvailabilityRailProps>
                               {cg.availabilityWindow}
                             </span>
                           )}
-                          {(() => {
+                          {SHOW_CAREGIVER_CREDENTIALS && (() => {
                             const badge = getComplianceBadge(cg.complianceStatus);
                             if (!badge) return null;
                             return (

@@ -182,11 +182,17 @@ describe('StaffAvailabilityPage', () => {
     });
   });
 
-  it('filters by name, compliance status, available-only capacity, and day/time window', async () => {
+  it('filters by name, available-only capacity, and day/time window while hiding compliance UI (wdvf3aeeyv)', async () => {
     renderPage();
     await waitFor(() => {
       expect(screen.getByText('Sarah Jenkins')).toBeInTheDocument();
     });
+
+    // Compliance filter and badges are hidden when SHOW_CAREGIVER_CREDENTIALS is false
+    expect(screen.queryByLabelText('Filter by compliance status')).not.toBeInTheDocument();
+    expect(screen.queryByText('Expiring Soon')).not.toBeInTheDocument();
+    expect(screen.queryByText('Non-Compliant')).not.toBeInTheDocument();
+    expect(screen.queryByText('Compliant')).not.toBeInTheDocument();
 
     // Search by name
     fireEvent.change(screen.getByLabelText('Search caregiver'), {
@@ -198,16 +204,6 @@ describe('StaffAvailabilityPage', () => {
     // Clear filters
     fireEvent.click(screen.getByRole('button', { name: /Clear/i }));
     expect(screen.getByText('Sarah Jenkins')).toBeInTheDocument();
-
-    // Filter by compliance status
-    fireEvent.change(screen.getByLabelText('Filter by compliance status'), {
-      target: { value: 'COMPLIANT' },
-    });
-    expect(screen.getByText('Sarah Jenkins')).toBeInTheDocument();
-    expect(screen.queryByText('Marcus Reed')).not.toBeInTheDocument();
-    expect(screen.queryByText('Elena Gomez')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Clear/i }));
 
     // Toggle "Available only / has capacity" (Marcus has 0 remaining hours)
     fireEvent.click(screen.getByLabelText('Available only / has capacity'));
@@ -322,7 +318,6 @@ describe('StaffAvailabilityPage', () => {
     const daySelect = screen.getByLabelText('Filter by day of week');
     const fromTimeInput = screen.getByLabelText('Available from time');
     const untilTimeInput = screen.getByLabelText('Available until time');
-    const complianceSelect = screen.getByLabelText('Filter by compliance status');
 
     expect(searchInput).toHaveClass('h-9');
     expect(daySelect).toHaveClass('h-9');
@@ -330,7 +325,7 @@ describe('StaffAvailabilityPage', () => {
     expect(fromTimeInput).not.toHaveClass('w-full');
     expect(untilTimeInput).toHaveClass('h-9', 'w-auto');
     expect(untilTimeInput).not.toHaveClass('w-full');
-    expect(complianceSelect).toHaveClass('h-9');
+    expect(screen.queryByLabelText('Filter by compliance status')).not.toBeInTheDocument();
 
     const availableOnlyLabel = screen
       .getByLabelText('Available only / has capacity')

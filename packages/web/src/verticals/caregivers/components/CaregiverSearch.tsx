@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input.js';
 import { Button } from '@/components/ui/button.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Label } from '@/components/ui/label.js';
+import { SHOW_CAREGIVER_CREDENTIALS } from '@/core/constants/feature-flags.js';
 import {
   Select,
   SelectContent,
@@ -216,29 +217,31 @@ export const CaregiverSearch: React.FC<CaregiverSearchProps> = ({ filters, onFil
             </Select>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="caregiver-search-compliance">Compliance Status</Label>
-            <Select
-              value={currentComplianceStatusValue}
-              onValueChange={(val) =>
-                onFiltersChange({
-                  ...filters,
-                  complianceStatus: val === 'ALL' ? undefined : [val],
-                })
-              }
-            >
-              <SelectTrigger id="caregiver-search-compliance">
-                <SelectValue placeholder="All Compliance Status" />
-              </SelectTrigger>
-              <SelectContent>
-                {complianceStatusOptions.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {SHOW_CAREGIVER_CREDENTIALS && (
+            <div className="space-y-1.5">
+              <Label htmlFor="caregiver-search-compliance">Compliance Status</Label>
+              <Select
+                value={currentComplianceStatusValue}
+                onValueChange={(val) =>
+                  onFiltersChange({
+                    ...filters,
+                    complianceStatus: val === 'ALL' ? undefined : [val],
+                  })
+                }
+              >
+                <SelectTrigger id="caregiver-search-compliance">
+                  <SelectValue placeholder="All Compliance Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  {complianceStatusOptions.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </div>
       )}
     </div>

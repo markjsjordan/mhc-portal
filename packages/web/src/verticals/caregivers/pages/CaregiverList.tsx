@@ -14,6 +14,7 @@ import {
   ErrorMessage
 } from '@/core/components/index.js';
 import { Badge } from '@/components/ui/badge.js';
+import { SHOW_CAREGIVER_CREDENTIALS } from '@/core/constants/feature-flags.js';
 import { usePermissions, useSectionAccess, useDemoData } from '@/core/hooks/index.js';
 import { useCaregivers } from '../hooks/index.js';
 import { CaregiverCard, CaregiverFilters } from '../components/index.js';
@@ -111,7 +112,7 @@ export const CaregiverList: React.FC = () => {
       }
 
       // 4. Compliance Status filter
-      if (advancedFilters.complianceStatus && advancedFilters.complianceStatus.length > 0) {
+      if (SHOW_CAREGIVER_CREDENTIALS && advancedFilters.complianceStatus && advancedFilters.complianceStatus.length > 0) {
         if (!advancedFilters.complianceStatus.includes(c.complianceStatus)) return false;
       }
 
@@ -133,10 +134,13 @@ export const CaregiverList: React.FC = () => {
 
   // Active filter count for dropdown badge
   const activeAdvancedFilterCount = useMemo(() => {
+    const complianceCount = SHOW_CAREGIVER_CREDENTIALS
+      ? (advancedFilters.complianceStatus?.length ?? 0)
+      : 0;
     return (
       (advancedFilters.status?.length ?? 0) +
       (advancedFilters.employmentType?.length ?? 0) +
-      (advancedFilters.complianceStatus?.length ?? 0) +
+      complianceCount +
       (advancedFilters.hireDateFrom ? 1 : 0) +
       (advancedFilters.hireDateTo ? 1 : 0)
     );
@@ -342,7 +346,7 @@ export const CaregiverList: React.FC = () => {
               </span>
             ))}
 
-            {advancedFilters.complianceStatus?.map((cs) => (
+            {SHOW_CAREGIVER_CREDENTIALS && advancedFilters.complianceStatus?.map((cs) => (
               <span
                 key={cs}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary text-secondary-foreground font-medium"
