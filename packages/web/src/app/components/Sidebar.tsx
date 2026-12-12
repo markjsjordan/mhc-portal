@@ -155,7 +155,7 @@ const navItems: NavItem[] = [
   },
 ];
 
-export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen = true }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen = false }) => {
   const { logout, user } = useAuth();
   const { can, canSection } = usePermissions();
 
@@ -164,10 +164,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen
   );
 
   const handleNavClick = () => {
-    // Only auto-close on navigation for mobile viewports (< 1024px)
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-      onClose();
-    }
+    onClose();
   };
 
   // Filter navigation items based on permissions and roles

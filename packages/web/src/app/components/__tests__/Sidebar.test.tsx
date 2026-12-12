@@ -99,6 +99,32 @@ describe('Sidebar component', () => {
     expect(aside.className).not.toContain('lg:translate-x-0');
   });
 
+  it('defaults to desktop-closed when isDesktopOpen is omitted', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar isOpen={false} onClose={vi.fn()} />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('complementary').className).toContain('lg:-translate-x-full');
+  });
+
+  it('calls onClose when a nav link is clicked, regardless of viewport width', () => {
+    const onClose = vi.fn();
+    const original = window.innerWidth;
+    window.innerWidth = 1440;
+    try {
+      render(
+        <MemoryRouter>
+          <Sidebar isOpen={false} onClose={onClose} isDesktopOpen={true} />
+        </MemoryRouter>
+      );
+      fireEvent.click(screen.getByRole('link', { name: /settings/i }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      window.innerWidth = original;
+    }
+  });
+
   it('renders mobile backdrop when isOpen is true and calls onClose when clicked', () => {
     const handleClose = vi.fn();
     const { container } = render(
