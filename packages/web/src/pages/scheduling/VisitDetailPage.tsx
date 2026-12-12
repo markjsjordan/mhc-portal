@@ -819,6 +819,26 @@ export const VisitDetailPage: React.FC = () => {
 
               {/* Tasks List */}
               <div className="space-y-2">
+                {tasks.length === 0 && (
+                  <div
+                    data-testid="visit-tasks-empty-state"
+                    className="p-4 rounded-lg border border-dashed border-gray-300 bg-gray-50 text-center text-xs text-gray-600"
+                  >
+                    <p className="font-medium text-gray-800">No tasks assigned to this visit</p>
+                    {!isLocked && canEditVisit ? (
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        onClick={() => setIsEditModalOpen(true)}
+                      >
+                        Add tasks via Edit Visit
+                      </Button>
+                    ) : (
+                      <p className="mt-1 text-gray-500">Tasks can be added by a user with edit access.</p>
+                    )}
+                  </div>
+                )}
                 {tasks.map((task) => (
                   <div
                     key={task.id}
