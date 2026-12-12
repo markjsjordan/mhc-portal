@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
@@ -35,7 +35,6 @@ import { CaregiverWeekGrid } from '@/verticals/scheduling-visits/components/cale
 import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
-import { Checkbox } from '@/components/ui/checkbox.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import {
   Select,
@@ -185,7 +184,6 @@ export default function ScheduleBuilderPage() {
   const [allUnavailableBannerDismissed, setAllUnavailableBannerDismissed] = useState(false);
   const [viewMode, setViewMode] = useState<'week' | 'day'>('day');
   const [unassignedScope, setUnassignedScope] = useState<'day' | 'week'>('day');
-  const [showPatternModal, setShowPatternModal] = useState(false);
   const [assignDrawerVisit, setAssignDrawerVisit] = useState<Visit | null>(null);
 
   const [searchParams] = useSearchParams();
@@ -704,48 +702,6 @@ export default function ScheduleBuilderPage() {
               <ChevronRight size={16} aria-hidden="true" />
             </Button>
           </div>
-
-          <Link to="/scheduling/patterns">
-            <Button
-              variant="outline"
-              className="schedule-builder-action-btn"
-              style={isMobile ? styles.patternButtonMobile : styles.patternButton}
-            >
-              Manage patterns
-            </Button>
-          </Link>
-          <Button
-            className="schedule-builder-action-btn"
-            style={isMobile ? styles.patternButtonMobile : styles.patternButton}
-            onClick={() => setShowPatternModal(true)}
-          >
-            + Recurring Schedule
-          </Button>
-          <Button
-            variant="secondary"
-            className="schedule-builder-action-btn"
-            style={isMobile ? styles.patternButtonMobile : styles.patternButton}
-            onClick={() => {
-              setCreateModalData({
-                clientId: '',
-                date: selectedDate,
-                startTime: '09:00',
-                duration: 1,
-                visitType: 'REGULAR',
-              });
-              setShowCreateModal(true);
-            }}
-          >
-            + New Visit
-          </Button>
-          <Button
-            variant="outline"
-            className="schedule-builder-action-btn"
-            style={isMobile ? styles.patternButtonMobile : styles.patternButton}
-            onClick={() => setShowSupervisionModal(true)}
-          >
-            Schedule Supervision Visit
-          </Button>
         </div>
       </div>
 
@@ -1139,28 +1095,6 @@ export default function ScheduleBuilderPage() {
         </div>
       </div>
 
-      {showPatternModal && (
-        <CreateRecurringPatternModal
-          clients={clients}
-          caregivers={caregivers}
-          onClose={() => setShowPatternModal(false)}
-          onSuccess={(count, skippedCount) => {
-            void (async () => {
-              setShowPatternModal(false);
-              if (skippedCount && skippedCount > 0) {
-                toast.warning(
-                  `Recurring schedule created: ${count} visits scheduled (${skippedCount} duplicates skipped).`
-                );
-              } else {
-                toast.success(`Recurring schedule created! Generated ${count} visits.`);
-              }
-              await queryClient.invalidateQueries({ queryKey: ['visits'] });
-              await refetchVisits();
-            })();
-          }}
-        />
-      )}
-
       {showSupervisionModal && (
         <ScheduleSupervisionVisitModal
           clients={clients}
@@ -1492,11 +1426,6 @@ const styles: { [key: string]: React.CSSProperties } = {
     color: '#6b7280',
     marginTop: '4px',
   },
-  patternButton: {},
-  patternButtonMobile: {
-    minHeight: '44px',
-    width: '100%',
-  },
   recurringBadge: {
     fontSize: '11px',
     backgroundColor: '#ecfdf5',
@@ -1595,329 +1524,6 @@ const styles: { [key: string]: React.CSSProperties } = {
     cursor: 'pointer',
   },
 };
-
-interface CreateRecurringPatternModalProps {
-  clients: Array<{ id: string; firstName: string; lastName: string }>;
-  caregivers: Caregiver[];
-  onClose: () => void;
-  onSuccess: (count: number, skippedCount?: number) => void;
-}
-
-function CreateRecurringPatternModal({
-  clients,
-  caregivers,
-  onClose,
-  onSuccess,
-}: Readonly<CreateRecurringPatternModalProps>) {
-  const queryClient = useQueryClient();
-  const visitApi = useVisitApi();
-  const [clientId, setClientId] = useState<string>(clients[0]?.id ?? '');
-  const [clientError, setClientError] = useState<string>('');
-  const [caregiverId, setCaregiverId] = useState<string>('');
-  const [serviceTypeId, setServiceTypeId] = useState<string>(DEFAULT_SERVICE_TYPES[0]!.id);
-  const [frequency, setFrequency] = useState<string>('WEEKLY');
-  const [selectedDays, setSelectedDays] = useState<string[]>(['MONDAY', 'WEDNESDAY', 'FRIDAY']);
-  const [startTime, setStartTime] = useState<string>('09:00');
-  const [duration, setDuration] = useState<number>(240);
-  const [startDate, setStartDate] = useState<string>(() => new Date().toISOString().split('T')[0]!);
-  const [endDate, setEndDate] = useState<string>(() => {
-    const d = new Date();
-    d.setMonth(d.getMonth() + 3);
-    return d.toISOString().split('T')[0]!;
-  });
-  const [skipHolidays, setSkipHolidays] = useState<boolean>(true);
-  const [notes, setNotes] = useState<string>('');
-  const [submitting, setSubmitting] = useState<boolean>(false);
-
-  const toggleDay = (day: string) => {
-    setSelectedDays(prev =>
-      prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day]
-    );
-  };
-
-  const handleSubmit = async (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    if (!clientId.trim()) {
-      setClientError('Please select a client');
-      toast.error('Please select a client');
-      return;
-    }
-    if (frequency === 'WEEKLY' && selectedDays.length === 0) {
-      toast.error('Please select at least one day of the week');
-      return;
-    }
-
-    const selectedServiceType =
-      DEFAULT_SERVICE_TYPES.find((st) => st.id === serviceTypeId) ?? DEFAULT_SERVICE_TYPES[0]!;
-
-    setSubmitting(true);
-    try {
-      const res = await visitApi.createPattern({
-        clientId,
-        caregiverId: caregiverId || undefined,
-        serviceTypeId: selectedServiceType.id,
-        serviceTypeCode: selectedServiceType.code,
-        serviceTypeName: selectedServiceType.name,
-        frequency,
-        startDate,
-        endDate: endDate || undefined,
-        dayOfWeek: selectedDays,
-        startTime,
-        duration: Number(duration),
-        skipHolidays,
-        notes: notes || undefined,
-        horizonDays: 90,
-      });
-
-      void queryClient.invalidateQueries({ queryKey: ['visit-patterns'] });
-      onSuccess(res.generatedVisitsCount, res.skippedVisitsCount);
-    } catch (err: unknown) {
-      console.error('Error creating pattern:', err);
-      const message = err instanceof Error ? err.message : 'Failed to create recurring pattern';
-      toast.error(message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const DAYS = [
-    { label: 'Mon', value: 'MONDAY' },
-    { label: 'Tue', value: 'TUESDAY' },
-    { label: 'Wed', value: 'WEDNESDAY' },
-    { label: 'Thu', value: 'THURSDAY' },
-    { label: 'Fri', value: 'FRIDAY' },
-    { label: 'Sat', value: 'SATURDAY' },
-    { label: 'Sun', value: 'SUNDAY' },
-  ];
-
-  return (
-    <div style={modalStyles.overlay}>
-      <div style={modalStyles.container} className="modal-container" role="dialog" aria-modal="true">
-        <div style={modalStyles.header} className="modal-header">
-          <div>
-            <h2 style={modalStyles.title}>Create Recurring Schedule</h2>
-            <p style={modalStyles.subtitle}>
-              Generate concrete visits automatically across a rolling horizon
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            aria-label="Close"
-            className="h-8 w-8 text-muted-foreground hover:text-foreground"
-          >
-            ✕
-          </Button>
-        </div>
-
-        <form onSubmit={(e) => { void handleSubmit(e); }} style={modalStyles.form} className="modal-form">
-          <div style={modalStyles.formGrid} className="modal-form-grid">
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-client">Client *</Label>
-              <Select
-                value={clientId}
-                onValueChange={(val) => {
-                  setClientId(val);
-                  setClientError('');
-                }}
-              >
-                <SelectTrigger id="recurring-client">
-                  <SelectValue placeholder="Select a client..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {clients.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.firstName} {c.lastName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {clientError && (
-                <p role="alert" className="text-sm text-destructive">
-                  {clientError}
-                </p>
-              )}
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-caregiver">Caregiver</Label>
-              <Select
-                value={caregiverId || 'unassigned'}
-                onValueChange={(val) => setCaregiverId(val === 'unassigned' ? '' : val)}
-              >
-                <SelectTrigger id="recurring-caregiver">
-                  <SelectValue placeholder="Unassigned (Auto-match)" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="unassigned">Unassigned (Auto-match)</SelectItem>
-                  {caregivers.map((cg) => (
-                    <SelectItem key={cg.id} value={cg.id}>
-                      {cg.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-service-type">Service Type</Label>
-              <Select
-                value={serviceTypeId}
-                onValueChange={setServiceTypeId}
-              >
-                <SelectTrigger id="recurring-service-type">
-                  <SelectValue placeholder="Select service type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {DEFAULT_SERVICE_TYPES.map((st) => (
-                    <SelectItem key={st.id} value={st.id}>
-                      {st.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-frequency">Frequency</Label>
-              <Select
-                value={frequency}
-                onValueChange={setFrequency}
-              >
-                <SelectTrigger id="recurring-frequency">
-                  <SelectValue placeholder="Select frequency" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="WEEKLY">Weekly</SelectItem>
-                  <SelectItem value="DAILY">Daily</SelectItem>
-                  <SelectItem value="BIWEEKLY">Bi-weekly</SelectItem>
-                  <SelectItem value="MONTHLY">Monthly</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {(frequency === 'WEEKLY' || frequency === 'BIWEEKLY') && (
-            <div style={modalStyles.formGroupFull}>
-              <Label id="recurring-days-label">Days of Week *</Label>
-              <div style={modalStyles.daysRow} role="group" aria-labelledby="recurring-days-label">
-                {DAYS.map((day) => {
-                  const active = selectedDays.includes(day.value);
-                  return (
-                    <Button
-                      key={day.value}
-                      type="button"
-                      variant={active ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => toggleDay(day.value)}
-                    >
-                      {day.label}
-                    </Button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div style={modalStyles.formGrid}>
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-start-time">Start Time *</Label>
-              <Input
-                id="recurring-start-time"
-                type="time"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                required
-              />
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-duration">Duration *</Label>
-              <Select
-                value={String(duration)}
-                onValueChange={(val) => setDuration(Number(val))}
-              >
-                <SelectTrigger id="recurring-duration">
-                  <SelectValue placeholder="Select duration" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="60">1 hour (60 min)</SelectItem>
-                  <SelectItem value="120">2 hours (120 min)</SelectItem>
-                  <SelectItem value="180">3 hours (180 min)</SelectItem>
-                  <SelectItem value="240">4 hours (240 min)</SelectItem>
-                  <SelectItem value="360">6 hours (360 min)</SelectItem>
-                  <SelectItem value="480">8 hours (480 min)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-start-date">Start Date *</Label>
-              <Input
-                id="recurring-start-date"
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                required
-              />
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-end-date">End Date</Label>
-              <Input
-                id="recurring-end-date"
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <Checkbox
-              id="recurring-skip-holidays"
-              checked={skipHolidays}
-              onCheckedChange={(checked) => setSkipHolidays(checked === true)}
-            />
-            <Label htmlFor="recurring-skip-holidays" className="text-sm font-normal cursor-pointer">
-              Skip US Federal Holidays (automated compliance)
-            </Label>
-          </div>
-
-          <div style={modalStyles.formGroupFull}>
-            <Label htmlFor="recurring-notes">Care Notes / Instructions</Label>
-            <Textarea
-              id="recurring-notes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Assist with morning routine, medication reminders, meal preparation"
-              rows={2}
-            />
-          </div>
-
-          <div style={modalStyles.footer}>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={submitting}
-            >
-              {submitting ? 'Generating Schedule...' : 'Generate Recurring Visits'}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
 
 interface ScheduleSupervisionVisitModalProps {
   clients: Array<{ id: string; firstName: string; lastName: string; primaryAddress?: { state?: string } }>;
