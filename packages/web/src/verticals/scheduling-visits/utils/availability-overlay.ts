@@ -50,6 +50,46 @@ function parseTimeToMinutes(timeStr: string): number | null {
 }
 
 /**
+ * Returns true if the caregiver is available (and not on PTO/blackout) on the given day.
+ * Supports both backend (`available`, `status: 'pto'`) and legacy (`isAvailable`, `isBlackout`) shapes.
+ */
+export function isDayAvailable(dayAvail: CaregiverDayAvailability | null): boolean {
+  if (!dayAvail) return false;
+  const isPto = Boolean(dayAvail.isBlackout ?? dayAvail.status?.toLowerCase() === 'pto');
+  if (isPto) return false;
+  return Boolean(dayAvail.isAvailable ?? dayAvail.available ?? false);
+}
+
+/**
+ * Returns true if the caregiver is available for the given [startTime, endTime] range on the day.
+ * Falls back to day-level availability when times or windows are absent.
+ */
+export function isTimeRangeAvailable(
+  dayAvail: CaregiverDayAvailability | null,
+  startTime?: string,
+  endTime?: string
+): boolean {
+  if (!dayAvail) return true;
+  if (!isDayAvailable(dayAvail)) return false;
+
+  const windows = dayAvail.windows ?? dayAvail.timeSlots;
+  if (windows && windows.length > 0 && startTime && endTime) {
+    const slotStart = parseTimeToMinutes(startTime);
+    const slotEnd = parseTimeToMinutes(endTime);
+    if (slotStart != null && slotEnd != null) {
+      return windows.some((w) => {
+        const wStart = parseTimeToMinutes(w.startTime);
+        const wEnd = parseTimeToMinutes(w.endTime);
+        if (wStart == null || wEnd == null) return false;
+        return slotStart >= wStart && slotEnd <= wEnd;
+      });
+    }
+  }
+
+  return true;
+}
+
+/**
  * Determines per-hour availability status for a caregiver on a given day.
  * - `'blackout'`: caregiver is on PTO / blackout for the day
  * - `'outside'`: caregiver is unavailable for the day or hour is outside their availability windows
@@ -62,8 +102,7 @@ export function getHourAvailabilityStatus(
   if (!dayAvail) return 'available';
   const isPto = Boolean(dayAvail.isBlackout ?? dayAvail.status?.toLowerCase() === 'pto');
   if (isPto) return 'blackout';
-  const isAvailable = dayAvail.isAvailable ?? dayAvail.available ?? false;
-  if (!isAvailable) return 'outside';
+  if (!isDayAvailable(dayAvail)) return 'outside';
 
   const windows = dayAvail.windows ?? dayAvail.timeSlots;
   if (windows && windows.length > 0) {

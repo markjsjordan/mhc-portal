@@ -11,6 +11,8 @@ import {
   buildAvailabilityRangeMap,
   getDayAvailability,
   getHourAvailabilityStatus,
+  isDayAvailable,
+  isTimeRangeAvailable,
   type HourAvailabilityStatus,
 } from '@/verticals/scheduling-visits/utils/availability-overlay.js';
 import type { Visit as ApiVisit } from '@/verticals/scheduling-visits/types';
@@ -333,7 +335,7 @@ export default function ScheduleBuilderPage() {
       if (rangeItem) {
         const dayAvail = getDayAvailability(rangeItem, selectedDate);
         if (dayAvail) {
-          return dayAvail.isAvailable && !dayAvail.isBlackout;
+          return isDayAvailable(dayAvail);
         }
       }
       return availableCaregiverIds == null || availableCaregiverIds.has(caregiverId);
@@ -451,13 +453,31 @@ export default function ScheduleBuilderPage() {
 
   const assignableCaregivers: AssignableCaregiver[] = useMemo(
     () =>
-      caregivers.map((cg) => ({
-        id: cg.id,
-        name: cg.name,
-        role: cg.skills[0],
-        availableToday: Boolean(getCaregiverAvailability(cg.id)),
-      })),
-    [caregivers, getCaregiverAvailability]
+      caregivers.map((cg) => {
+        const targetDate = assignDrawerVisit?.date ?? selectedDate;
+        const rangeItem = availabilityRangeMap.get(cg.id);
+        const dayAvail = getDayAvailability(rangeItem, targetDate);
+        const availableForSlot = dayAvail
+          ? isTimeRangeAvailable(
+              dayAvail,
+              assignDrawerVisit?.startTime,
+              assignDrawerVisit?.endTime
+            )
+          : Boolean(getCaregiverAvailability(cg.id));
+        return {
+          id: cg.id,
+          name: cg.name,
+          role: cg.skills[0],
+          availableToday: availableForSlot,
+        };
+      }),
+    [
+      caregivers,
+      assignDrawerVisit,
+      selectedDate,
+      availabilityRangeMap,
+      getCaregiverAvailability,
+    ]
   );
 
   return (
