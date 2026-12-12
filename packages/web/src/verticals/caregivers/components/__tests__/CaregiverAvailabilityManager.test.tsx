@@ -165,4 +165,24 @@ describe('CaregiverAvailabilityManager', () => {
     expect(screen.queryByTestId('add-blackout-btn')).not.toBeInTheDocument();
     expect(screen.getByTestId('max-hours-input')).toBeDisabled();
   });
+
+  it('does not send unchanged blackoutDates or maxHoursPerWeek when saving a Week Override', async () => {
+    renderWithQueryClient(<CaregiverAvailabilityManager caregiverId="cg-123" />);
+    await screen.findByTestId('day-editor-monday');
+
+    fireEvent.click(screen.getByTestId('mode-override-btn'));
+    await screen.findByTestId('day-editor-monday');
+
+    fireEvent.click(screen.getByTestId('save-availability-btn'));
+
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledTimes(1);
+    });
+
+    const [, payload] = mockPut.mock.calls[0]!;
+    expect(payload).toHaveProperty('weekStart');
+    expect(payload).toHaveProperty('schedule');
+    expect(payload).not.toHaveProperty('blackoutDates');
+    expect(payload).not.toHaveProperty('maxHoursPerWeek');
+  });
 });

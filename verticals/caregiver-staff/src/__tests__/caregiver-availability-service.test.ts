@@ -629,5 +629,87 @@ describe('CaregiverAvailabilityService', () => {
         )
       ).rejects.toThrow(ValidationError);
     });
+
+    it('does not flag booked visits from other weeks when saving a week override with unchanged blackoutDates', async () => {
+      mockClock.setTime(new Date('2026-12-11T12:00:00Z'));
+
+      vi.mocked(mockDb.query).mockImplementation(async (sql: string, params?: unknown[]) => {
+        if (sql.includes('FROM caregivers WHERE id = $1')) {
+          return { rows: [mockCaregiver] } as any;
+        }
+        if (sql.includes('FROM visits')) {
+          // If scoped to 2026-12-21..2026-12-27, no visits exist in that week
+          if (sql.includes('scheduled_date <= $4') && params?.[2] === '2026-12-21') {
+            return { rows: [] } as any;
+          }
+          // Unscoped future query returns a visit on 2026-12-17 outside default 09:00-17:00 template
+          return {
+            rows: [
+              {
+                id: 'visit-other-week',
+                scheduled_date: '2026-12-17',
+                scheduled_start_time: '15:00:00',
+                scheduled_end_time: '19:00:00',
+                timezone: 'America/New_York',
+                status: 'SCHEDULED',
+              },
+            ],
+          } as any;
+        }
+        if (sql.includes('FROM caregiver_availability_overrides')) {
+          return { rows: [] } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      const result = await service.saveCoordinatorAvailability(
+        '33333333-3333-4333-8333-333333333123',
+        {
+          weekStart: '2026-12-21',
+          schedule: validSchedule,
+          blackoutDates: [],
+        },
+        coordinatorContext
+      );
+
+      expect(result.source).toBe('OVERRIDE');
+    });
+
+    it('does not flag visits outside default template when only blackoutDates are updated on unrelated dates', async () => {
+      mockClock.setTime(new Date('2026-12-11T12:00:00Z'));
+
+      vi.mocked(mockDb.query).mockImplementation(async (sql: string) => {
+        if (sql.includes('FROM caregivers WHERE id = $1')) {
+          return { rows: [mockCaregiver] } as any;
+        }
+        if (sql.includes('FROM visits')) {
+          return {
+            rows: [
+              {
+                id: 'visit-unrelated-date',
+                scheduled_date: '2026-12-17',
+                scheduled_start_time: '15:00:00',
+                scheduled_end_time: '19:00:00',
+                timezone: 'America/New_York',
+                status: 'SCHEDULED',
+              },
+            ],
+          } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      const result = await service.saveCoordinatorAvailability(
+        '33333333-3333-4333-8333-333333333123',
+        {
+          blackoutDates: [{ startDate: '2026-12-24', endDate: '2026-12-26', reason: 'Holiday' }],
+        },
+        coordinatorContext
+      );
+
+      expect(result.blackoutDates).toEqual([
+        { startDate: '2026-12-24', endDate: '2026-12-26', reason: 'Holiday' },
+      ]);
+    });
   });
 });

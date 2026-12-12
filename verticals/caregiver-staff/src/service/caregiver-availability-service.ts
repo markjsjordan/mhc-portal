@@ -560,7 +560,8 @@ export class CaregiverAvailabilityService {
     proposedSchedule: WeeklyAvailability,
     timeZone: string,
     weekStartStr?: string,
-    blackoutDates?: BlackoutDateRange[]
+    blackoutDates?: BlackoutDateRange[],
+    options?: { blackoutOnly?: boolean }
   ): Promise<BookedVisitConflict[]> {
     let query = `
       SELECT id, scheduled_date, scheduled_start_time, scheduled_end_time, timezone
@@ -616,7 +617,9 @@ export class CaregiverAvailabilityService {
 
       const daySched = proposedSchedule[localStart.weekday];
       const inBlackout = isDateInBlackoutRanges(localStart.date, blackoutDates);
-      const covered = !inBlackout && this.isVisitCovered(localStart.time, localEnd.time, daySched);
+      const covered = options?.blackoutOnly
+        ? !inBlackout
+        : !inBlackout && this.isVisitCovered(localStart.time, localEnd.time, daySched);
 
       if (!covered) {
         conflicts.push({
@@ -842,7 +845,11 @@ export class CaregiverAvailabilityService {
       }
     }
 
-    if (hasTemplate || hasBlackout) {
+    const blackoutChanged =
+      hasBlackout &&
+      JSON.stringify(effectiveBlackoutDates) !== JSON.stringify(existingBlackoutDates);
+
+    if (hasTemplate) {
       const futureConflicts = await this.findVisitConflicts(
         caregiverId,
         caregiver.organizationId,
@@ -853,6 +860,19 @@ export class CaregiverAvailabilityService {
       );
       if (futureConflicts.length > 0) {
         throw new AvailabilityConflictError(futureConflicts);
+      }
+    } else if (blackoutChanged && effectiveBlackoutDates.length > 0) {
+      const blackoutConflicts = await this.findVisitConflicts(
+        caregiverId,
+        caregiver.organizationId,
+        effectiveTemplateSchedule,
+        timeZone,
+        undefined,
+        effectiveBlackoutDates,
+        { blackoutOnly: true }
+      );
+      if (blackoutConflicts.length > 0) {
+        throw new AvailabilityConflictError(blackoutConflicts);
       }
     }
 

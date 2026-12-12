@@ -251,12 +251,23 @@ export const CaregiverAvailabilityManager: React.FC<CaregiverAvailabilityManager
     if (readOnly || hasSlotErrors || hasMaxHoursError) return;
     setStatusNotice(null);
 
+    const maxHoursChanged = currentMaxHours !== baseMaxHours;
+    const blackoutDatesChanged =
+      JSON.stringify(currentBlackoutDates) !== JSON.stringify(baseBlackoutDates);
+
     const payload: CaregiverAvailabilityPayload = {
       ...(mode === 'override'
-        ? { schedule: currentSchedule, weekStart }
-        : { templateSchedule: currentSchedule }),
-      maxHoursPerWeek: parsedMaxHours,
-      blackoutDates: currentBlackoutDates,
+        ? {
+            schedule: currentSchedule,
+            weekStart,
+            ...(maxHoursChanged ? { maxHoursPerWeek: parsedMaxHours } : {}),
+            ...(blackoutDatesChanged ? { blackoutDates: currentBlackoutDates } : {}),
+          }
+        : {
+            templateSchedule: currentSchedule,
+            maxHoursPerWeek: parsedMaxHours,
+            blackoutDates: currentBlackoutDates,
+          }),
       ...(serverData?.version !== undefined ? { expectedVersion: serverData.version } : {}),
     };
 
