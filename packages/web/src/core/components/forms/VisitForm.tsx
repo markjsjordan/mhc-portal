@@ -367,6 +367,9 @@ export const VisitForm: React.FC<VisitFormProps> = ({
     }
   };
 
+  const defaultSubmitText = mode === 'recurring' ? 'Create Recurring Schedule' : 'Create Visit';
+  const buttonLabel = isSubmitting ? 'Creating...' : (submitLabel ?? defaultSubmitText);
+
   return (
     <form onSubmit={(e) => { void handleSubmit(e); }} className="space-y-4">
       {/* Client Selection */}
@@ -653,9 +656,7 @@ export const VisitForm: React.FC<VisitFormProps> = ({
           type="submit"
           disabled={isSubmitting}
         >
-          {isSubmitting
-            ? 'Creating...'
-            : (submitLabel ?? (mode === 'recurring' ? 'Create Recurring Schedule' : 'Create Visit'))}
+          {buttonLabel}
         </Button>
       </div>
     </form>
