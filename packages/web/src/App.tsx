@@ -97,9 +97,11 @@ const OpenShiftDetail = React.lazy(() => import('./verticals/shift-matching/page
 const MatchAnalyticsDashboard = React.lazy(() => import('./verticals/shift-matching/pages/MatchAnalyticsDashboard').then((m) => ({ default: m.MatchAnalyticsDashboard })));
 
 const VisitList = React.lazy(() => import('./verticals/scheduling-visits/pages/VisitList').then((m) => ({ default: m.VisitList })));
+const CreateVisitPage = React.lazy(() => import('./verticals/scheduling-visits/pages/CreateVisitPage'));
 const CalendarView = React.lazy(() => import('./verticals/scheduling-visits/pages/CalendarView').then((m) => ({ default: m.CalendarView })));
 const ScheduleBuilderPage = React.lazy(() => import('./pages/scheduling/ScheduleBuilderPage'));
 const RecurringPatternsPage = React.lazy(() => import('./pages/scheduling/RecurringPatternsPage'));
+const CreateRecurringPatternPage = React.lazy(() => import('./pages/scheduling/CreateRecurringPatternPage'));
 const CaregiverAssignmentsPage = React.lazy(() => import('./pages/scheduling/CaregiverAssignmentsPage'));
 const StaffAvailabilityPage = React.lazy(() => import('./pages/scheduling/StaffAvailabilityPage'));
 const VisitDetailPage = React.lazy(() => import('./pages/scheduling/VisitDetailPage').then((m) => ({ default: m.VisitDetailPage })));
@@ -241,6 +243,16 @@ function AppRoutes() {
           <ProtectedRoute>
             <AppShell>
               <VisitList />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/visits/new"
+        element={
+          <ProtectedRoute>
+            <AppShell>
+              <CreateVisitPage />
             </AppShell>
           </ProtectedRoute>
         }
@@ -423,6 +435,26 @@ function AppRoutes() {
           <ProtectedRoute>
             <AppShell>
               <RecurringPatternsPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/scheduling/patterns/new"
+        element={
+          <ProtectedRoute>
+            <AppShell>
+              <CreateRecurringPatternPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/scheduling/visits/new"
+        element={
+          <ProtectedRoute>
+            <AppShell>
+              <CreateVisitPage />
             </AppShell>
           </ProtectedRoute>
         }

@@ -99,12 +99,20 @@ export default function RecurringPatternsPage() {
 
         <div className="flex items-center gap-2">
           {canEdit && (
-            <Link to="/scheduling/builder">
-              <Button size="sm" className="gap-1.5">
-                <Plus className="h-4 w-4" />
-                Schedule Builder
-              </Button>
-            </Link>
+            <>
+              <Link to="/scheduling/patterns/new?returnTo=%2Fscheduling%2Fpatterns">
+                <Button size="sm" variant="outline" className="gap-1.5">
+                  <Plus className="h-4 w-4" />
+                  New Recurring Schedule
+                </Button>
+              </Link>
+              <Link to="/scheduling/builder">
+                <Button size="sm" className="gap-1.5">
+                  <Plus className="h-4 w-4" />
+                  Schedule Builder
+                </Button>
+              </Link>
+            </>
           )}
         </div>
       </div>

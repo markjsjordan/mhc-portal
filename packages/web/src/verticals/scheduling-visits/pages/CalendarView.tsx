@@ -46,7 +46,7 @@ import {
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
 import { useMyCaregiverId } from '@/verticals/caregivers/hooks/useMyCaregiverId';
 import { useAuth } from '@/core/hooks';
-import { CreateVisitModal } from '@/core/components/forms/CreateVisitModal';
+
 import { Button } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
 import { Badge } from '@/components/ui/badge.js';
@@ -1084,10 +1084,8 @@ export const CalendarView: React.FC = () => {
   }, [selectedCaregiverFilterIds, selectedClientFilterIds, selectedStatusFilterIds, searchParams, setSearchParams]);
 
   const [selectedBranches] = useState<string[]>([]);
-  const [isCreateVisitModalOpen, setIsCreateVisitModalOpen] = useState(false);
   const [isScheduleBackupsModalOpen, setIsScheduleBackupsModalOpen] = useState(false);
   const [isOnCallStaffModalOpen, setIsOnCallStaffModalOpen] = useState(false);
-  const [createVisitSlotInfo, setCreateVisitSlotInfo] = useState<SlotInfo | null>(null);
 
   // Week view UX controls
   const [densityMode, setDensityMode] = useState<DensityMode>(() => {
@@ -1250,9 +1248,14 @@ export const CalendarView: React.FC = () => {
   }, []);
 
   const handleSelectSlot = useCallback((slotInfo: SlotInfo) => {
-    setCreateVisitSlotInfo(slotInfo);
-    setIsCreateVisitModalOpen(true);
-  }, []);
+    const params = new URLSearchParams({
+      date: moment(slotInfo.start).format('YYYY-MM-DD'),
+      startTime: moment(slotInfo.start).format('HH:mm'),
+      endTime: moment(slotInfo.end).format('HH:mm'),
+      returnTo: '/calendar',
+    });
+    Promise.resolve(navigate(`/visits/new?${params.toString()}`)).catch(() => {});
+  }, [navigate]);
 
   const eventStyleGetter = useCallback((event: CalendarEvent) => getEventStyle(event), []);
 
@@ -1353,8 +1356,7 @@ export const CalendarView: React.FC = () => {
               variant="default"
               size="sm"
               onClick={() => {
-                setCreateVisitSlotInfo(null);
-                setIsCreateVisitModalOpen(true);
+                Promise.resolve(navigate('/visits/new?returnTo=%2Fcalendar')).catch(() => {});
               }}
               className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-2"
               data-testid="calendar-create-visit-btn"
@@ -1969,27 +1971,6 @@ export const CalendarView: React.FC = () => {
           }}
         />
       )}
-
-      {/* Create Visit Modal */}
-      <CreateVisitModal
-        isOpen={isCreateVisitModalOpen}
-        onClose={() => {
-          setIsCreateVisitModalOpen(false);
-          setCreateVisitSlotInfo(null);
-        }}
-        onSuccess={() => {
-          void refetch();
-        }}
-        preSelectedDate={
-          createVisitSlotInfo ? moment(createVisitSlotInfo.start).format('YYYY-MM-DD') : undefined
-        }
-        preSelectedStartTime={
-          createVisitSlotInfo ? moment(createVisitSlotInfo.start).format('HH:mm') : undefined
-        }
-        preSelectedEndTime={
-          createVisitSlotInfo ? moment(createVisitSlotInfo.end).format('HH:mm') : undefined
-        }
-      />
 
       {/* Weekly Schedule Backups Modal */}
       {isScheduleBackupsModalOpen && (
