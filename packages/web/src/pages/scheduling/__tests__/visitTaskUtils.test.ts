@@ -53,78 +53,22 @@ describe('visitTaskUtils', () => {
       updatedAt: '2026-10-01',
     };
 
-    it('derives Skilled Nursing tasks when service name contains nursing', () => {
-      const nursingVisit: Visit = {
-        ...baseVisit,
-        serviceTypeId: 'svc-nursing',
-        serviceTypeName: 'Skilled Nursing Assessment & Care',
-        visitType: 'REGULAR',
-      };
-
-      const tasks = deriveVisitTasks(nursingVisit);
-      expect(tasks.length).toBe(4);
-      expect(tasks.some((t) => t.title.includes('vital signs'))).toBe(true);
-      expect(tasks.some((t) => t.category === 'Clinical')).toBe(true);
-      expect(tasks.every((t) => !t.completed)).toBe(true);
+    it.each([
+      ['Personal Care & Assistance', 'REGULAR'],
+      ['Skilled Nursing Assessment & Care', 'REGULAR'],
+      ['Skilled Nursing', 'SUPERVISION'],
+      ['Initial Intake', 'INITIAL'],
+      ['Initial Assessment', 'ASSESSMENT'],
+      ['Concierge Visit Support', 'CONCIERGE'],
+    ])('returns [] without persisted tasks for %s / %s', (serviceTypeName, visitType) => {
+      const visit = { ...baseVisit, serviceTypeName, visitType, status: 'IN_PROGRESS' } as Visit;
+      expect(deriveVisitTasks(visit)).toEqual([]);
+      expect(deriveVisitTasks(visit, [])).toEqual([]);
+      expect(deriveVisitTasks({ ...visit, tasks: [] } as unknown as Visit)).toEqual([]);
     });
 
-    it('derives Initial Assessment tasks for INITIAL visit type', () => {
-      const initialVisit: Visit = {
-        ...baseVisit,
-        visitType: 'INITIAL',
-        serviceTypeName: 'Initial Intake',
-      };
-
-      const tasks = deriveVisitTasks(initialVisit);
-      expect(tasks.length).toBe(4);
-      expect(tasks.some((t) => t.title.includes('ADL & IADL'))).toBe(true);
-      expect(tasks.some((t) => t.category === 'Assessment')).toBe(true);
-    });
-
-    it('derives Concierge / Companion tasks for CONCIERGE visit type', () => {
-      const conciergeVisit: Visit = {
-        ...baseVisit,
-        visitType: 'CONCIERGE',
-        serviceTypeName: 'Concierge Visit Support',
-      };
-
-      const tasks = deriveVisitTasks(conciergeVisit);
-      expect(tasks.length).toBe(4);
-      expect(tasks.some((t) => t.category === 'Companionship')).toBe(true);
-    });
-
-    it('derives Personal Care tasks for default / Personal Care service', () => {
-      const tasks = deriveVisitTasks(baseVisit);
-      expect(tasks.length).toBe(4);
-      expect(tasks[0]?.category).toBe('Personal Care');
-      expect(tasks[0]?.title).toContain('morning shower');
-    });
-
-    it('marks all tasks completed when visit status is COMPLETED', () => {
-      const completedVisit: Visit = {
-        ...baseVisit,
-        status: 'COMPLETED',
-        actualEndTime: '11:28 AM',
-      };
-
-      const tasks = deriveVisitTasks(completedVisit);
-      expect(tasks.every((t) => t.completed)).toBe(true);
-      expect(tasks[0]?.completedAt).toBe('11:28 AM');
-    });
-
-    it('partially marks tasks completed based on tasksCompleted for IN_PROGRESS visit', () => {
-      const inProgressVisit: Visit = {
-        ...baseVisit,
-        status: 'IN_PROGRESS',
-        actualStartTime: '08:28 AM',
-        tasksCompleted: 2,
-      };
-
-      const tasks = deriveVisitTasks(inProgressVisit);
-      expect(tasks[0]?.completed).toBe(true);
-      expect(tasks[1]?.completed).toBe(true);
-      expect(tasks[2]?.completed).toBe(false);
-      expect(tasks[3]?.completed).toBe(false);
+    it('returns [] for a null visit', () => {
+      expect(deriveVisitTasks(null)).toEqual([]);
     });
 
     it('uses embedded tasks when present on visit', () => {

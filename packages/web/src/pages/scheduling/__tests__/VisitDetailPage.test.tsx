@@ -302,9 +302,15 @@ describe('VisitDetailPage', () => {
     expect(screen.queryByText('Margaret Thompson')).not.toBeInTheDocument();
   });
 
-  it('dynamically derives care tasks and shows 0% progress for a scheduled skilled nursing visit', () => {
+  it('renders persisted visit tasks and shows 0% progress for a scheduled skilled nursing visit', () => {
     mockVisitData = {
       id: 'vis-nursing-1',
+      tasks: [
+        { id: 't1', title: 'Clinical assessment of vital signs', completed: false, required: true },
+        { id: 't2', title: 'Medication administration & reconciliation', completed: false, required: true },
+        { id: 't3', title: 'Wound care', completed: false, required: true },
+        { id: 't4', title: 'Progress notes', completed: false, required: true },
+      ],
       visitNumber: 'VST-NURS-01',
       clientId: 'client-nursing',
       clientFirstName: 'Eleanor',
@@ -328,7 +334,7 @@ describe('VisitDetailPage', () => {
 
     renderPage('vis-nursing-1');
 
-    // Tasks should reflect Skilled Nursing, NOT the hardcoded morning shower
+    // Tasks come from persisted visit.tasks only
     expect(screen.getAllByText(/Clinical assessment of vital signs/i)[0]).toBeInTheDocument();
     expect(screen.getAllByText(/Medication administration & reconciliation/i)[0]).toBeInTheDocument();
     expect(screen.queryByText(/Assist with morning shower and dressing/i)).not.toBeInTheDocument();
@@ -345,6 +351,12 @@ describe('VisitDetailPage', () => {
   it('does not display EVV records and renders completed progress for COMPLETED visits', () => {
     mockVisitData = {
       id: 'vis-completed-1',
+      tasks: [
+        { id: 't1', title: 'Assist with morning shower', completed: true, required: true },
+        { id: 't2', title: 'Prepare low-sodium breakfast', completed: true, required: true },
+        { id: 't3', title: 'Prompt medications', completed: true, required: true },
+        { id: 't4', title: 'Light ambulation', completed: true, required: true },
+      ],
       visitNumber: 'VST-COMP-01',
       clientId: 'client-comp',
       clientFirstName: 'Robert',
@@ -391,6 +403,12 @@ describe('VisitDetailPage', () => {
   it('interactively toggles tasks and accurately recalculates progress bar', () => {
     mockVisitData = {
       id: 'vis-toggle-1',
+      tasks: [
+        { id: 't1', title: 'Assist with morning shower', completed: false, required: true },
+        { id: 't2', title: 'Prepare low-sodium breakfast', completed: false, required: true },
+        { id: 't3', title: 'Prompt medications', completed: false, required: true },
+        { id: 't4', title: 'Light ambulation', completed: false, required: true },
+      ],
       visitNumber: 'VST-TOGGLE-01',
       clientId: 'client-toggle',
       clientFirstName: 'Jane',
@@ -436,6 +454,41 @@ describe('VisitDetailPage', () => {
 
     // Progress updates back to 1 of 4 (25%)
     expect(screen.getByText(/1 of 4 completed \(25%\)/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Personal Care & Assistance', 'REGULAR'],
+    ['Skilled Nursing', 'REGULAR'],
+    ['Initial Assessment', 'INITIAL'],
+    ['Concierge Visit Support', 'CONCIERGE'],
+  ])('renders empty state, not fabricated tasks, for %s / %s with no tasks', (serviceTypeName, visitType) => {
+    mockVisitData = {
+      id: 'vis-empty-1',
+      visitNumber: 'VST-EMPTY-01',
+      clientId: 'client-empty',
+      clientFirstName: 'Jane',
+      clientLastName: 'Doe',
+      scheduledDate: '2026-10-25',
+      scheduledStartTime: '09:00 AM',
+      scheduledEndTime: '11:00 AM',
+      scheduledDuration: 120,
+      serviceTypeId: 'svc-x',
+      serviceTypeName,
+      visitType,
+      status: 'SCHEDULED',
+      assignedCaregiverId: 'cg-1',
+      tasks: [],
+      address: { line1: '1 Oak Ave', city: 'Portland', state: 'OR', postalCode: '97201' },
+    } as unknown as Visit;
+
+    renderPage('vis-empty-1');
+
+    expect(screen.getByText(/No tasks assigned to this visit/i)).toBeInTheDocument();
+    expect(screen.getByText(/0 of 0 completed \(0%\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Assist with morning shower/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Clinical assessment of vital signs/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ADL & IADL/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Companionship/i)).not.toBeInTheDocument();
   });
 
   it('displays caregiver full name in plain English and never shows raw caregiver ID', () => {
