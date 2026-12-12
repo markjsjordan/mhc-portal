@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { toDateKey } from '@/core/utils';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
   Grid,
@@ -37,7 +37,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select.js';
-import { CreateVisitModal } from '@/core/components/forms/CreateVisitModal';
+
 import { useVisits, useCaregiverAvailability } from '../hooks/useVisits';
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
 import {
@@ -106,8 +106,7 @@ export const VisitList: React.FC = () => {
   const [pageSize, setPageSize] = useState(25);
 
   // Visit creation modal state
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [selectedVisitType, setSelectedVisitType] = useState<VisitType>('REGULAR');
+
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [assignDrawerVisit, setAssignDrawerVisit] = useState<Visit | null>(null);
 
@@ -136,10 +135,10 @@ export const VisitList: React.FC = () => {
     caregiverId?: string;
   } | null>(null);
 
+  const navigate = useNavigate();
   const handleOpenCreateModal = (type: VisitType = 'REGULAR') => {
-    setSelectedVisitType(type);
-    setIsCreateModalOpen(true);
     setIsDropdownOpen(false);
+    Promise.resolve(navigate(`/visits/new?visitType=${encodeURIComponent(type)}&returnTo=${encodeURIComponent('/visits')}`)).catch(() => {});
   };
 
   // Search state with 300ms debounce
@@ -845,15 +844,6 @@ export const VisitList: React.FC = () => {
           )}
         </>
       )}
-
-      <CreateVisitModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        initialVisitType={selectedVisitType}
-        onSuccess={() => {
-          void refetch();
-        }}
-      />
 
       <AssignCaregiverDrawer
         open={assignDrawerVisit !== null}

@@ -38,10 +38,6 @@ vi.mock('@/core/components/Toast', () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
-vi.mock('../../components/CreateVisitModal', () => ({
-  CreateVisitModal: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? <div data-testid="create-visit-modal">CreateVisitModal</div> : null,
-}));
 
 describe('VisitList (wdvf3ad4h8)', () => {
   beforeEach(() => {
@@ -49,7 +45,7 @@ describe('VisitList (wdvf3ad4h8)', () => {
     mockVisitsData = [];
   });
 
-  it('renders Schedule Visit split-button popover with mobile viewport clamping and opens CreateVisitModal on selection', async () => {
+  it('renders Schedule Visit split-button popover with mobile viewport clamping', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
