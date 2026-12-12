@@ -19,7 +19,6 @@ import {
   Plus,
   ChevronDown,
   Repeat,
-  Users,
   UserX,
 } from 'lucide-react';
 import { LoadingSpinner, EmptyState, ErrorMessage } from '@/core/components';
@@ -446,24 +445,6 @@ export const VisitList: React.FC = () => {
             >
               <Repeat className="h-4 w-4 mr-2 text-gray-600" />
               Recurring Patterns
-            </Button>
-          </Link>
-          <Link to="/scheduling/builder">
-            <Button
-              variant="outline"
-              size="sm"
-            >
-              <Calendar className="h-4 w-4 mr-2 text-gray-600" />
-              Schedule Builder
-            </Button>
-          </Link>
-          <Link to="/scheduling/availability">
-            <Button
-              variant="outline"
-              size="sm"
-            >
-              <Users className="h-4 w-4 mr-2 text-gray-600" />
-              Staff Availability
             </Button>
           </Link>
           <div className="flex border border-input rounded-md overflow-hidden">
