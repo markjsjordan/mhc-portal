@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Shield,
   MessageCircle,
+  Construction,
 } from 'lucide-react';
 import { cn, isCarePlansSuperAdmin } from '@/core/utils';
 import { useAuth, usePermissions } from '@/core/hooks';
@@ -33,6 +34,7 @@ interface NavItem {
   icon: React.ReactNode;
   permission?: string;
   section?: Section;
+  devOnly?: boolean;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -86,6 +88,7 @@ const navItems: NavItem[] = [
     icon: <ClipboardList className="h-5 w-5" />,
     permission: 'care_plans:read',
     section: 'care-plans',
+    devOnly: true,
   },
   {
     label: 'Tasks',
@@ -268,7 +271,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen
                   }
                 >
                   {item.icon}
-                  {item.label}
+                  <span className="flex-1">{item.label}</span>
+                  {item.devOnly && (
+                    <span
+                      title="In development — not live (Super Admin only)"
+                      aria-label="In development — not live"
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800"
+                    >
+                      <Construction className="h-3 w-3 text-amber-600" aria-hidden="true" />
+                      Not Live
+                    </span>
+                  )}
                 </NavLink>
               );
             })}
