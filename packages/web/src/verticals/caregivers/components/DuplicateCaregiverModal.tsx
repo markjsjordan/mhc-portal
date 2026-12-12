@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
+import { SHOW_CAREGIVER_CREDENTIALS } from '@/core/constants/feature-flags.js';
 import {
   Select,
   SelectContent,
@@ -239,7 +240,9 @@ export const DuplicateCaregiverModal: React.FC<DuplicateCaregiverModalProps> = (
           <div className="space-y-2">
             {[
               { id: 'skills', label: 'Skills & Competencies' },
-              { id: 'certifications', label: 'Certifications & Credentials' },
+              ...(SHOW_CAREGIVER_CREDENTIALS
+                ? [{ id: 'certifications', label: 'Certifications & Credentials' }]
+                : []),
               { id: 'workPreferences', label: 'Work Preferences' },
               { id: 'availabilityPattern', label: 'Availability Pattern' },
               { id: 'employmentHistory', label: 'Employment History' },

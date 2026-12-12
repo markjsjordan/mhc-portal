@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
+import { SHOW_CAREGIVER_CREDENTIALS } from '@/core/constants/feature-flags.js';
 import { Input } from '@/components/ui/input.js';
 import { useApiClient } from '@/core/hooks/api.js';
 
@@ -398,7 +399,7 @@ export function StaffAvailabilityPage() {
     filterDayIndex !== '' ||
     filterStartTime !== '' ||
     filterEndTime !== '' ||
-    complianceFilter !== 'ALL' ||
+    (SHOW_CAREGIVER_CREDENTIALS && complianceFilter !== 'ALL') ||
     availableOnly;
 
   const handleClearFilters = () => {
@@ -423,7 +424,7 @@ export function StaffAvailabilityPage() {
       }
 
       // Compliance filter
-      if (complianceFilter !== 'ALL' && cg.complianceStatus !== complianceFilter) {
+      if (SHOW_CAREGIVER_CREDENTIALS && complianceFilter !== 'ALL' && cg.complianceStatus !== complianceFilter) {
         return false;
       }
 
@@ -614,27 +615,29 @@ export function StaffAvailabilityPage() {
           </div>
 
           {/* Compliance status */}
-          <div className="min-w-[140px] flex-1 basis-[150px] @sm:max-w-[220px]">
-            <label
-              htmlFor="compliance-filter"
-              className="block text-xs font-medium text-muted-foreground mb-1"
-            >
-              Compliance
-            </label>
-            {/* eslint-disable-next-line no-restricted-syntax -- native select for accessible test & keyboard filter */}
-            <select
-              id="compliance-filter"
-              aria-label="Filter by compliance status"
-              value={complianceFilter}
-              onChange={(e) => setComplianceFilter(e.target.value)}
-              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-            >
-              <option value="ALL">All statuses</option>
-              <option value="COMPLIANT">Compliant</option>
-              <option value="EXPIRING_SOON">Expiring Soon</option>
-              <option value="NON_COMPLIANT">Non-Compliant</option>
-            </select>
-          </div>
+          {SHOW_CAREGIVER_CREDENTIALS && (
+            <div className="min-w-[140px] flex-1 basis-[150px] @sm:max-w-[220px]">
+              <label
+                htmlFor="compliance-filter"
+                className="block text-xs font-medium text-muted-foreground mb-1"
+              >
+                Compliance
+              </label>
+              {/* eslint-disable-next-line no-restricted-syntax -- native select for accessible test & keyboard filter */}
+              <select
+                id="compliance-filter"
+                aria-label="Filter by compliance status"
+                value={complianceFilter}
+                onChange={(e) => setComplianceFilter(e.target.value)}
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+              >
+                <option value="ALL">All statuses</option>
+                <option value="COMPLIANT">Compliant</option>
+                <option value="EXPIRING_SOON">Expiring Soon</option>
+                <option value="NON_COMPLIANT">Non-Compliant</option>
+              </select>
+            </div>
+          )}
 
           {/* Available only / has capacity toggle */}
           <div className="flex h-9 items-center gap-3 shrink-0">
@@ -777,7 +780,7 @@ export function StaffAvailabilityPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <ComplianceBadge status={cg.complianceStatus} />
+                          {SHOW_CAREGIVER_CREDENTIALS && <ComplianceBadge status={cg.complianceStatus} />}
                           <Button
                             type="button"
                             variant="link"

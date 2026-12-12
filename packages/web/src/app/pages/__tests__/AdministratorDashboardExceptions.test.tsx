@@ -14,14 +14,11 @@ vi.mock('react-router-dom', async () => {
 });
 
 const mockUseOperationalKPIs = vi.fn();
+const mockUseComplianceAlerts = vi.fn();
 
 vi.mock('@/verticals/analytics-reporting/hooks/useAnalytics', () => ({
   useOperationalKPIs: (filters: unknown) => mockUseOperationalKPIs(filters),
-  useComplianceAlerts: () => ({
-    data: [],
-    isLoading: false,
-    error: null,
-  }),
+  useComplianceAlerts: () => mockUseComplianceAlerts(),
 }));
 
 vi.mock('@/core/hooks', async (importOriginal) => {
@@ -36,6 +33,7 @@ vi.mock('@/core/hooks', async (importOriginal) => {
 
 describe('AdministratorDashboard Quick Actions (wdvf3acfj0)', () => {
   it('does not render EVV collection quick actions or the EVV Compliance KPI (wdvf3abbtm)', () => {
+    mockUseComplianceAlerts.mockReturnValue({ data: [], isLoading: false, error: null });
     mockUseOperationalKPIs.mockReturnValue({
       data: {
         clientMetrics: { totalClients: 14, activeClients: 10, newClients: 2 },
@@ -128,6 +126,47 @@ describe('AdministratorDashboard Quick Actions (wdvf3acfj0)', () => {
     // Visits This Week uses weekly KPI total (14), not 30-day scheduled count
     expect(screen.getByText('14')).toBeInTheDocument();
     expect(screen.getByText('3 completed')).toBeInTheDocument();
+  });
+
+  it('hides caregiver credential, training, and background-check compliance alerts while preserving other alerts (wdvf3aeeyv)', () => {
+    mockUseComplianceAlerts.mockReturnValue({
+      data: [
+        { type: 'CREDENTIAL_EXPIRING', message: '3 credentials expiring soon', severity: 'HIGH', count: 3 },
+        { type: 'TRAINING_EXPIRING', message: '2 trainings overdue', severity: 'MEDIUM', count: 2 },
+        { type: 'BACKGROUND_CHECK_EXPIRING', message: '1 background check expiring', severity: 'HIGH', count: 1 },
+        { type: 'AUTHORIZATION_EXPIRING', message: '4 client authorizations expiring', severity: 'WARNING', count: 4 },
+      ],
+      isLoading: false,
+      error: null,
+    });
+    mockUseOperationalKPIs.mockReturnValue({
+      data: {
+        clientMetrics: { totalClients: 10, activeClients: 8, newClients: 1 },
+        staffing: { activeCaregivers: 4, utilizationRate: 0.75 },
+        visits: { unassigned: 1, scheduled: 5, inProgress: 1, completed: 3, total: 10 },
+        evvCompliance: { complianceRate: 1, compliantVisits: 3, totalVisits: 3 },
+        revenueMetrics: { outstandingAR: 0, billedAmount: 0, billableHours: 0, paidAmount: 0, averageReimbursementRate: 0 },
+      },
+      isLoading: false,
+      error: null,
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <AdministratorDashboard />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.queryByText('Expiring Credentials')).not.toBeInTheDocument();
+    expect(screen.queryByText('Training Expiring')).not.toBeInTheDocument();
+    expect(screen.queryByText('Background Checks Expiring')).not.toBeInTheDocument();
+    expect(screen.getByText('Authorization Expiring')).toBeInTheDocument();
   });
 });
 

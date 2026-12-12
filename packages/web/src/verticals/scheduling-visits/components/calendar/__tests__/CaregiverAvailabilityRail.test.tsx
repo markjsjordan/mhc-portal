@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CaregiverAvailabilityRail } from '../CaregiverAvailabilityRail';
 
@@ -101,7 +101,7 @@ describe('CaregiverAvailabilityRail', () => {
     expect(mockClose).toHaveBeenCalledTimes(1);
   });
 
-  it('displays daily availability window, weekly capacity bar, and compliance status badge (wdvf3ae5c8)', () => {
+  it('displays daily availability window and weekly capacity bar while hiding compliance badges (wdvf3ae5c8, wdvf3aeeyv)', () => {
     const enrichedCaregivers = [
       {
         id: 'cg-1',
@@ -128,6 +128,14 @@ describe('CaregiverAvailabilityRail', () => {
         overtimeRisk: true,
         complianceStatus: 'NON_COMPLIANT',
       },
+      {
+        id: 'cg-3',
+        name: 'Inactive Caregiver',
+        color: '#6366F1',
+        visitCount: 0,
+        scheduledHours: 0,
+        complianceStatus: 'EXPIRING_SOON',
+      },
     ];
 
     render(
@@ -142,10 +150,15 @@ describe('CaregiverAvailabilityRail', () => {
 
     expect(screen.getByTestId('rail-availability-window-cg-1')).toHaveTextContent('08:00–16:00');
     expect(screen.getByTestId('rail-capacity-bar-cg-1')).toHaveTextContent('32 / 40 hrs');
-    expect(screen.getByTestId('rail-compliance-badge-cg-1')).toHaveTextContent('Compliant');
+    expect(screen.queryByTestId('rail-compliance-badge-cg-1')).not.toBeInTheDocument();
 
     expect(screen.getByTestId('rail-availability-window-cg-2')).toHaveTextContent('PTO / Off');
     expect(screen.getByTestId('rail-capacity-bar-cg-2')).toHaveTextContent('42 / 40 hrs');
-    expect(screen.getByTestId('rail-compliance-badge-cg-2')).toHaveTextContent('Non-Compliant');
+    expect(screen.queryByTestId('rail-compliance-badge-cg-2')).not.toBeInTheDocument();
+
+    // Expand inactive caregivers and confirm compliance badge is hidden there too
+    fireEvent.click(screen.getByRole('button', { name: /no visits in range/i }));
+    expect(screen.getByText('Inactive Caregiver')).toBeInTheDocument();
+    expect(screen.queryByTestId('rail-compliance-badge-cg-3')).not.toBeInTheDocument();
   });
 });

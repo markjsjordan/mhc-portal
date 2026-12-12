@@ -41,7 +41,7 @@ describe('CaregiverFilters', () => {
     expect(screen.getByText('Filter Caregivers')).toBeInTheDocument();
     expect(screen.getByText(/^status$/i)).toBeInTheDocument();
     expect(screen.getByText('Employment Type')).toBeInTheDocument();
-    expect(screen.getByText('Compliance Status')).toBeInTheDocument();
+    expect(screen.queryByText('Compliance Status')).not.toBeInTheDocument();
   });
 
   it('toggles status filter', () => {
@@ -86,7 +86,7 @@ describe('CaregiverFilters', () => {
     );
   });
 
-  it('displays active filter count', () => {
+  it('displays active filter count excluding hidden compliance filter (wdvf3aeeyv)', () => {
     const existingFilters: CaregiverSearchFilters = {
       status: ['ACTIVE'],
       employmentType: ['FULL_TIME'],
@@ -100,7 +100,7 @@ describe('CaregiverFilters', () => {
       />
     );
 
-    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.getByText('2')).toBeInTheDocument();
   });
 
   it('clears all filters via dropdown clear button', async () => {

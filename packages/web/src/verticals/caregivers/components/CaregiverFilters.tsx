@@ -5,6 +5,7 @@ import {
   FilterDateRangeSection,
 } from '@/core/components/index.js';
 import type { CaregiverSearchFilters, CaregiverStatus } from '../types/index.js';
+import { SHOW_CAREGIVER_CREDENTIALS } from '@/core/constants/feature-flags.js';
 
 export interface CaregiverFiltersProps {
   filters: CaregiverSearchFilters;
@@ -44,7 +45,7 @@ export const CaregiverFilters: React.FC<CaregiverFiltersProps> = ({
     let count = 0;
     if (filters.status?.length) count++;
     if (filters.employmentType?.length) count++;
-    if (filters.complianceStatus?.length) count++;
+    if (SHOW_CAREGIVER_CREDENTIALS && filters.complianceStatus?.length) count++;
     if (filters.hireDateFrom) count++;
     if (filters.hireDateTo) count++;
     return count;
@@ -124,15 +125,17 @@ export const CaregiverFilters: React.FC<CaregiverFiltersProps> = ({
       />
 
       {/* Compliance Status Section */}
-      <FilterCheckboxSection
-        label="Compliance Status"
-        options={COMPLIANCE_STATUS_OPTIONS.map((opt) => ({
-          value: opt.value,
-          label: opt.label,
-          isChecked: filters.complianceStatus?.includes(opt.value) ?? false,
-        }))}
-        onToggle={toggleComplianceStatus}
-      />
+      {SHOW_CAREGIVER_CREDENTIALS && (
+        <FilterCheckboxSection
+          label="Compliance Status"
+          options={COMPLIANCE_STATUS_OPTIONS.map((opt) => ({
+            value: opt.value,
+            label: opt.label,
+            isChecked: filters.complianceStatus?.includes(opt.value) ?? false,
+          }))}
+          onToggle={toggleComplianceStatus}
+        />
+      )}
 
       {/* Date Range Section */}
       <FilterDateRangeSection
