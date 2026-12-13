@@ -10,7 +10,7 @@ export interface Visit {
   organizationId: string;
   branchId: string;
   clientId: string;
-  patternId?: string;
+  patternId?: string | null;
   scheduleId?: string;
 
   // Visit identity
@@ -41,6 +41,8 @@ export interface Visit {
   caregiverFirstName?: string;
   caregiverLastName?: string;
   caregiverName?: string;
+  lastCaregiverId?: string;
+  lastCaregiverName?: string;
 
   // Client info (denormalized for display)
   clientFirstName?: string;
@@ -66,6 +68,16 @@ export interface Visit {
   completionNotes?: string;
   tasksCompleted?: number;
   tasksTotal?: number;
+  tasks?: Array<{
+    id?: string;
+    name: string;
+    status?: string;
+    carePlanId?: string | null;
+    templateId?: string | null;
+    category?: string;
+    instructions?: string;
+    sortOrder?: number;
+  }>;
 
   // Timestamps
   createdAt: Date | string;
@@ -87,14 +99,9 @@ export interface VisitAddress {
 export type VisitType =
   | 'REGULAR'
   | 'INITIAL'
-  | 'DISCHARGE'
-  | 'RESPITE'
-  | 'EMERGENCY'
-  | 'MAKEUP'
   | 'SUPERVISION'
   | 'ASSESSMENT'
-  | 'CONCIERGE'
-  | 'ONGOING_SUPPORT';
+  | 'CONCIERGE';
 
 export type VisitStatus =
   | 'DRAFT'
@@ -154,16 +161,11 @@ export const VISIT_STATUS_LABELS: Record<VisitStatus, string> = {
 };
 
 export const VISIT_TYPE_LABELS: Record<VisitType, string> = {
-  REGULAR: 'Regular',
-  INITIAL: 'Initial',
-  DISCHARGE: 'Discharge',
-  RESPITE: 'Respite',
-  EMERGENCY: 'Emergency',
-  MAKEUP: 'Makeup',
-  SUPERVISION: 'Supervision',
-  ASSESSMENT: 'Assessment',
-  CONCIERGE: 'Concierge',
-  ONGOING_SUPPORT: 'Ongoing Support',
+  REGULAR: 'Home Care Visit',
+  INITIAL: 'Med Check',
+  SUPERVISION: 'Nurse Visit',
+  ASSESSMENT: 'Care Management',
+  CONCIERGE: 'Concierge Visit',
 };
 
 export const VISIT_STATUS_COLORS: Record<VisitStatus, string> = {
@@ -183,3 +185,31 @@ export const VISIT_STATUS_COLORS: Record<VisitStatus, string> = {
   NO_SHOW_CAREGIVER: 'red',
   REJECTED: 'red',
 };
+
+export function isVisitUnassigned(visit: Pick<Visit, 'status' | 'assignedCaregiverId'>): boolean {
+  if (visit.status === 'CANCELLED' || visit.status === 'COMPLETED') {
+    return false;
+  }
+  return visit.status === 'UNASSIGNED' || !visit.assignedCaregiverId;
+}
+
+export const PLACEHOLDER_CAREGIVER_NAME_REGEX = /^(care ?giver|caregiver name)$/i;
+
+export function isPlaceholderCaregiverName(name?: string | null): boolean {
+  if (!name) return false;
+  return PLACEHOLDER_CAREGIVER_NAME_REGEX.test(name.trim());
+}
+
+export function hasInvalidCaregiverRecord(
+  visit: Pick<Visit, 'assignedCaregiverName' | 'caregiverName' | 'caregiverFirstName' | 'caregiverLastName'>
+): boolean {
+  const fullName =
+    visit.caregiverFirstName && visit.caregiverLastName
+      ? `${visit.caregiverFirstName} ${visit.caregiverLastName}`
+      : undefined;
+  return (
+    isPlaceholderCaregiverName(visit.assignedCaregiverName) ||
+    isPlaceholderCaregiverName(visit.caregiverName) ||
+    isPlaceholderCaregiverName(fullName)
+  );
+}

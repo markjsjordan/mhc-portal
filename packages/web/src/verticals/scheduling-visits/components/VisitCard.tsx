@@ -1,23 +1,48 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, Clock, MapPin, User, AlertCircle, ChevronRight } from 'lucide-react';
+import { Calendar, Clock, MapPin, User, AlertCircle, ChevronRight, UserPlus } from 'lucide-react';
 import type { Visit } from '../types';
-import { VISIT_STATUS_LABELS, VISIT_STATUS_COLORS } from '../types';
+import { VISIT_STATUS_LABELS, VISIT_STATUS_COLORS, hasInvalidCaregiverRecord, isVisitUnassigned } from '../types';
 import { getVisitTypeConfig } from '../config/visitTypeConfig';
+import { formatCalendarDate } from '@/core/utils';
+import { Button } from '@/components/ui/button.js';
 
 interface VisitCardProps {
   visit: Visit;
   compact?: boolean;
   onClick?: () => void;
+  onAssignCaregiver?: (visit: Visit) => void;
+  onLastCaregiverClick?: (visit: Visit, caregiverId?: string) => void;
 }
 
-export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, onClick }) => {
+export const VisitCard: React.FC<VisitCardProps> = ({
+  visit,
+  compact = false,
+  onClick,
+  onAssignCaregiver,
+  onLastCaregiverClick,
+}) => {
   const navigate = useNavigate();
   const statusColor = VISIT_STATUS_COLORS[visit.status];
   const isUrgent = visit.isUrgent || visit.isPriority;
+  const hasInvalidCaregiver = hasInvalidCaregiverRecord(visit);
 
   const visitConfig = getVisitTypeConfig(visit.visitType);
   const TypeIcon = visitConfig.icon;
+
+  const isUnassigned =
+    !visit.assignedCaregiverId &&
+    visit.status !== 'CANCELLED' &&
+    visit.status !== 'COMPLETED';
+
+  const handleAssignClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (onAssignCaregiver) {
+      onAssignCaregiver(visit);
+    } else {
+      Promise.resolve(navigate(`/scheduling/visits/${visit.id}`)).catch(() => {});
+    }
+  };
 
   const handleCardClick = () => {
     if (onClick) {
@@ -27,15 +52,13 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
     }
   };
 
-  const formatDate = (date: Date | string) => {
-    const d = typeof date === 'string' ? new Date(date) : date;
-    return d.toLocaleDateString('en-US', {
+  const formatDate = (date: Date | string) =>
+    formatCalendarDate(date, {
       weekday: 'short',
       month: 'short',
       day: 'numeric',
       year: 'numeric',
     });
-  };
 
   const getClientName = () => {
     if (visit.clientFirstName && visit.clientLastName) {
@@ -73,11 +96,38 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
     return `${baseClasses} ${colorClasses[statusColor] ?? colorClasses.gray}`;
   };
 
+  const trimmedLastCaregiver = visit.lastCaregiverName?.trim();
+  const lastCaregiverName =
+    trimmedLastCaregiver && trimmedLastCaregiver.length > 0 ? trimmedLastCaregiver : undefined;
+  const showLastCaregiverHint = !visit.assignedCaregiverId && Boolean(lastCaregiverName);
+
+  const handleLastCaregiverChipClick = (e: React.MouseEvent | React.KeyboardEvent) => {
+    e.stopPropagation();
+    onLastCaregiverClick?.(visit, visit.lastCaregiverId);
+  };
+
+  const getStatusBorderClasses = () => {
+    const statusStr = (visit.status as string) || '';
+    if (isVisitUnassigned(visit)) {
+      return 'border-2 border-dashed border-[#E67700] bg-[#FFF3BF]';
+    }
+    if (visit.status === 'CANCELLED') {
+      return 'border-2 border-dotted border-[#868E96] bg-[#F1F3F5]';
+    }
+    if (statusStr === 'NEEDS_REVIEW' || visit.requiresSupervision) {
+      return 'border-2 border-solid border-[#7048E8] bg-[#EDE9FE]';
+    }
+    return 'border-2 border-solid border-[#2F9E44] bg-[#D3F9D8]';
+  };
+
+  const focusRingClasses =
+    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3B5BDB] focus-visible:outline-offset-2';
   if (compact) {
     return (
       <div
         role="button"
         tabIndex={0}
+        data-testid="visit-card"
         onClick={handleCardClick}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -85,7 +135,7 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
             handleCardClick();
           }
         }}
-        className="flex items-center justify-between p-4 bg-card text-card-foreground border rounded-lg shadow-sm hover:shadow-md transition-all cursor-pointer group focus:outline-none focus:ring-2 focus:ring-ring"
+        className={`flex items-center justify-between p-4 text-card-foreground rounded-lg shadow-sm hover:shadow-md transition-all cursor-pointer group ${getStatusBorderClasses()} ${focusRingClasses}`}
       >
         <div className="flex items-center space-x-4 flex-1 min-w-0">
           <div className="flex-shrink-0">
@@ -102,6 +152,14 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
               <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${visitConfig.badgeClass}`}>
                 {visitConfig.label}
               </span>
+              {hasInvalidCaregiver && (
+                <span
+                  data-testid="invalid-caregiver-badge"
+                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200 flex-shrink-0"
+                >
+                  Invalid record
+                </span>
+              )}
             </div>
             <p className="text-xs text-gray-500 truncate mt-0.5">
               {visit.serviceTypeName} • {visit.visitNumber}
@@ -113,9 +171,38 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
               <span className="text-gray-400 ml-1">({visit.scheduledDuration} min)</span>
             )}
           </div>
-          <span className={getStatusBadgeClasses()}>
-            {VISIT_STATUS_LABELS[visit.status]}
-          </span>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {showLastCaregiverHint && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="last-caregiver-chip"
+                aria-label={`Last caregiver: ${lastCaregiverName}`}
+                title={`Last caregiver: ${lastCaregiverName}`}
+                onClick={handleLastCaregiverChipClick}
+                className="h-auto px-2 py-0.5 rounded text-[11px] font-normal bg-muted text-muted-foreground hover:bg-muted/80 hover:text-muted-foreground border border-border/60 transition-colors max-w-[140px]"
+              >
+                <span className="truncate">Last: {lastCaregiverName}</span>
+              </Button>
+            )}
+            {isUnassigned && (
+              <Button
+                type="button"
+                size="xs"
+                data-testid="assign-caregiver-btn"
+                onClick={handleAssignClick}
+                onKeyDown={(e) => e.stopPropagation()}
+                className="flex-shrink-0"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Assign Caregiver
+              </Button>
+            )}
+            <span className={getStatusBadgeClasses()}>
+              {VISIT_STATUS_LABELS[visit.status]}
+            </span>
+          </div>
           <ChevronRight className="h-4 w-4 text-gray-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
         </div>
       </div>
@@ -126,6 +213,7 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
     <div
       role="button"
       tabIndex={0}
+      data-testid="visit-card"
       onClick={handleCardClick}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -133,7 +221,7 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
           handleCardClick();
         }
       }}
-      className="bg-card text-card-foreground rounded-xl shadow-sm border hover:shadow-md transition-all cursor-pointer group text-left focus:outline-none focus:ring-2 focus:ring-ring"
+      className={`text-card-foreground rounded-xl shadow-sm hover:shadow-md transition-all cursor-pointer group text-left ${getStatusBorderClasses()} ${focusRingClasses}`}
     >
       <div className="p-5">
         {/* Header Badges & Status */}
@@ -201,16 +289,61 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, compact = false, on
           </div>
 
           {/* Caregiver */}
-          <div className="flex items-center text-gray-600 min-w-0">
-            <User className="h-3.5 w-3.5 mr-2 text-gray-400 flex-shrink-0" />
-            {visit.assignedCaregiverId ? (
-              <span className="text-gray-700 font-medium truncate">
-                {getCaregiverName() ?? 'Caregiver Assigned'}
-              </span>
-            ) : (
-              <span className="text-amber-700 font-medium bg-amber-50 px-1.5 py-0.2 rounded text-[11px]">
-                Unassigned
-              </span>
+          <div className="flex items-center justify-between gap-2 text-gray-600 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+              <User className="h-3.5 w-3.5 mr-0.5 text-gray-400 flex-shrink-0" />
+              {visit.assignedCaregiverId ? (
+                <span
+                  data-testid="visit-caregiver-status"
+                  className="text-gray-700 font-medium truncate"
+                >
+                  {getCaregiverName() ?? 'Caregiver Assigned'}
+                </span>
+              ) : (
+                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                  <span
+                    data-testid="visit-caregiver-status"
+                    className="text-amber-700 font-medium bg-amber-50 px-1.5 py-0.2 rounded text-[11px]"
+                  >
+                    Unassigned
+                  </span>
+                  {showLastCaregiverHint && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      data-testid="last-caregiver-chip"
+                      aria-label={`Last caregiver: ${lastCaregiverName}`}
+                      title={`Last caregiver: ${lastCaregiverName}`}
+                      onClick={handleLastCaregiverChipClick}
+                      className="h-auto px-1.5 py-0.5 rounded text-[11px] font-normal bg-muted text-muted-foreground hover:bg-muted/80 hover:text-muted-foreground border border-border/60 transition-colors max-w-[150px]"
+                    >
+                      <span className="truncate">Last: {lastCaregiverName}</span>
+                    </Button>
+                  )}
+                </div>
+              )}
+              {hasInvalidCaregiver && (
+                <span
+                  data-testid="invalid-caregiver-badge"
+                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200 flex-shrink-0"
+                >
+                  Invalid record
+                </span>
+              )}
+            </div>
+            {isUnassigned && (
+              <Button
+                type="button"
+                size="xs"
+                data-testid="assign-caregiver-btn"
+                onClick={handleAssignClick}
+                onKeyDown={(e) => e.stopPropagation()}
+                className="flex-shrink-0"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Assign Caregiver
+              </Button>
             )}
           </div>
         </div>

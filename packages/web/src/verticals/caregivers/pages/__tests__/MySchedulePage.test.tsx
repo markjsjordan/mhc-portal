@@ -10,11 +10,6 @@ import * as scheduleHelpers from '../../utils/schedule-helpers.js';
 import { formatDayOrdinal, getWeekDayOrdinal } from '../../utils/week-utils.js';
 import * as hooks from '@/core/hooks/index.js';
 
-// Mock AppShell to keep tests scoped and fast
-vi.mock('@/app/components/AppShell.js', () => ({
-  AppShell: ({ children }: { children: React.ReactNode }) => <div data-testid="app-shell">{children}</div>,
-}));
-
 // Mock auth and permissions
 vi.mock('@/core/hooks', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@/core/hooks');
@@ -112,6 +107,14 @@ describe('MySchedulePage', () => {
     expect(screen.getByText(/Worked time is recorded only through check-in\/check-out and is not set here/i)).toBeInTheDocument();
   });
 
+  it('does not render an internal AppShell wrapper', () => {
+    const { container } = renderWithProviders(<MySchedulePage />);
+
+    expect(screen.queryByTestId('app-shell')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('app-shell-content')).not.toBeInTheDocument();
+    expect(container.querySelector('header')).not.toBeInTheDocument();
+  });
+
   it('locked week shows cutoff and disables save', () => {
     vi.spyOn(caregiverAvailabilityModule, 'useMyAvailability').mockReturnValue({
       data: {
@@ -194,6 +197,29 @@ describe('MySchedulePage', () => {
     });
 
     expect(await screen.findByText(/Availability schedule saved successfully/i)).toBeInTheDocument();
+  });
+
+  it('clears timeSlots when marking a previously available day as unavailable before saving', async () => {
+    renderWithProviders(<MySchedulePage />);
+
+    const tuesdayCheckbox = screen.getByRole('checkbox', { name: 'Tuesday available' });
+    expect(tuesdayCheckbox).toBeChecked();
+
+    fireEvent.click(tuesdayCheckbox);
+    expect(tuesdayCheckbox).not.toBeChecked();
+
+    const saveButton = screen.getByRole('button', { name: /save availability/i });
+    fireEvent.click(saveButton);
+
+    await waitFor(() => {
+      expect(mockSaveAvailability).toHaveBeenCalledTimes(1);
+    });
+
+    const payload = mockSaveAvailability.mock.calls[0][0] as {
+      schedule: { tuesday: { available: boolean; timeSlots?: Array<{ startTime: string; endTime: string }> } };
+    };
+    expect(payload.schedule.tuesday.available).toBe(false);
+    expect(payload.schedule.tuesday.timeSlots ?? []).toHaveLength(0);
   });
 
   it('handles version mismatch error by reloading schedule and notifying user', async () => {

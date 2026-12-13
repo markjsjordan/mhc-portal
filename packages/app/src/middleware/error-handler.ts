@@ -10,16 +10,39 @@ export interface AppError extends Error {
   details?: unknown;
 }
 
+const SSN_PATTERN = /\b\d{3}-\d{2}-\d{4}\b/g;
+const UNIX_SENSITIVE_PATH_PATTERN =
+  /\/(?:Users|home|var|app|opt|etc|srv|root|tmp|private|workspace|vercel)\/[^\s"'),:\]}]+/g;
+const WINDOWS_PATH_PATTERN = /\b[A-Za-z]:\\[^\s"'),:\]}]+/g;
+
+function scrubPhiText(text: string): string {
+  return text.replace(SSN_PATTERN, '[SSN-REDACTED]');
+}
+
+export function sanitizeClientErrorText(text: string): string {
+  const withoutPhi = scrubPhiText(text);
+  const withoutStack = withoutPhi
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('at '))
+    .join('\n');
+  const withoutPaths = withoutStack
+    .replace(UNIX_SENSITIVE_PATH_PATTERN, '[path]')
+    .replace(WINDOWS_PATH_PATTERN, '[path]');
+  return withoutPaths.trim();
+}
+
 function sanitizeErrorItem(item: unknown): { field: string; message: string } | null {
   if (typeof item === 'string') {
-    return item.length > 0 ? { field: '', message: item } : null;
+    const cleaned = sanitizeClientErrorText(item);
+    return cleaned.length > 0 ? { field: '', message: cleaned } : null;
   }
   if (item === null || typeof item !== 'object') {
     return null;
   }
   const record = item as Record<string, unknown>;
   const field = typeof record['field'] === 'string' ? record['field'] : '';
-  const message = typeof record['message'] === 'string' ? record['message'] : '';
+  const message =
+    typeof record['message'] === 'string' ? sanitizeClientErrorText(record['message']) : '';
   return field.length > 0 || message.length > 0 ? { field, message } : null;
 }
 
@@ -39,12 +62,11 @@ function sanitizeValidationErrors(details: unknown): Array<{ field: string; mess
 }
 
 function buildDetailsPayload(
-  isProduction: boolean,
+  _isProduction: boolean,
   statusCode: number,
   details: unknown
 ): { details?: unknown } {
   if (statusCode >= 500) return {};
-  if (!isProduction) return { details };
   const sanitizedErrors = sanitizeValidationErrors(details);
   return sanitizedErrors !== undefined ? { details: { errors: sanitizedErrors } } : {};
 }
@@ -66,12 +88,14 @@ function resolveClientMessage(
     if (isPgInvalidTextRepresentation) {
       return 'Invalid identifier format';
     }
-    return err.message.length > 0 ? err.message : 'Invalid request';
+    const sanitized = sanitizeClientErrorText(err.message);
+    return sanitized.length > 0 ? sanitized : 'Invalid request';
   }
   if (isProduction) {
     return 'An unexpected error occurred. Please try again later.';
   }
-  return err.message.length > 0 ? err.message : 'Internal server error';
+  const sanitized = sanitizeClientErrorText(err.message);
+  return sanitized.length > 0 ? sanitized : 'Internal server error';
 }
 
 export function errorHandler(
@@ -83,16 +107,17 @@ export function errorHandler(
   const isPgInvalidTextRepresentation = err.code === '22P02';
   const statusCode = isPgInvalidTextRepresentation ? 400 : (err.statusCode ?? 500);
   const isProduction = process.env['NODE_ENV'] === 'production';
+  const sanitizedDetails = sanitizeValidationErrors(err.details);
   
-  // Log full error details server-side for debugging (never sent to client)
+  // Log sanitized error details server-side for debugging (never sent to client, no raw PHI)
   console.error('Error occurred:', {
     timestamp: new Date().toISOString(),
     method: req.method,
     path: req.path,
     statusCode,
-    message: err.message,
-    stack: err.stack,
-    details: err.details,
+    message: scrubPhiText(err.message),
+    stack: err.stack !== undefined ? scrubPhiText(err.stack) : undefined,
+    details: sanitizedDetails,
     // Include request context for debugging
     userAgent: req.get('user-agent'),
     ip: req.ip,
@@ -109,8 +134,7 @@ export function errorHandler(
   res.status(statusCode).json({
     success: false,
     error: clientMessage,
-    // In development, include full details for 4xx. In production, include only
-    // sanitized { field, message } validation errors (never submitted values/PHI).
+    // Include only sanitized { field, message } validation errors (never submitted values/PHI).
     ...buildDetailsPayload(isProduction, statusCode, err.details),
   });
 }

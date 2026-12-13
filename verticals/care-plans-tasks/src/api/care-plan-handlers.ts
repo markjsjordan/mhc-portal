@@ -23,7 +23,7 @@ function isDomainError(error: unknown): error is ValidationError | PermissionErr
 function handleError(error: unknown, res: Response, operation: string): void {
   if (isDomainError(error)) {
     if (error instanceof ValidationError) {
-      res.status(400).json({ error: error.message, details: error.context });
+      res.status(400).json({ error: error.message });
     } else if (error instanceof PermissionError) {
       res.status(403).json({ error: error.message });
     } else if (error instanceof NotFoundError) {
@@ -73,6 +73,7 @@ function getUserContext(req: Request): UserContext {
     branchIds: req.user.branchIds,
     roles: req.user.roles as Role[],
     permissions: req.user.permissions,
+    directClientId: (req.user as { directClientId?: string }).directClientId,
   };
 }
 
@@ -407,12 +408,13 @@ export function createCarePlanHandlers(service: CarePlanService, templateService
     async createTasksForVisit(req: Request, res: Response) {
       try {
         const context = getUserContext(req);
-        const { visitId, visitDate } = req.body;
+        const { visitId, visitDate, timeZone } = req.body;
         const tasks = await service.createTasksForVisit(
           req.params['id'] as string,
           visitId,
           new Date(visitDate),
-          context
+          context,
+          typeof timeZone === 'string' ? timeZone : undefined
         );
         res.status(201).json(tasks);
       } catch (error: unknown) {

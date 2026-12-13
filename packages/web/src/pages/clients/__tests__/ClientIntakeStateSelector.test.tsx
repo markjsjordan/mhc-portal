@@ -6,6 +6,7 @@ import { BrowserRouter } from 'react-router-dom';
 
 vi.mock('@/core/hooks', () => ({
   useAuth: () => ({ user: { id: 'test-user', organizationId: 'test-org', branchIds: ['branch-1'] } }),
+  useApiClient: () => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }),
 }));
 
 vi.mock('@/verticals/client-demographics/hooks', () => ({

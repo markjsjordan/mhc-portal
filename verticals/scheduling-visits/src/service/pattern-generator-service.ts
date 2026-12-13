@@ -28,6 +28,7 @@ import type {
   ClientHospitalHoldException,
   PatternGenerationException,
   PatternGenerationResult,
+  SkippedVisitInfo,
 } from '../types/visit-pattern.js';
 import type { Visit, DayOfWeek, VisitAddress } from '../types/schedule.js';
 import { VisitPatternRepository } from '../repository/visit-pattern-repository.js';
@@ -98,7 +99,10 @@ export class RecurringVisitPatternEngine {
 
     return {
       pattern,
-      generatedVisitsCount: result.visits.length,
+      generatedVisitsCount: result.committedCount,
+      scheduledCandidateCount: result.scheduledCandidateCount,
+      skippedVisitsCount: result.skippedVisits.length,
+      skippedVisits: result.skippedVisits,
       visits: result.visits,
       exceptions: result.exceptions,
     };
@@ -304,6 +308,7 @@ export class RecurringVisitPatternEngine {
           caregiverId: input.updates?.caregiverId,
           scheduledDate: input.updates?.scheduledDate,
           notes: input.updates?.notes,
+          status: input.updates?.status,
         },
         context
       );
@@ -331,7 +336,11 @@ export class RecurringVisitPatternEngine {
       context
     );
 
-    const fromDate = input.fromDate ?? this.formatDateOnly(new Date());
+    let fromDate = input.fromDate;
+    if (!fromDate && input.targetVisitId && typeof this.repository.getVisitScheduledDate === 'function') {
+      fromDate = (await this.repository.getVisitScheduledDate(input.targetVisitId, context.organizationId!)) ?? undefined;
+    }
+    fromDate = fromDate ?? this.formatDateOnly(new Date());
 
     const updatedVisitsCount = await this.repository.updateFutureVisitsForPattern(
       patternId,
@@ -342,6 +351,7 @@ export class RecurringVisitPatternEngine {
         duration: input.updates?.duration,
         caregiverId: input.updates?.caregiverId,
         notes: input.updates?.notes,
+        status: input.updates?.status,
       },
       context
     );
@@ -360,10 +370,22 @@ export class RecurringVisitPatternEngine {
     pattern: VisitPattern,
     options: GenerateVisitsOptions,
     context: UserContext
-  ): Promise<{ visits: Visit[]; exceptions: PatternGenerationException[] }> {
+  ): Promise<{
+    visits: Visit[];
+    exceptions: PatternGenerationException[];
+    skippedVisits: SkippedVisitInfo[];
+    scheduledCandidateCount: number;
+    committedCount: number;
+  }> {
     const today = options.referenceDate ?? new Date();
     if (!isPatternEligibleForGeneration(pattern, today)) {
-      return { visits: [], exceptions: [] };
+      return {
+        visits: [],
+        exceptions: [],
+        skippedVisits: [],
+        scheduledCandidateCount: 0,
+        committedCount: 0,
+      };
     }
 
     const horizonDays = options.horizonDays ?? 60;
@@ -460,22 +482,130 @@ export class RecurringVisitPatternEngine {
       });
     }
 
+    // Pre-check existing active visits for the same client/date/start_time to avoid duplicates
+    const candidateDateStrs = visitsToCreate.map((item) => item.scheduledDate);
+    const existingDates = await this.repository.findExistingActiveVisitDates(
+      pattern.organizationId,
+      pattern.clientId,
+      pattern.startTime,
+      candidateDateStrs
+    );
+
     // Persist concrete visits in the database
     const createdVisits: Visit[] = [];
+    const skippedVisits: SkippedVisitInfo[] = [];
+
     for (const item of visitsToCreate) {
-      const visit = await this.insertConcreteVisit(
-        pattern,
-        item.scheduledDate,
-        item.assignedCaregiverId,
-        item.status,
-        item.notes,
-        options.defaultAddress,
-        context
-      );
-      createdVisits.push(visit);
+      if (existingDates.has(item.scheduledDate)) {
+        const reason = 'Duplicate visit already exists for client at scheduled date and time';
+        skippedVisits.push({
+          date: item.scheduledDate,
+          startTime: pattern.startTime,
+          clientId: pattern.clientId,
+          caregiverId: item.assignedCaregiverId ?? null,
+          reason,
+        });
+        exceptions.push({
+          date: item.scheduledDate,
+          type: 'DUPLICATE_VISIT',
+          reason,
+          clientId: pattern.clientId,
+          caregiverId: item.assignedCaregiverId ?? undefined,
+        });
+        console.warn('[RecurringVisitPatternEngine] Skipped duplicate visit', {
+          patternId: pattern.id,
+          clientId: pattern.clientId,
+          caregiverId: item.assignedCaregiverId ?? null,
+          scheduledDate: item.scheduledDate,
+          startTime: pattern.startTime,
+          reason,
+        });
+        continue;
+      }
+
+      try {
+        const visit = await this.insertConcreteVisit(
+          pattern,
+          item.scheduledDate,
+          item.assignedCaregiverId,
+          item.status,
+          item.notes,
+          options.defaultAddress,
+          context
+        );
+        if (visit) {
+          createdVisits.push(visit);
+        } else {
+          const reason = 'Insert skipped due to unique constraint conflict';
+          skippedVisits.push({
+            date: item.scheduledDate,
+            startTime: pattern.startTime,
+            clientId: pattern.clientId,
+            caregiverId: item.assignedCaregiverId ?? null,
+            reason,
+          });
+          exceptions.push({
+            date: item.scheduledDate,
+            type: 'INSERT_SKIPPED',
+            reason,
+            clientId: pattern.clientId,
+            caregiverId: item.assignedCaregiverId ?? undefined,
+          });
+          console.warn('[RecurringVisitPatternEngine] Visit insert skipped on conflict', {
+            patternId: pattern.id,
+            clientId: pattern.clientId,
+            caregiverId: item.assignedCaregiverId ?? null,
+            scheduledDate: item.scheduledDate,
+            startTime: pattern.startTime,
+            reason,
+          });
+        }
+      } catch (err: unknown) {
+        const pgCode = (err as { code?: string } | null)?.code;
+        if (pgCode === '23505') {
+          const reason = 'Duplicate visit conflict (23505)';
+          skippedVisits.push({
+            date: item.scheduledDate,
+            startTime: pattern.startTime,
+            clientId: pattern.clientId,
+            caregiverId: item.assignedCaregiverId ?? null,
+            reason,
+          });
+          exceptions.push({
+            date: item.scheduledDate,
+            type: 'INSERT_SKIPPED',
+            reason,
+            clientId: pattern.clientId,
+            caregiverId: item.assignedCaregiverId ?? undefined,
+          });
+          console.warn('[RecurringVisitPatternEngine] Visit insert failed with 23505', {
+            patternId: pattern.id,
+            clientId: pattern.clientId,
+            caregiverId: item.assignedCaregiverId ?? null,
+            scheduledDate: item.scheduledDate,
+            startTime: pattern.startTime,
+            reason,
+          });
+        } else {
+          throw err;
+        }
+      }
     }
 
-    return { visits: createdVisits, exceptions };
+    // Confirm actual committed row count from database
+    const dbCommittedCount = await this.repository.countCommittedVisitsForPattern(
+      pattern.id,
+      pattern.organizationId
+    );
+    const committedCount = dbCommittedCount !== null ? dbCommittedCount : createdVisits.length;
+
+    return {
+      visits: createdVisits,
+      exceptions,
+      skippedVisits,
+      scheduledCandidateCount: visitsToCreate.length,
+      committedCount,
+    };
   }
 
   /**
@@ -489,7 +619,7 @@ export class RecurringVisitPatternEngine {
     notes: string | undefined,
     defaultAddress: VisitAddress | undefined,
     context: UserContext
-  ): Promise<Visit> {
+  ): Promise<Visit | null> {
     const endTime = this.calculateEndTime(pattern.startTime, pattern.duration);
     const visitNumber = this.generateVisitNumber(scheduledDate);
     const address = defaultAddress ?? {
@@ -518,6 +648,7 @@ export class RecurringVisitPatternEngine {
         $17, $18, NOW(), $19,
         NOW(), $19, 1
       )
+      ON CONFLICT DO NOTHING
       RETURNING *
     `;
 
@@ -544,7 +675,10 @@ export class RecurringVisitPatternEngine {
     ];
 
     const result = await this.pool.query(query, values);
-    const row = result.rows[0];
+    const row = result?.rows?.[0];
+    if (!row) {
+      return null;
+    }
 
     return {
       id: row.id,
@@ -556,7 +690,12 @@ export class RecurringVisitPatternEngine {
       visitType: row.visit_type,
       serviceTypeId: row.service_type_id,
       serviceTypeName: row.service_type_name,
-      scheduledDate: new Date(row.scheduled_date),
+      scheduledDate:
+        typeof row.scheduled_date === 'string'
+          ? row.scheduled_date.slice(0, 10)
+          : row.scheduled_date instanceof Date && !Number.isNaN(row.scheduled_date.getTime())
+            ? row.scheduled_date.toISOString().slice(0, 10)
+            : String(row.scheduled_date ?? '').slice(0, 10),
       scheduledStartTime: row.scheduled_start_time,
       scheduledEndTime: row.scheduled_end_time,
       scheduledDuration: Number(row.scheduled_duration),

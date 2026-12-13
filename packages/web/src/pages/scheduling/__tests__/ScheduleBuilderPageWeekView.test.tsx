@@ -60,6 +60,9 @@ vi.mock('@/verticals/scheduling-visits/hooks/useVisits', () => ({
   useCaregiverAvailability: () => ({
     data: [{ caregiver_id: 'cg-1', available: true }],
   }),
+  useCaregiverAvailabilityRange: () => ({
+    data: [],
+  }),
 }));
 
 vi.mock('@/verticals/client-demographics/hooks/useClients', () => ({
@@ -154,6 +157,9 @@ describe('ScheduleBuilderPage week view and day-cell wiring (wdvf3acuka)', () =>
 
   it('provides week navigation controls (prev, next, today)', () => {
     renderComponent();
+
+    const weekButtons = screen.getAllByRole('button', { name: /^week$/i });
+    fireEvent.click(weekButtons[0]!);
 
     expect(screen.getByRole('button', { name: /previous week/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /today/i })).toBeInTheDocument();

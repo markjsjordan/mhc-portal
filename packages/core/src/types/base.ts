@@ -86,6 +86,10 @@ export interface UserContext {
    * Associated client entity IDs accessible via ACTIVE family portal links, not from users.roles
    */
   familyClientIds?: UUID[];
+  /**
+   * Direct client entity ID when user has CLIENT role via ACTIVE portal link
+   */
+  directClientId?: UUID;
 }
 
 /**
@@ -95,10 +99,12 @@ export type Role =
   | 'SUPER_ADMIN'
   | 'ORG_ADMIN'
   | 'BRANCH_ADMIN'
+  | 'ADMIN'
   | 'COORDINATOR'
   | 'SCHEDULER'
   | 'CAREGIVER'
   | 'FAMILY'
+  | 'FAMILY_MEMBER'
   | 'CLIENT'
   | 'BILLING'
   | 'HR'
@@ -108,6 +114,22 @@ export type Role =
   | 'CLINICAL'
   | 'NURSE_RN'
   | 'NURSE_LPN';
+
+/**
+ * Admin roles allowed to manage organization team & settings
+ */
+export const ADMIN_ROLES = ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_ADMIN', 'ADMIN'] as const;
+
+/**
+ * Family portal roles (canonical FAMILY and MVP alias FAMILY_MEMBER)
+ */
+export const FAMILY_ROLES = ['FAMILY', 'FAMILY_MEMBER'] as const;
+
+/**
+ * Core MVP RBAC roles
+ */
+export const MVP_ROLES = ['ADMIN', 'COORDINATOR', 'CAREGIVER', 'FAMILY_MEMBER'] as const;
+export type AdminRole = (typeof ADMIN_ROLES)[number];
 
 /**
  * Fine-grained permissions

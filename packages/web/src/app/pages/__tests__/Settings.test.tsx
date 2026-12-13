@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { Settings } from '../Settings';
 
 const mockApiClient = vi.hoisted(() => ({
@@ -13,6 +14,9 @@ const mockApiClient = vi.hoisted(() => ({
 
 vi.mock('@/core/hooks', () => ({
   useApiClient: () => mockApiClient,
+  useAuth: () => ({
+    user: { id: 'user-1', organizationId: 'org-1', roles: ['ORG_ADMIN'] },
+  }),
 }));
 
 describe('Settings - Team Invitation URL Flow (wdvf3abhz0)', () => {
@@ -77,7 +81,7 @@ describe('Settings - Team Invitation URL Flow (wdvf3abhz0)', () => {
               id: 'inv-1',
               token: 'existing-token-abc123',
               email: 'pending@example.com',
-              roles: ['CAREGIVER'],
+              roles: ['SCHEDULER'],
               status: 'PENDING',
               expiresAt: '2026-12-31T00:00:00.000Z',
               createdAt: '2026-01-01T00:00:00.000Z',
@@ -95,9 +99,11 @@ describe('Settings - Team Invitation URL Flow (wdvf3abhz0)', () => {
 
   const renderSettings = () =>
     render(
-      <QueryClientProvider client={queryClient}>
-        <Settings />
-      </QueryClientProvider>
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <Settings />
+        </QueryClientProvider>
+      </MemoryRouter>
     );
 
   it('unwrap profile envelope, opens Team tab, generates invite URL without email prompt, and copies link', async () => {
@@ -107,7 +113,7 @@ describe('Settings - Team Invitation URL Flow (wdvf3abhz0)', () => {
         id: 'inv-new',
         token: 'generated-secret-token-xyz789',
         email: 'newemployee@example.com',
-        roles: ['CAREGIVER'],
+        roles: ['SCHEDULER'],
         status: 'PENDING',
         expiresAt: '2026-12-31T00:00:00.000Z',
       },
@@ -143,7 +149,7 @@ describe('Settings - Team Invitation URL Flow (wdvf3abhz0)', () => {
     fireEvent.change(screen.getByLabelText(/First Name/i), { target: { value: 'Jane' } });
     fireEvent.change(screen.getByLabelText(/Last Name/i), { target: { value: 'Smith' } });
     fireEvent.change(screen.getByLabelText(/Email Address/i), { target: { value: 'newemployee@example.com' } });
-    fireEvent.change(screen.getByLabelText(/Role/i), { target: { value: 'CAREGIVER' } });
+    fireEvent.change(screen.getByLabelText(/Role/i), { target: { value: 'SCHEDULER' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Generate Invite URL/i }));
 
@@ -158,7 +164,7 @@ describe('Settings - Team Invitation URL Flow (wdvf3abhz0)', () => {
         email: 'newemployee@example.com',
         firstName: 'Jane',
         lastName: 'Smith',
-        roles: ['CAREGIVER'],
+        roles: ['SCHEDULER'],
       });
     });
   }, 30000);
@@ -182,7 +188,7 @@ describe('Settings - Team Invitation URL Flow (wdvf3abhz0)', () => {
     fireEvent.change(screen.getByLabelText(/First Name/i), { target: { value: 'Mark' } });
     fireEvent.change(screen.getByLabelText(/Last Name/i), { target: { value: 'Jordan' } });
     fireEvent.change(screen.getByLabelText(/Email Address/i), { target: { value: 'markjsjordan@gmail.com' } });
-    fireEvent.change(screen.getByLabelText(/Role/i), { target: { value: 'CAREGIVER' } });
+    fireEvent.change(screen.getByLabelText(/Role/i), { target: { value: 'SCHEDULER' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Generate Invite URL/i }));
 
@@ -395,9 +401,11 @@ describe('Settings - Team Invitation URL Flow (wdvf3abhz0)', () => {
     });
 
     const second = render(
-      <QueryClientProvider client={queryClient}>
-        <Settings />
-      </QueryClientProvider>
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <Settings />
+        </QueryClientProvider>
+      </MemoryRouter>
     );
     const tabs = await second.findAllByRole('tab', { name: /Team/i });
     fireEvent.click(tabs[tabs.length - 1]);
@@ -406,5 +414,157 @@ describe('Settings - Team Invitation URL Flow (wdvf3abhz0)', () => {
 
     await second.findAllByRole('heading', { name: 'Edit Team Member' });
     expect(screen.queryByTestId('section-access-editor')).not.toBeInTheDocument();
+  });
+});
+
+describe('Settings - Team Tab & Route Access Control (wdvf3ad5fr)', () => {
+  let queryClient: QueryClient;
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+      },
+    });
+    mockApiClient.get.mockReset();
+  });
+
+  afterEach(() => {
+    queryClient.clear();
+  });
+
+  it.each(['ORG_ADMIN', 'BRANCH_ADMIN', 'SUPER_ADMIN', 'ADMIN'])(
+    'shows Team tab for admin role %s',
+    async (role) => {
+      mockApiClient.get.mockImplementation(async (url: string) => {
+        if (url === '/api/users/profile') {
+          return {
+            success: true,
+            data: { id: 'u-1', firstName: 'A', lastName: 'B', email: 'a@b.com', organizationId: 'org-1', roles: [role] },
+          };
+        }
+        return { success: true, data: [] };
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/settings/team']}>
+          <QueryClientProvider client={queryClient}>
+            <Settings initialTab="team" />
+          </QueryClientProvider>
+        </MemoryRouter>
+      );
+
+      const teamTab = await screen.findByRole('tab', { name: /Team/i });
+      expect(teamTab).toBeInTheDocument();
+      expect(teamTab).toHaveAttribute('data-state', 'active');
+    }
+  );
+
+  it.each(['COORDINATOR', 'NURSE_RN', 'SCHEDULER', 'BILLING', 'CAREGIVER', 'FAMILY'])(
+    'hides Team tab and never fetches roster/invitations for non-admin role %s',
+    async (role) => {
+      mockApiClient.get.mockImplementation(async (url: string) => {
+        if (url === '/api/users/profile') {
+          return {
+            success: true,
+            data: { id: 'u-2', firstName: 'C', lastName: 'D', email: 'c@d.com', organizationId: 'org-1', roles: [role] },
+          };
+        }
+        return { success: true, data: [] };
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/settings/team']}>
+          <QueryClientProvider client={queryClient}>
+            <Settings initialTab="team" />
+          </QueryClientProvider>
+        </MemoryRouter>
+      );
+
+      await screen.findByText(/Profile Information/i);
+      expect(screen.queryByRole('tab', { name: /Team/i })).toBeNull();
+      const calledUrls = mockApiClient.get.mock.calls.map((c) => c[0] as string);
+      expect(calledUrls.some((u) => u.includes('/users') && u.includes('/organizations/'))).toBe(false);
+      expect(calledUrls.some((u) => u.includes('/invitations'))).toBe(false);
+    }
+  );
+});
+
+describe('Settings - Team Members Header Layout (wdvf3adaue)', () => {
+  let queryClient: QueryClient;
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    });
+
+    mockApiClient.get.mockReset();
+    mockApiClient.get.mockImplementation(async (url: string) => {
+      if (url === '/api/users/profile') {
+        return {
+          success: true,
+          data: {
+            id: 'user-admin-1',
+            firstName: 'Admin',
+            lastName: 'User',
+            email: 'admin@folkcare.example',
+            organizationId: 'org-123',
+            roles: ['ORG_ADMIN'],
+          },
+        };
+      }
+      if (url === '/api/organizations/org-123/users') {
+        return { success: true, data: [] };
+      }
+      if (url === '/api/organizations/org-123/invitations') {
+        return { success: true, data: [] };
+      }
+      return { success: true, data: [] };
+    });
+  });
+
+  afterEach(() => {
+    queryClient.clear();
+  });
+
+  it('renders Team Members header with non-overflowing flex layout and keeps Account/Preferences tabs working', async () => {
+    render(
+      <MemoryRouter initialEntries={['/settings/team']}>
+        <QueryClientProvider client={queryClient}>
+          <Settings initialTab="team" />
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+
+    const heading = await screen.findByRole('heading', { name: 'Team Members' });
+    expect(heading).toHaveClass('whitespace-nowrap');
+
+    const titleWrapper = heading.parentElement;
+    expect(titleWrapper).toHaveClass('min-w-0');
+
+    const headerRow = titleWrapper?.parentElement;
+    expect(headerRow).toHaveClass('flex', 'justify-between', 'gap-4', 'sm:flex-nowrap');
+
+    const statusFilter = document.getElementById('team-status-filter') as HTMLSelectElement | null;
+    expect(statusFilter).not.toBeNull();
+    expect(statusFilter).toHaveClass('w-auto', 'shrink-0');
+    expect(statusFilter).not.toHaveClass('w-full');
+
+    const inviteButton = screen.getByRole('button', { name: /Invite Member/i });
+    expect(inviteButton).toHaveClass('shrink-0', 'whitespace-nowrap');
+
+    const actionInner = statusFilter?.parentElement;
+    expect(actionInner).toHaveClass('shrink-0');
+    expect(actionInner?.parentElement).toHaveClass('shrink-0');
+
+    // Verify Account and Preferences tabs still render without regression
+    fireEvent.click(screen.getByRole('tab', { name: /Account/i }));
+    expect(await screen.findByRole('heading', { name: 'Change Password' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Preferences/i }));
+    expect(await screen.findByRole('heading', { name: 'Preferences' })).toBeInTheDocument();
   });
 });

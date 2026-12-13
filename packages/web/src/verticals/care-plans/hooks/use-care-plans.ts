@@ -116,12 +116,17 @@ export const useDeleteCarePlan = () => {
   });
 };
 
-export const useTasks = (filters?: TaskInstanceSearchFilters & SearchParams, enablePolling = false) => {
+export const useTasks = (
+  filters?: TaskInstanceSearchFilters & SearchParams,
+  enablePolling = false,
+  enabled = true
+) => {
   const carePlanApi = useCarePlanApi();
 
   return useQuery({
     queryKey: ['tasks', filters],
     queryFn: () => carePlanApi.getTasks(filters),
+    enabled,
     refetchInterval: enablePolling ? 30000 : false, // Poll every 30 seconds for real-time updates
   });
 };

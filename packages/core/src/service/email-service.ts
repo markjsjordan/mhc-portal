@@ -18,6 +18,19 @@
 
 import { Resend } from 'resend';
 
+const DEFAULT_BASE_URL = 'https://mhc-family-portal.vercel.app';
+
+/**
+ * Build the public invitation acceptance URL for a given invite token.
+ */
+export function buildInvitationUrl(token: string, baseUrl?: string): string {
+  let resolvedBaseUrl = baseUrl ?? process.env.BASE_URL ?? DEFAULT_BASE_URL;
+  while (resolvedBaseUrl.endsWith('/')) {
+    resolvedBaseUrl = resolvedBaseUrl.slice(0, -1);
+  }
+  return `${resolvedBaseUrl}/accept-invite/${encodeURIComponent(token)}`;
+}
+
 export interface SendInvitationEmailRequest {
   recipientEmail: string;
   recipientName?: string;
@@ -92,7 +105,7 @@ export class EmailService implements IEmailService {
   }
 
   async sendInvitation(request: SendInvitationEmailRequest): Promise<void> {
-    const invitationUrl = `${this.baseUrl}/accept-invitation?token=${request.invitationToken}`;
+    const invitationUrl = buildInvitationUrl(request.invitationToken, this.baseUrl);
     const expiresInHours = Math.ceil((request.expiresAt.getTime() - Date.now()) / (1000 * 60 * 60));
 
     const html = this.generateInvitationEmail({
@@ -232,8 +245,6 @@ export class EmailService implements IEmailService {
   private async sendEmail(params: { to: string; subject: string; html: string }): Promise<void> {
     if (this.resend === null) {
       console.log('[EmailService] Email would be sent:', {
-        to: params.to,
-        subject: params.subject,
         from: `${this.fromName} <${this.fromAddress}>`,
       });
       return;
@@ -249,15 +260,11 @@ export class EmailService implements IEmailService {
       });
 
       console.log('[EmailService] Email sent successfully:', {
-        to: params.to,
-        subject: params.subject,
         messageId: result.data?.id,
       });
     } catch (error) {
       console.error('[EmailService] Failed to send email:', {
-        to: params.to,
-        subject: params.subject,
-        error,
+        error: error instanceof Error ? error.message : 'Unknown error',
       });
       throw error;
     }

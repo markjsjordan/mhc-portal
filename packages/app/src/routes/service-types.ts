@@ -8,7 +8,7 @@
 import { Router, Request, Response } from 'express';
 import type { Database } from '@folkcare/core';
 
-export type ServiceTypeCode = 'SN' | 'PT' | 'OT' | 'ST' | 'HHA' | 'PC';
+export type ServiceTypeCode = 'SN' | 'HHA' | 'PC';
 export type ServiceCategory = 'SKILLED' | 'NON_SKILLED';
 export type SupportedBillingState = 'TX' | 'FL';
 
@@ -22,6 +22,7 @@ export interface StateTaxonomyBilling {
 
 export interface ServiceTypeDefinition {
   id: string;
+  slug: string;
   code: ServiceTypeCode;
   name: string;
   category: ServiceCategory;
@@ -43,7 +44,8 @@ export interface FormattedServiceType extends ServiceTypeDefinition {
 
 export const HOME_CARE_SERVICE_TYPES: ServiceTypeDefinition[] = [
   {
-    id: 'skilled-nursing',
+    id: '00000000-0000-4000-8000-00000005ec03',
+    slug: 'skilled-nursing',
     code: 'SN',
     name: 'Skilled Nursing',
     category: 'SKILLED',
@@ -69,85 +71,8 @@ export const HOME_CARE_SERVICE_TYPES: ServiceTypeDefinition[] = [
     },
   },
   {
-    id: 'physical-therapy',
-    code: 'PT',
-    name: 'Physical Therapy',
-    category: 'SKILLED',
-    qualifications: ['PT', 'PTA'],
-    description: 'Rehabilitative physical therapy services and functional mobility restoration.',
-    defaultTaxonomyCode: '225100000X',
-    billingCodes: ['G0151', 'G0157', 'S9131'],
-    stateBilling: {
-      TX: {
-        state: 'TX',
-        taxonomyCode: '225100000X',
-        billingCodes: ['G0151', 'G0157', 'S9131'],
-        program: 'Texas HHSC Home Health / STAR+PLUS',
-        evvRequired: true,
-      },
-      FL: {
-        state: 'FL',
-        taxonomyCode: '225100000X',
-        billingCodes: ['G0151', 'G0157', 'S9131'],
-        program: 'Florida AHCA / SMMC LTC',
-        evvRequired: true,
-      },
-    },
-  },
-  {
-    id: 'occupational-therapy',
-    code: 'OT',
-    name: 'Occupational Therapy',
-    category: 'SKILLED',
-    qualifications: ['OT', 'COTA'],
-    description: 'Occupational therapy to restore daily living skills, upper extremity function, and adaptive device training.',
-    defaultTaxonomyCode: '225X00000X',
-    billingCodes: ['G0152', 'G0158', 'S9129'],
-    stateBilling: {
-      TX: {
-        state: 'TX',
-        taxonomyCode: '225X00000X',
-        billingCodes: ['G0152', 'G0158', 'S9129'],
-        program: 'Texas HHSC Home Health / STAR+PLUS',
-        evvRequired: true,
-      },
-      FL: {
-        state: 'FL',
-        taxonomyCode: '225X00000X',
-        billingCodes: ['G0152', 'G0158', 'S9129'],
-        program: 'Florida AHCA / SMMC LTC',
-        evvRequired: true,
-      },
-    },
-  },
-  {
-    id: 'speech-therapy',
-    code: 'ST',
-    name: 'Speech Therapy',
-    category: 'SKILLED',
-    qualifications: ['SLP', 'ST'],
-    description: 'Speech-language pathology, cognitive-communication, and swallowing disorder therapy.',
-    defaultTaxonomyCode: '235Z00000X',
-    billingCodes: ['G0153', 'S9128'],
-    stateBilling: {
-      TX: {
-        state: 'TX',
-        taxonomyCode: '235Z00000X',
-        billingCodes: ['G0153', 'S9128'],
-        program: 'Texas HHSC Home Health / STAR+PLUS',
-        evvRequired: true,
-      },
-      FL: {
-        state: 'FL',
-        taxonomyCode: '235Z00000X',
-        billingCodes: ['G0153', 'S9128'],
-        program: 'Florida AHCA / SMMC LTC',
-        evvRequired: true,
-      },
-    },
-  },
-  {
-    id: 'home-health-aide',
+    id: '00000000-0000-4000-8000-00000005ec02',
+    slug: 'home-health-aide',
     code: 'HHA',
     name: 'Home Health Aide',
     category: 'NON_SKILLED',
@@ -173,7 +98,8 @@ export const HOME_CARE_SERVICE_TYPES: ServiceTypeDefinition[] = [
     },
   },
   {
-    id: 'personal-care',
+    id: '00000000-0000-4000-8000-00000005ec01',
+    slug: 'personal-care',
     code: 'PC',
     name: 'Personal Care / Companionship',
     category: 'NON_SKILLED',
@@ -203,6 +129,27 @@ export const HOME_CARE_SERVICE_TYPES: ServiceTypeDefinition[] = [
 /**
  * Create router for service types
  */
+/**
+ * Look up a canonical service type by UUID, slug, code, name (or prefix), or billing code.
+ */
+export function findServiceType(idOrCodeOrName: string): ServiceTypeDefinition | undefined {
+  const trimmed = idOrCodeOrName.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const normalized = trimmed.toLowerCase();
+
+  return HOME_CARE_SERVICE_TYPES.find((st) => {
+    if (st.id.toLowerCase() === normalized) return true;
+    if (st.slug.toLowerCase() === normalized) return true;
+    if (st.code.toLowerCase() === normalized) return true;
+    const stName = st.name.toLowerCase();
+    if (stName === normalized || stName.startsWith(`${normalized} /`)) return true;
+    if (st.billingCodes.some((bc) => bc.toLowerCase() === normalized)) return true;
+    return false;
+  });
+}
+
 export function createServiceTypesRouter(_db?: Database): Router {
   const router = Router();
 

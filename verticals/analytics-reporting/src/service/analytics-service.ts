@@ -66,21 +66,24 @@ export class AnalyticsService {
     dateRange: DateRange,
     branchId?: string
   ) {
-    const [scheduled, completed, missed, inProgress] = await Promise.all([
+    const [unassigned, scheduled, completed, missed, inProgress] = await Promise.all([
+      this.repository.countVisits(orgId, dateRange, ['UNASSIGNED'], branchId),
       this.repository.countVisits(orgId, dateRange, ['SCHEDULED'], branchId),
       this.repository.countVisits(orgId, dateRange, ['COMPLETED'], branchId),
       this.repository.countVisits(orgId, dateRange, ['NO_SHOW_CLIENT', 'CANCELLED'], branchId),
       this.repository.countVisits(orgId, dateRange, ['IN_PROGRESS'], branchId),
     ]);
 
-    const total = scheduled + completed + missed + inProgress;
-    const completionRate = total > 0 ? completed / (completed + missed) : 0;
+    const total = unassigned + scheduled + inProgress + completed;
+    const completionRate = completed + missed > 0 ? completed / (completed + missed) : 0;
 
     return {
       scheduled,
+      unassigned,
       completed,
       missed,
       inProgress,
+      total,
       completionRate,
     };
   }
@@ -186,12 +189,14 @@ export class AnalyticsService {
     branchId?: string
   ) {
     const [
+      totalClients,
       activeClients,
       newClients,
       dischargedClients,
       highRiskClients,
       overdueAssessments,
     ] = await Promise.all([
+      this.repository.countTotalClients(orgId, branchId),
       this.repository.countActiveClients(orgId, branchId),
       this.repository.countNewClients(orgId, dateRange, branchId),
       this.repository.countDischargedClients(orgId, dateRange, branchId),
@@ -200,6 +205,7 @@ export class AnalyticsService {
     ]);
 
     return {
+      totalClients,
       activeClients,
       newClients,
       dischargedClients,

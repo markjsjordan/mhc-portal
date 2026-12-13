@@ -4,8 +4,19 @@
  * Handles visit and scheduling endpoints for mobile and web applications
  */
 
+import { randomUUID } from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
-import { Database, isValidUUID, ComplianceAutopilotService, AuditService, UserContext, AuthMiddleware, UUID } from '@folkcare/core';
+import {
+  Database,
+  isValidUUID,
+  ComplianceAutopilotService,
+  AuditService,
+  UserContext,
+  AuthMiddleware,
+  UUID,
+  PermissionService,
+  projectVisitForRole,
+} from '@folkcare/core';
 import {
   ScheduleRepository,
   StaffingDemandPredictionService,
@@ -21,7 +32,20 @@ import { ServiceAuthorizationRepository } from '@folkcare/care-plans-tasks';
 import { ClientRepository } from '@folkcare/client-demographics';
 import { ComplianceCheckingService, complianceCheckRequestSchema, DocumentationQualityService, HospitalizationRiskService, VitalsAnomalyService, SentimentAnalysisService, ReportGenerationService } from '@folkcare/visit-notes';
 import { VisitDurationPredictionService } from '@folkcare/scheduling-visits';
-import { HOME_CARE_SERVICE_TYPES } from './service-types.js';
+import { findServiceType } from './service-types.js';
+import {
+  VisitCompletionService,
+  CompleteVisitSchema,
+  EditVisitCompletionSchema,
+  VisitCompletionError,
+} from '../services/visit-completion-service.js';
+import {
+  syncVisitTasks,
+  fetchVisitTasks,
+  syncPatternCreatedTasks,
+  syncPatternUpdatedTasks,
+  type VisitTaskInput,
+} from '../services/visit-tasks-sync.js';
 import knex from 'knex';
 import { z } from 'zod';
 
@@ -29,11 +53,67 @@ const SCHEDULING_ROLES = [
   'SUPER_ADMIN',
   'ORG_ADMIN',
   'BRANCH_ADMIN',
+  'ADMIN',
   'COORDINATOR',
   'SCHEDULER',
   'SUPERVISOR',
   'ADMINISTRATOR',
 ];
+
+function checkVisitReadScope(
+  visit: { clientId: string; assignedCaregiverId?: string | null },
+  context: UserContext
+): { status: number; error: string; code?: string } | null {
+  const permService = new PermissionService();
+  if (!permService.check(context, 'visits', 'read')) {
+    return {
+      status: 403,
+      error: 'Access denied: visits:read permission required',
+      code: 'PERMISSION_DENIED',
+    };
+  }
+
+  const isElevated = context.roles.some((r) => SCHEDULING_ROLES.includes(r));
+  if (
+    !isElevated &&
+    (context.roles.includes('FAMILY') || context.roles.includes('FAMILY_MEMBER'))
+  ) {
+    const familyClientIds = context.familyClientIds ?? [];
+    if (!familyClientIds.includes(visit.clientId)) {
+      return {
+        status: 403,
+        error: 'Access denied: You can only view visits for your own linked clients',
+        code: 'FAMILY_SCOPE_VIOLATION',
+      };
+    }
+  }
+
+  if (!isElevated && context.roles.includes('CAREGIVER')) {
+    if (
+      context.caregiverId !== undefined &&
+      context.caregiverId !== '' &&
+      visit.assignedCaregiverId !== context.caregiverId
+    ) {
+      return {
+        status: 403,
+        error: 'Access denied: Caregivers can only view their own assigned visits',
+        code: 'CAREGIVER_SCOPE_VIOLATION',
+      };
+    }
+  }
+
+  if (context.roles.includes('CLIENT') && context.roles.every((r) => r === 'CLIENT')) {
+    if (
+      context.directClientId === undefined ||
+      context.directClientId === '' ||
+      context.directClientId !== visit.clientId
+    ) {
+      return { status: 404, error: 'Visit not found' };
+    }
+  }
+
+  return null;
+}
 
 export function hasSchedulingAccess(context: UserContext, action: 'read' | 'update'): boolean {
   const hasRole = context.roles.some((role) => SCHEDULING_ROLES.includes(role));
@@ -67,6 +147,70 @@ export function requireSchedulingAccess(action: 'read' | 'update') {
   };
 }
 
+const VISIT_ADMIN_OR_COORDINATOR_ROLES = new Set([
+  'SUPER_ADMIN',
+  'ORG_ADMIN',
+  'BRANCH_ADMIN',
+  'ADMIN',
+  'COORDINATOR',
+]);
+
+type NullableDateValue = string | Date | null;
+
+function rejectDisallowedPatternStatusUpdate(
+  requestedStatus: unknown,
+  context: UserContext,
+  res: Response
+): boolean {
+  if (requestedStatus === undefined) return false;
+  if (requestedStatus !== 'CANCELLED') {
+    res.status(400).json({
+      success: false,
+      error: 'Cannot update pattern status via PUT. Use /pause, /resume, or /end endpoints.',
+      code: 'STATUS_UPDATE_DISALLOWED',
+    });
+    return true;
+  }
+  if (!canManageVisitLifecycle(context, 'cancel')) {
+    res.status(403).json({
+      success: false,
+      error: 'Access denied: Coordinator or Admin role with visits:cancel permission required',
+      code: 'PERMISSION_DENIED',
+    });
+    return true;
+  }
+  return false;
+}
+
+export function canManageVisitLifecycle(
+  context: UserContext,
+  action: 'cancel' | 'delete'
+): boolean {
+  const hasAllowedRole = context.roles.some((r) => VISIT_ADMIN_OR_COORDINATOR_ROLES.has(r));
+  if (!hasAllowedRole) return false;
+  const permService = new PermissionService();
+  return permService.hasPermission(context, `visits:${action}`);
+}
+
+export function requireVisitLifecycleAccess(action: 'cancel' | 'delete') {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const context = getUserContext(req);
+    if (!context.organizationId) {
+      res.status(400).json({ success: false, error: 'Organization ID is required' });
+      return;
+    }
+    if (!canManageVisitLifecycle(context, action)) {
+      res.status(403).json({
+        success: false,
+        error: `Access denied: Coordinator or Admin role with visits:${action} permission required`,
+        code: 'PERMISSION_DENIED',
+      });
+      return;
+    }
+    next();
+  };
+}
+
 /**
  * Returns an error message when date/time/visitType format is invalid, otherwise null.
  * Checks run in the same order as the original inline validation.
@@ -85,7 +229,7 @@ function validateVisitFormats(input: {
   if (!timeRegex.test(input.scheduledStartTime) || !timeRegex.test(input.scheduledEndTime)) {
     return 'scheduledStartTime and scheduledEndTime must be in HH:MM format (24-hour)';
   }
-  const ALLOWED_VISIT_TYPES = ['REGULAR', 'INITIAL', 'DISCHARGE', 'RESPITE', 'EMERGENCY', 'MAKEUP', 'SUPERVISION', 'ASSESSMENT', 'CONCIERGE', 'ONGOING_SUPPORT'];
+  const ALLOWED_VISIT_TYPES = ['REGULAR', 'INITIAL', 'SUPERVISION', 'ASSESSMENT', 'CONCIERGE'];
   if (input.visitType && !ALLOWED_VISIT_TYPES.includes(input.visitType)) {
     return `Invalid visitType. Must be one of: ${ALLOWED_VISIT_TYPES.join(', ')}`;
   }
@@ -93,18 +237,21 @@ function validateVisitFormats(input: {
 }
 
 /**
- * Resolves the service type name and UUID from given inputs.
+ * Resolves the service type name, code, billingCodes, and UUID from given inputs.
  */
 function resolveServiceType(serviceTypeId: string, serviceTypeName?: string): {
   id: string;
+  code?: string;
   name: string;
+  billingCodes: string[];
 } {
-  const matchedService = HOME_CARE_SERVICE_TYPES.find(
-    (st) => st.id === serviceTypeId || st.code === serviceTypeId
-  );
+  const matchedService =
+    findServiceType(serviceTypeId) ?? (serviceTypeName ? findServiceType(serviceTypeName) : undefined);
   return {
-    id: isValidUUID(serviceTypeId) ? serviceTypeId : '00000000-0000-0000-0000-000000000000',
+    id: matchedService?.id ?? (isValidUUID(serviceTypeId) ? serviceTypeId : '00000000-0000-0000-0000-000000000000'),
+    code: matchedService?.code,
     name: serviceTypeName ?? matchedService?.name ?? serviceTypeId,
+    billingCodes: matchedService?.billingCodes ?? [],
   };
 }
 
@@ -169,6 +316,7 @@ function getUserContext(req: Request): UserContext {
     caregiverId: anyUser?.caregiverId as UUID | undefined,
     familyMemberIds: anyUser?.familyMemberIds as UUID[] | undefined,
     familyClientIds: anyUser?.familyClientIds as UUID[] | undefined,
+    directClientId: anyUser?.directClientId as UUID | undefined,
   };
 }
 
@@ -246,6 +394,65 @@ function validateDateRangeParams(
   return { startDate, endDate };
 }
 
+async function fetchCreatedVisit(
+  db: Database,
+  visitId: string,
+  fallbackRow: unknown
+): Promise<unknown> {
+  try {
+    const pool = typeof db.getPool === 'function' ? db.getPool() : null;
+    if (!pool) return fallbackRow;
+    const repository = new ScheduleRepository(pool);
+    const mappedVisit = await repository.getVisitById(visitId);
+    return mappedVisit ?? fallbackRow;
+  } catch {
+    return fallbackRow;
+  }
+}
+
+const ALLOWED_VISIT_STATUS_TRANSITIONS: Record<string, readonly string[]> = {
+  SCHEDULED: ['COMPLETED', 'CANCELLED', 'NO_SHOW', 'NO_SHOW_CLIENT', 'NO_SHOW_CAREGIVER'],
+  UNASSIGNED: ['SCHEDULED', 'COMPLETED', 'CANCELLED', 'NO_SHOW', 'NO_SHOW_CLIENT', 'NO_SHOW_CAREGIVER'],
+  ASSIGNED: ['SCHEDULED', 'COMPLETED', 'CANCELLED', 'NO_SHOW', 'NO_SHOW_CLIENT', 'NO_SHOW_CAREGIVER'],
+  CONFIRMED: ['COMPLETED', 'CANCELLED', 'NO_SHOW', 'NO_SHOW_CLIENT', 'NO_SHOW_CAREGIVER'],
+  IN_PROGRESS: ['COMPLETED', 'CANCELLED', 'NO_SHOW', 'NO_SHOW_CLIENT', 'NO_SHOW_CAREGIVER'],
+  COMPLETED: [],
+  CANCELLED: [],
+  NO_SHOW: [],
+  NO_SHOW_CLIENT: [],
+  NO_SHOW_CAREGIVER: [],
+};
+
+export function isValidVisitStatusTransition(fromStatus: string, toStatus: string): boolean {
+  const allowed = ALLOWED_VISIT_STATUS_TRANSITIONS[fromStatus.toUpperCase()];
+  if (!allowed) return false;
+  return allowed.includes(toStatus.toUpperCase());
+}
+
+export const visitSearchQuerySchema = z.object({
+  client_id: z.string().uuid('client_id must be a valid UUID').optional(),
+  clientId: z.string().uuid('clientId must be a valid UUID').optional(),
+  start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'start_date must be YYYY-MM-DD').optional(),
+  end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'end_date must be YYYY-MM-DD').optional(),
+  dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'dateFrom must be YYYY-MM-DD').optional(),
+  dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'dateTo must be YYYY-MM-DD').optional(),
+  status: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+});
+
+export const visitStatusTransitionSchema = z.object({
+  status: z.enum(['SCHEDULED', 'COMPLETED', 'CANCELLED', 'NO_SHOW', 'NO_SHOW_CLIENT', 'NO_SHOW_CAREGIVER']),
+  reason: z.string().max(1000).optional(),
+  notes: z.string().max(2000).optional(),
+  updateMode: z.enum(['THIS_VISIT', 'ALL_FUTURE']).optional(),
+});
+
+export const deleteVisitBodySchema = z.object({
+  updateMode: z.enum(['THIS_VISIT', 'ALL_FUTURE']).optional(),
+  reason: z.string().max(1000).optional(),
+});
+
 export function createVisitRouter(db: Database): Router {
   const router = Router();
   const authMiddleware = new AuthMiddleware(db);
@@ -255,6 +462,140 @@ export function createVisitRouter(db: Database): Router {
   if (authMiddleware.auditImpersonatedActions) {
     router.use((req: Request, res: Response, next: NextFunction) => authMiddleware.auditImpersonatedActions(req, res, next));
   }
+
+  /**
+   * GET /api/visits
+   * Search visits for the authenticated organization by client, date range, and status.
+   */
+  router.get('/', requireSchedulingAccess('read'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      const parsed = visitSearchQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: parsed.error.issues[0]?.message ?? 'Invalid query parameters',
+        });
+        return;
+      }
+
+      const clientId = parsed.data.client_id ?? parsed.data.clientId;
+      const startDate = parsed.data.start_date ?? parsed.data.dateFrom;
+      const endDate = parsed.data.end_date ?? parsed.data.dateTo;
+      const statusParam = parsed.data.status;
+      const limit = parsed.data.limit ?? 100;
+      const offset = parsed.data.offset ?? 0;
+
+      if (startDate && endDate && startDate > endDate) {
+        res.status(400).json({
+          success: false,
+          error: 'End date must be on or after start date',
+        });
+        return;
+      }
+
+      const conditions: string[] = ['v.organization_id = $1', 'v.deleted_at IS NULL'];
+      const params: unknown[] = [context.organizationId];
+      let paramIndex = 2;
+
+      if (clientId) {
+        conditions.push(`v.client_id = $${paramIndex++}`);
+        params.push(clientId);
+      }
+      if (startDate) {
+        conditions.push(`v.scheduled_date >= $${paramIndex++}`);
+        params.push(startDate);
+      }
+      if (endDate) {
+        conditions.push(`v.scheduled_date <= $${paramIndex++}`);
+        params.push(endDate);
+      }
+      if (statusParam) {
+        const rawStatuses = statusParam
+          .split(',')
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean);
+        const expandedStatuses = rawStatuses.flatMap((s) =>
+          s === 'NO_SHOW' ? ['NO_SHOW', 'NO_SHOW_CLIENT', 'NO_SHOW_CAREGIVER'] : [s]
+        );
+        if (expandedStatuses.length > 0) {
+          conditions.push(`v.status = ANY($${paramIndex++}::text[])`);
+          params.push(expandedStatuses);
+        }
+      }
+
+      params.push(limit, offset);
+      const result = await db.query(
+        `SELECT v.*,
+                c.first_name AS client_first_name,
+                c.last_name AS client_last_name,
+                last_cg.last_caregiver_id,
+                last_cg.last_caregiver_first_name,
+                last_cg.last_caregiver_last_name
+         FROM visits v
+         LEFT JOIN clients c ON c.id = v.client_id
+         LEFT JOIN LATERAL (
+           SELECT
+             lcg.id AS last_caregiver_id,
+             lcg.first_name AS last_caregiver_first_name,
+             lcg.last_name AS last_caregiver_last_name
+           FROM (
+             SELECT pv.assigned_caregiver_id AS caregiver_id, 1 AS priority, pv.scheduled_date AS sort_date
+             FROM visits pv
+             WHERE pv.client_id = v.client_id
+               AND pv.organization_id = v.organization_id
+               AND pv.assigned_caregiver_id IS NOT NULL
+               AND pv.deleted_at IS NULL
+               AND pv.status NOT IN ('CANCELLED', 'NO_SHOW_CAREGIVER')
+               AND pv.id <> v.id
+             UNION ALL
+             SELECT (sp.preferred_caregivers->>0)::uuid AS caregiver_id, 2 AS priority, sp.updated_at::date AS sort_date
+             FROM service_patterns sp
+             WHERE sp.client_id = v.client_id
+               AND sp.organization_id = v.organization_id
+               AND sp.deleted_at IS NULL
+               AND jsonb_typeof(sp.preferred_caregivers) = 'array'
+               AND jsonb_array_length(sp.preferred_caregivers) > 0
+               AND (sp.preferred_caregivers->>0) ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+           ) hist
+           JOIN caregivers lcg ON lcg.id = hist.caregiver_id AND lcg.deleted_at IS NULL
+           WHERE v.assigned_caregiver_id IS NULL
+           ORDER BY hist.priority ASC, hist.sort_date DESC
+           LIMIT 1
+         ) last_cg ON true
+         WHERE ${conditions.join(' AND ')}
+         ORDER BY v.scheduled_date ASC, v.scheduled_start_time ASC
+         LIMIT $${paramIndex++} OFFSET $${paramIndex++}`,
+        params
+      );
+
+      const enrichedRows = result.rows.map((row: Record<string, unknown>) => {
+        const lastFirst = typeof row.last_caregiver_first_name === 'string' ? row.last_caregiver_first_name.trim() : '';
+        const lastLast = typeof row.last_caregiver_last_name === 'string' ? row.last_caregiver_last_name.trim() : '';
+        let lastCaregiverName: string | undefined;
+        if (lastFirst) {
+          lastCaregiverName = lastLast ? `${lastFirst} ${lastLast.charAt(0)}.` : lastFirst;
+        }
+        return {
+          ...row,
+          ...(row.last_caregiver_id ? { lastCaregiverId: row.last_caregiver_id as string } : {}),
+          ...(lastCaregiverName ? { lastCaregiverName } : {}),
+        };
+      });
+
+      res.json({
+        success: true,
+        data: enrichedRows,
+        meta: {
+          count: enrichedRows.length,
+          limit,
+          offset,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   /**
    * GET /api/visits/my-visits
@@ -417,7 +758,10 @@ export function createVisitRouter(db: Database): Router {
 
         // Ensure user has access to requested branches
         const userBranchIds: string[] = context.branchIds ?? [];
-        const unauthorizedBranches = branchIds.filter(id => userBranchIds.includes(id) === false);
+        const unauthorizedBranches =
+          userBranchIds.length > 0
+            ? branchIds.filter(id => userBranchIds.includes(id) === false)
+            : [];
         if (unauthorizedBranches.length > 0) {
           res.status(403).json({
             success: false,
@@ -495,7 +839,8 @@ export function createVisitRouter(db: Database): Router {
         address,
         notes,
         clientInstructions,
-        status = 'UNASSIGNED',
+        status,
+        tasks,
       } = req.body;
 
       // Validate required fields
@@ -606,6 +951,8 @@ export function createVisitRouter(db: Database): Router {
         assignedCaregiverId = caregiver.id;
       }
 
+      const resolvedStatus = status ?? (assignedCaregiverId ? 'ASSIGNED' : 'UNASSIGNED');
+
       // Create the visit
       const result = await db.query(
         `INSERT INTO visits (
@@ -616,6 +963,7 @@ export function createVisitRouter(db: Database): Router {
           scheduled_duration, timezone,
           address, internal_notes, client_instructions,
           status, assignment_method,
+          assigned_at, assigned_by,
           created_by, updated_by, created_at, updated_at
         ) VALUES (
           gen_random_uuid(), $1, $2, $3, $4,
@@ -625,6 +973,8 @@ export function createVisitRouter(db: Database): Router {
           $12, $13,
           $14, $15, $16,
           $17, $18,
+          CASE WHEN $4::uuid IS NOT NULL THEN NOW() ELSE NULL END,
+          CASE WHEN $4::uuid IS NOT NULL THEN $19::uuid ELSE NULL END,
           $19, $19, NOW(), NOW()
         ) RETURNING *`,
         [
@@ -644,7 +994,7 @@ export function createVisitRouter(db: Database): Router {
           JSON.stringify(resolvedAddress),
           notes || null,
           clientInstructions || null,
-          status,
+          resolvedStatus,
           'MANUAL',
           context.userId,
         ]
@@ -658,9 +1008,23 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
+      const createdRow = result.rows[0] as { id: string };
+
+      await syncVisitTasks(db, {
+        visitId: createdRow.id,
+        clientId,
+        assignedCaregiverId,
+        scheduledDate,
+        userId: context.userId,
+        tasks,
+        mode: 'create',
+      });
+
+      const responseVisit = await fetchCreatedVisit(db, createdRow.id, result.rows[0]);
+
       res.status(201).json({
         success: true,
-        data: result.rows[0],
+        data: responseVisit,
       });
     } catch (error) {
       next(error);
@@ -675,7 +1039,11 @@ export function createVisitRouter(db: Database): Router {
     const authRepo = new ServiceAuthorizationRepository(db);
     const authReader: IServiceAuthorizationReader = {
       findActiveByClientAndService: async (clientId: string, serviceCode: string) => {
-        return authRepo.findActiveByClientAndService(clientId, serviceCode);
+        const def = findServiceType(serviceCode);
+        const lookupKeys = def
+          ? Array.from(new Set([serviceCode, def.id, def.slug, def.code, def.name, ...def.billingCodes]))
+          : serviceCode;
+        return authRepo.findActiveByClientAndService(clientId, lookupKeys);
       },
     };
 
@@ -729,6 +1097,7 @@ export function createVisitRouter(db: Database): Router {
         clientId: z.guid('Invalid clientId format'),
         caregiverId: z.guid('Invalid caregiverId format').optional().nullable(),
         serviceTypeId: z.guid('Invalid serviceTypeId format'),
+        serviceTypeCode: z.string().optional(),
         serviceTypeName: z.string().optional(),
         frequency: z.enum(['DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'CUSTOM']).optional(),
         rrule: z.string().optional(),
@@ -742,9 +1111,22 @@ export function createVisitRouter(db: Database): Router {
         clientInstructions: z.string().optional(),
         caregiverInstructions: z.string().optional(),
         skipHolidays: z.boolean().optional(),
-        horizonDays: z.coerce.number().optional(),
+        horizonDays: z.coerce.number().int().min(1).max(365).optional(),
         caregiverTimeOffExceptions: z.array(z.any()).optional(),
         clientHospitalHolds: z.array(z.any()).optional(),
+        tasks: z
+          .array(
+            z.object({
+              id: z.string().optional(),
+              name: z.string(),
+              carePlanId: z.string().nullable().optional(),
+              templateId: z.string().nullable().optional(),
+              category: z.string().optional(),
+              instructions: z.string().optional(),
+              sortOrder: z.number().optional(),
+            })
+          )
+          .optional(),
       });
 
       const parseResult = createSchema.safeParse(req.body);
@@ -823,11 +1205,14 @@ export function createVisitRouter(db: Database): Router {
       }
 
       // Enforce authorization limit on create
+      const resolvedService = resolveServiceType(validated.serviceTypeId, validated.serviceTypeName);
       const guard = getAuthorizationGuard();
       const authCheck = await guard.validatePattern({
         organizationId: context.organizationId!,
         clientId: validated.clientId,
-        serviceTypeId: validated.serviceTypeId,
+        serviceTypeId: resolvedService.id,
+        serviceTypeCode: validated.serviceTypeCode ?? resolvedService.code,
+        serviceTypeName: validated.serviceTypeName ?? resolvedService.name,
         dayOfWeek: (validated.dayOfWeek ?? []) as unknown as import('@folkcare/scheduling-visits').DayOfWeek[],
         duration: validated.duration,
         startDate: validated.startDate,
@@ -844,6 +1229,11 @@ export function createVisitRouter(db: Database): Router {
         });
         return;
       }
+
+      const horizonDays = validated.horizonDays ?? 60;
+      console.info(
+        `[POST /api/visits/patterns] Creating pattern for client=${validated.clientId} horizonDays=${horizonDays}`
+      );
 
       const patternEngine = new RecurringVisitPatternEngine(db.getPool());
       const result = await patternEngine.createPatternAndGenerateVisits(
@@ -866,12 +1256,31 @@ export function createVisitRouter(db: Database): Router {
           clientInstructions: validated.clientInstructions,
           caregiverInstructions: validated.caregiverInstructions,
           skipHolidays: validated.skipHolidays,
-          horizonDays: validated.horizonDays ? Number(validated.horizonDays) : 60,
+          horizonDays,
           caregiverTimeOffExceptions: validated.caregiverTimeOffExceptions,
           clientHospitalHolds: validated.clientHospitalHolds,
         },
         context
       );
+
+      await syncPatternCreatedTasks(db, {
+        visits: result.visits,
+        clientId: validated.clientId,
+        defaultCaregiverId: validated.caregiverId ?? null,
+        userId: context.userId,
+        tasks: validated.tasks,
+      });
+
+      if ((result.skippedVisitsCount ?? 0) > 0) {
+        console.warn('[POST /api/visits/patterns] Skipped duplicate visits during pattern generation', {
+          patternId: result.pattern.id,
+          clientId: validated.clientId,
+          horizonDays,
+          generatedVisitsCount: result.generatedVisitsCount,
+          skippedVisitsCount: result.skippedVisitsCount,
+          skippedVisits: result.skippedVisits,
+        });
+      }
 
       // Audit trail
       try {
@@ -975,7 +1384,11 @@ export function createVisitRouter(db: Database): Router {
           metadata: {
             count: patterns.length,
             total,
-            filters: q,
+            filters: {
+              ...q,
+              search: undefined,
+              hasSearch: Boolean(q.search?.trim()),
+            },
           },
           ipAddress: req.ip,
           userAgent: req.get('user-agent'),
@@ -1016,7 +1429,12 @@ export function createVisitRouter(db: Database): Router {
 
       // Branch scope check for non-org admins
       const isOrgAdmin = context.roles.some((r) => r === 'SUPER_ADMIN' || r === 'ORG_ADMIN');
-      if (!isOrgAdmin && result.pattern.branchId && !context.branchIds.includes(result.pattern.branchId)) {
+      if (
+        !isOrgAdmin &&
+        context.branchIds.length > 0 &&
+        result.pattern.branchId &&
+        !context.branchIds.includes(result.pattern.branchId)
+      ) {
         res.status(403).json({
           success: false,
           error: 'Access denied: Pattern outside branch scope',
@@ -1350,13 +1768,8 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
-      // Reject updates.status changes through PUT
-      if (req.body?.updates?.status !== undefined) {
-        res.status(400).json({
-          success: false,
-          error: 'Cannot update pattern status via PUT. Use /pause, /resume, or /end endpoints.',
-          code: 'STATUS_UPDATE_DISALLOWED',
-        });
+      // Reject non-CANCELLED updates.status changes through PUT
+      if (rejectDisallowedPatternStatusUpdate(req.body?.updates?.status, context, res)) {
         return;
       }
 
@@ -1414,6 +1827,20 @@ export function createVisitRouter(db: Database): Router {
         },
         context
       );
+
+      await syncPatternUpdatedTasks(db, {
+        patternId,
+        organizationId: context.organizationId!,
+        updateMode,
+        targetVisitId,
+        fromDate,
+        singleVisit: result.singleVisit,
+        fallbackClientId: existing.clientId,
+        fallbackCaregiverId: existing.caregiverId ?? null,
+        fallbackStartDate: existing.startDate,
+        userId: context.userId,
+        tasks: req.body?.tasks ?? updates?.tasks,
+      });
 
       res.json({
         success: true,
@@ -1476,9 +1903,34 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
+      const scopeError = checkVisitReadScope(visit, context);
+      if (scopeError !== null) {
+        res.status(scopeError.status).json({
+          success: false,
+          error: scopeError.error,
+          ...(scopeError.code !== undefined ? { code: scopeError.code } : {}),
+        });
+        return;
+      }
+
+      const projectedVisit = projectVisitForRole(
+        visit as unknown as Record<string, unknown>,
+        context
+      );
+
+      let visitTasks: Awaited<ReturnType<typeof fetchVisitTasks>> = [];
+      try {
+        visitTasks = await fetchVisitTasks(db, visitId);
+      } catch {
+        visitTasks = [];
+      }
+
       res.json({
         success: true,
-        data: visit,
+        data: {
+          ...projectedVisit,
+          tasks: visitTasks,
+        },
       });
     } catch (error) {
       next(error);
@@ -1496,7 +1948,7 @@ export function createVisitRouter(db: Database): Router {
    * - scheduledEndTime: string (HH:MM or HH:MM:SS)
    * - duration / scheduledDuration: number (minutes, 15..1440)
    * - caregiverId / assignedCaregiverId: UUID or null
-   * - visitType: string (REGULAR, INITIAL, DISCHARGE, RESPITE, EMERGENCY, MAKEUP, SUPERVISION, ASSESSMENT, etc.)
+   * - visitType: string (REGULAR, INITIAL, SUPERVISION, ASSESSMENT, CONCIERGE)
    * - serviceTypeId: string
    * - serviceTypeName: string
    * - notes / internalNotes: string
@@ -1610,6 +2062,7 @@ export function createVisitRouter(db: Database): Router {
         notes,
         internalNotes,
         clientInstructions,
+        tasks,
       } = req.body;
 
       // Validate date if supplied
@@ -1677,14 +2130,9 @@ export function createVisitRouter(db: Database): Router {
       const ALLOWED_VISIT_TYPES = [
         'REGULAR',
         'INITIAL',
-        'DISCHARGE',
-        'RESPITE',
-        'EMERGENCY',
-        'MAKEUP',
         'SUPERVISION',
         'ASSESSMENT',
         'CONCIERGE',
-        'ONGOING_SUPPORT',
       ];
       const newVisitType = visitType !== undefined ? visitType : existingVisit.visit_type;
       if (visitType !== undefined && !ALLOWED_VISIT_TYPES.includes(visitType)) {
@@ -1698,13 +2146,14 @@ export function createVisitRouter(db: Database): Router {
       // Caregiver assignment handling
       const targetCaregiverId = assignedCaregiverId !== undefined ? assignedCaregiverId : caregiverId;
       let newCaregiverId = existingVisit.assigned_caregiver_id;
-      let newAssignmentMethod = existingVisit.assignment_method;
+      let newAssignmentMethod = existingVisit.assignment_method ?? 'MANUAL';
       let newStatus = existingVisit.status;
 
       if (targetCaregiverId !== undefined) {
         if (targetCaregiverId === null || targetCaregiverId === '') {
           newCaregiverId = null;
-          newAssignmentMethod = null;
+          // visits.assignment_method is NOT NULL DEFAULT 'MANUAL' with a CHECK constraint
+          newAssignmentMethod = 'MANUAL';
           if (newStatus === 'ASSIGNED') {
             newStatus = 'UNASSIGNED';
           }
@@ -1760,7 +2209,7 @@ export function createVisitRouter(db: Database): Router {
       const newServiceTypeName =
         serviceTypeName !== undefined ? serviceTypeName : existingVisit.service_type_name;
 
-      // Before snapshot for audit trail
+      // Before snapshot for audit trail (non-PHI scheduling fields only)
       const beforeSnapshot = {
         scheduledDate: existingDateStr,
         scheduledStartTime: existingVisit.scheduled_start_time,
@@ -1770,8 +2219,6 @@ export function createVisitRouter(db: Database): Router {
         visitType: existingVisit.visit_type,
         serviceTypeId: existingVisit.service_type_id,
         serviceTypeName: existingVisit.service_type_name,
-        notes: existingVisit.internal_notes ?? null,
-        clientInstructions: existingVisit.client_instructions,
         status: existingVisit.status,
       };
 
@@ -1816,6 +2263,18 @@ export function createVisitRouter(db: Database): Router {
 
       const updatedRow = updateResult.rows[0];
 
+      if (tasks !== undefined && Array.isArray(tasks)) {
+        await syncVisitTasks(db, {
+          visitId,
+          clientId: existingVisit.client_id,
+          assignedCaregiverId: newCaregiverId,
+          scheduledDate: newDate,
+          userId: context.userId,
+          tasks: tasks as VisitTaskInput[],
+          mode: 'sync',
+        });
+      }
+
       const afterSnapshot = {
         scheduledDate: newDate,
         scheduledStartTime: newStartTime,
@@ -1825,8 +2284,6 @@ export function createVisitRouter(db: Database): Router {
         visitType: newVisitType,
         serviceTypeId: newServiceTypeId,
         serviceTypeName: newServiceTypeName,
-        notes: newNotes,
-        clientInstructions: newInstructions,
         status: newStatus,
       };
 
@@ -1843,6 +2300,8 @@ export function createVisitRouter(db: Database): Router {
             before: beforeSnapshot,
             after: afterSnapshot,
             clientId: existingVisit.client_id,
+            notesUpdated: newNotes !== (existingVisit.internal_notes ?? null),
+            clientInstructionsUpdated: newInstructions !== existingVisit.client_instructions,
           },
           ipAddress: req.ip,
           userAgent: req.get('user-agent'),
@@ -1851,9 +2310,23 @@ export function createVisitRouter(db: Database): Router {
         console.error('Audit trail logging failed for visit update:', auditError);
       }
 
+      let mappedVisit: unknown = updatedRow;
+      try {
+        const pool = typeof db.getPool === 'function' ? db.getPool() : null;
+        if (pool) {
+          const repository = new ScheduleRepository(pool);
+          const fetched = await repository.getVisitById(visitId);
+          if (fetched) {
+            mappedVisit = fetched;
+          }
+        }
+      } catch {
+        // Fallback to updatedRow when db.getPool() or repository lookup is mocked/unavailable
+      }
+
       res.json({
         success: true,
-        data: updatedRow,
+        data: mappedVisit,
       });
     } catch (error) {
       next(error);
@@ -1862,6 +2335,528 @@ export function createVisitRouter(db: Database): Router {
 
   router.put('/:id', handleUpdateVisit);
   router.patch('/:id', handleUpdateVisit);
+
+  /**
+   * PATCH /api/visits/:id/status
+   * Transition a visit's status with lifecycle validation.
+   * Allowed transitions: SCHEDULED -> COMPLETED | CANCELLED | NO_SHOW
+   * Role guard: Coordinator + Admin only (visits:cancel).
+   */
+  router.patch('/:id/status', requireVisitLifecycleAccess('cancel'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      if (!context.organizationId) {
+        res.status(400).json({ success: false, error: 'Organization context required' });
+        return;
+      }
+      const visitId = req.params.id;
+      if (!visitId || !isValidUUID(visitId)) {
+        res.status(400).json({
+          success: false,
+          error: 'Invalid visit ID format',
+        });
+        return;
+      }
+
+      const parsed = visitStatusTransitionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: parsed.error.issues[0]?.message ?? 'Invalid status transition payload',
+        });
+        return;
+      }
+
+      const { status: targetStatus, reason, notes, updateMode } = parsed.data;
+      const effectiveMode = updateMode ?? 'THIS_VISIT';
+
+      const existingResult = await db.query(
+        'SELECT id, organization_id, status, pattern_id, scheduled_date, client_id FROM visits WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
+        [visitId, context.organizationId]
+      );
+
+      if (existingResult.rows.length === 0) {
+        res.status(404).json({
+          success: false,
+          error: 'Visit not found',
+        });
+        return;
+      }
+
+      const existing = existingResult.rows[0] as {
+        id: string;
+        organization_id: string;
+        status: string;
+        pattern_id?: string | null;
+        scheduled_date?: NullableDateValue;
+        client_id?: string | null;
+      };
+      if (!isValidVisitStatusTransition(existing.status, targetStatus)) {
+        res.status(409).json({
+          success: false,
+          error: `Invalid visit status transition from ${existing.status} to ${targetStatus}`,
+          code: 'INVALID_STATUS_TRANSITION',
+        });
+        return;
+      }
+
+      const statusHistoryEntry = JSON.stringify({
+        id: randomUUID(),
+        fromStatus: existing.status,
+        toStatus: targetStatus,
+        timestamp: new Date().toISOString(),
+        changedBy: context.userId,
+        reason: reason ?? null,
+        notes: notes ?? null,
+        automatic: false,
+      });
+
+      const setClauses = [
+        'status = $1',
+        "status_history = COALESCE(status_history, '[]'::jsonb) || jsonb_build_array($2::jsonb)",
+        'updated_by = $3',
+        'updated_at = NOW()',
+        'version = COALESCE(version, 1) + 1',
+      ];
+      const updateParams: unknown[] = [targetStatus, statusHistoryEntry, context.userId];
+      let idx = 4;
+
+      if (targetStatus === 'COMPLETED') {
+        setClauses.push(`actual_end_time = COALESCE(actual_end_time, NOW())`);
+      }
+
+      if (notes) {
+        setClauses.push(`internal_notes = $${idx++}`);
+        updateParams.push(notes);
+      }
+
+      updateParams.push(visitId, context.organizationId);
+      const updatedResult = await db.query(
+        `UPDATE visits
+         SET ${setClauses.join(', ')}
+         WHERE id = $${idx++} AND organization_id = $${idx++} AND deleted_at IS NULL
+         RETURNING *`,
+        updateParams
+      );
+
+      let cancelledFutureCount = 0;
+      if (targetStatus === 'CANCELLED' && effectiveMode === 'ALL_FUTURE' && existing.pattern_id) {
+        const seriesHistoryEntry = JSON.stringify({
+          id: randomUUID(),
+          fromStatus: existing.status,
+          toStatus: 'CANCELLED',
+          timestamp: new Date().toISOString(),
+          changedBy: context.userId,
+          reason: reason ?? null,
+          notes: notes ?? null,
+          automatic: false,
+        });
+        const seriesResult = await db.query(
+          `UPDATE visits
+           SET status = 'CANCELLED',
+               status_history = COALESCE(status_history, '[]'::jsonb) || jsonb_build_array($1::jsonb),
+               updated_by = $2,
+               updated_at = NOW(),
+               version = COALESCE(version, 1) + 1
+           WHERE organization_id = $3
+             AND pattern_id = $4
+             AND scheduled_date >= $5
+             AND id != $6
+             AND deleted_at IS NULL
+             AND status IN ('SCHEDULED', 'UNASSIGNED', 'ASSIGNED', 'CONFIRMED')
+             AND actual_start_time IS NULL`,
+          [
+            seriesHistoryEntry,
+            context.userId,
+            context.organizationId,
+            existing.pattern_id,
+            existing.scheduled_date,
+            visitId,
+          ]
+        );
+        cancelledFutureCount = seriesResult.rowCount ?? 0;
+      }
+
+      try {
+        const auditService = new AuditService(db);
+        await auditService.logEvent(context, {
+          eventType: 'DATA_MODIFICATION',
+          resource: 'VISIT',
+          resourceId: visitId,
+          action: targetStatus === 'CANCELLED' ? 'CANCEL' : 'STATUS_UPDATE',
+          result: 'SUCCESS',
+          metadata: {
+            fromStatus: existing.status,
+            toStatus: targetStatus,
+            updateMode: effectiveMode,
+            cancelledFutureCount,
+          },
+        });
+      } catch {
+        // Non-blocking audit logging
+      }
+
+      const updatedVisit = await fetchCreatedVisit(db, visitId, updatedResult.rows[0]);
+      res.json({
+        success: true,
+        data: updatedVisit,
+        ...(effectiveMode === 'ALL_FUTURE'
+          ? { meta: { updateMode: effectiveMode, cancelledCount: 1 + cancelledFutureCount } }
+          : {}),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  async function executeSoftDeleteVisits(
+    existing: { id: string; pattern_id?: string | null; scheduled_date?: NullableDateValue },
+    updateMode: 'THIS_VISIT' | 'ALL_FUTURE',
+    deletedBy: string | null,
+    organizationId: string
+  ): Promise<{ deletedIds: string[]; deletedCount: number }> {
+    const deleteResult =
+      updateMode === 'ALL_FUTURE' && existing.pattern_id != null
+        ? await db.query(
+            `UPDATE visits
+             SET deleted_at = NOW(),
+                 deleted_by = $1,
+                 updated_by = COALESCE($1, updated_by),
+                 updated_at = NOW(),
+                 version = COALESCE(version, 1) + 1
+             WHERE organization_id = $2
+               AND deleted_at IS NULL
+               AND (
+                 id = $3
+                 OR (
+                   pattern_id = $4
+                   AND scheduled_date >= $5
+                   AND status NOT IN ('COMPLETED', 'IN_PROGRESS')
+                   AND actual_start_time IS NULL
+                 )
+               )
+             RETURNING id`,
+            [deletedBy, organizationId, existing.id, existing.pattern_id, existing.scheduled_date]
+          )
+        : await db.query(
+            `UPDATE visits
+             SET deleted_at = NOW(),
+                 deleted_by = $1,
+                 updated_by = COALESCE($1, updated_by),
+                 updated_at = NOW(),
+                 version = COALESCE(version, 1) + 1
+             WHERE id = $2 AND organization_id = $3 AND deleted_at IS NULL
+             RETURNING id`,
+            [deletedBy, existing.id, organizationId]
+          );
+
+    const deletedIds = (deleteResult.rows as Array<{ id: string }>).map((r) => r.id);
+    const deletedCount = deletedIds.length > 0 ? deletedIds.length : (deleteResult.rowCount ?? 1);
+    return { deletedIds: deletedIds.length > 0 ? deletedIds : [existing.id], deletedCount };
+  }
+
+  /**
+   * DELETE /api/visits/:id
+   * Soft-delete a visit (sets deleted_at = NOW(), never hard-deletes).
+   * Supports series soft-delete via updateMode: 'THIS_VISIT' | 'ALL_FUTURE'.
+   * Role guard: Coordinator + Admin only (visits:delete).
+   */
+  router.delete('/:id', requireVisitLifecycleAccess('delete'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      const visitId = req.params.id;
+      if (!visitId || !isValidUUID(visitId)) {
+        res.status(400).json({ success: false, error: 'Invalid visit ID format' });
+        return;
+      }
+
+      const rawBody = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const queryUpdateMode = typeof req.query['updateMode'] === 'string' ? req.query['updateMode'] : undefined;
+      const parsed = deleteVisitBodySchema.safeParse({
+        ...rawBody,
+        ...(rawBody.updateMode === undefined && queryUpdateMode !== undefined ? { updateMode: queryUpdateMode } : {}),
+      });
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: parsed.error.issues[0]?.message ?? 'Invalid delete visit payload',
+        });
+        return;
+      }
+
+      const updateMode = parsed.data.updateMode ?? 'THIS_VISIT';
+      const existingResult = await db.query(
+        `SELECT id, organization_id, client_id, pattern_id, scheduled_date, status, actual_start_time
+         FROM visits
+         WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
+        [visitId, context.organizationId]
+      );
+
+      if (existingResult.rows.length === 0) {
+        res.status(404).json({ success: false, error: 'Visit not found' });
+        return;
+      }
+
+      const existing = existingResult.rows[0] as {
+        id: string;
+        organization_id: string;
+        client_id?: string | null;
+        pattern_id?: string | null;
+        scheduled_date?: NullableDateValue;
+      };
+
+      const deletedBy = isValidUUID(context.userId) ? context.userId : null;
+      const { deletedIds, deletedCount } = await executeSoftDeleteVisits(
+        existing,
+        updateMode,
+        deletedBy,
+        context.organizationId ?? ''
+      );
+
+      try {
+        const auditService = new AuditService(db);
+        await auditService.logEvent(context, {
+          eventType: 'DATA_MODIFICATION',
+          resource: 'VISIT',
+          resourceId: visitId,
+          action: 'DELETE',
+          result: 'SUCCESS',
+          metadata: {
+            clientId: existing.client_id ?? null,
+            patternId: existing.pattern_id ?? null,
+            updateMode,
+            deletedCount,
+          },
+        });
+      } catch {
+        // Non-blocking audit logging
+      }
+
+      res.json({
+        success: true,
+        data: {
+          id: visitId,
+          deletedCount,
+          deletedIds,
+          updateMode,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * PATCH /api/visits/:id/complete
+   * E3 (wdvf3adf62): Complete a visit with tasks, observations, adverse events,
+   * time in/out, actual vs scheduled duration, and caregiver PIN/signature confirmation.
+   * Accessible to coordinators/admins OR the assigned caregiver.
+   */
+  router.patch('/:id/complete', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      if (!context.organizationId || !context.userId) {
+        res.status(401).json({ success: false, error: 'Unauthorized' });
+        return;
+      }
+
+      const visitId = req.params.id;
+      if (!visitId || !isValidUUID(visitId)) {
+        res.status(400).json({ success: false, error: 'Invalid visit ID format' });
+        return;
+      }
+
+      const isElevated = hasSchedulingAccess(context, 'update');
+      const isCaregiver = context.roles.includes('CAREGIVER');
+      if (!isElevated && !isCaregiver) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied: Caregiver or scheduling update permission required to complete visits',
+          code: 'PERMISSION_DENIED',
+        });
+        return;
+      }
+
+      if (!isElevated && isCaregiver) {
+        const assignCheck = await db.query<{ assigned_caregiver_id: string | null }>(
+          'SELECT assigned_caregiver_id FROM visits WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
+          [visitId, context.organizationId]
+        );
+        if (assignCheck.rows.length === 0) {
+          res.status(404).json({ success: false, error: 'Visit not found' });
+          return;
+        }
+        const assignedCg = assignCheck.rows[0]?.assigned_caregiver_id;
+        if (context.caregiverId && assignedCg && assignedCg !== context.caregiverId) {
+          res.status(403).json({
+            success: false,
+            error: 'Access denied: Caregivers can only complete their own assigned visits',
+            code: 'CAREGIVER_SCOPE_VIOLATION',
+          });
+          return;
+        }
+      }
+
+      const parsed = CompleteVisitSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: parsed.error.issues[0]?.message ?? 'Invalid visit completion payload',
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+
+      const completionService = new VisitCompletionService(db);
+      const completion = await completionService.completeVisit(
+        context.organizationId,
+        visitId,
+        parsed.data,
+        {
+          userId: context.userId,
+          roles: context.roles,
+          caregiverId: context.caregiverId,
+        }
+      );
+
+      res.json({
+        success: true,
+        data: completion,
+      });
+    } catch (error) {
+      if (error instanceof VisitCompletionError) {
+        res.status(error.statusCode).json({
+          success: false,
+          error: error.message,
+          code: error.code,
+        });
+        return;
+      }
+      next(error);
+    }
+  });
+
+  /**
+   * GET /api/visits/:id/completion
+   * E3 (wdvf3adf62): Retrieve visit completion documentation and audit trail.
+   */
+  router.get('/:id/completion', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      if (!context.organizationId) {
+        res.status(401).json({ success: false, error: 'Unauthorized' });
+        return;
+      }
+
+      const visitId = req.params.id;
+      if (!visitId || !isValidUUID(visitId)) {
+        res.status(400).json({ success: false, error: 'Invalid visit ID format' });
+        return;
+      }
+
+      const visitResult = await db.query<{ client_id: string; assigned_caregiver_id: string | null }>(
+        'SELECT client_id, assigned_caregiver_id FROM visits WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
+        [visitId, context.organizationId]
+      );
+
+      const visitRow = visitResult.rows[0];
+      if (!visitRow) {
+        res.status(404).json({ success: false, error: 'Visit not found' });
+        return;
+      }
+
+      const scopeError = checkVisitReadScope(
+        {
+          clientId: visitRow.client_id,
+          assignedCaregiverId: visitRow.assigned_caregiver_id,
+        },
+        context
+      );
+      if (scopeError) {
+        res.status(scopeError.status).json({
+          success: false,
+          error: scopeError.error,
+          code: scopeError.code,
+        });
+        return;
+      }
+
+      const completionService = new VisitCompletionService(db);
+      const completion = await completionService.getCompletion(context.organizationId, visitId);
+      if (!completion) {
+        res.status(404).json({
+          success: false,
+          error: 'Visit completion record not found',
+          code: 'COMPLETION_NOT_FOUND',
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        data: completion,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * PATCH /api/visits/:id/completion
+   * E3 (wdvf3adf62): Coordinator/admin post-submit review & correction of visit completion details.
+   * Appends an immutable edit entry to completion.auditHistory.
+   */
+  router.patch('/:id/completion', requireSchedulingAccess('update'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      if (!context.organizationId) {
+        res.status(400).json({ success: false, error: 'Organization context required' });
+        return;
+      }
+      const visitId = req.params.id;
+      if (!visitId || !isValidUUID(visitId)) {
+        res.status(400).json({ success: false, error: 'Invalid visit ID format' });
+        return;
+      }
+
+      const parsed = EditVisitCompletionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: parsed.error.issues[0]?.message ?? 'Invalid completion edit payload',
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+
+      const completionService = new VisitCompletionService(db);
+      const updated = await completionService.editCompletion(
+        context.organizationId,
+        visitId,
+        parsed.data,
+        {
+          userId: context.userId,
+          roles: context.roles,
+          caregiverId: context.caregiverId,
+        }
+      );
+
+      res.json({
+        success: true,
+        data: updated,
+      });
+    } catch (error) {
+      if (error instanceof VisitCompletionError) {
+        res.status(error.statusCode).json({
+          success: false,
+          error: error.message,
+          code: error.code,
+        });
+        return;
+      }
+      next(error);
+    }
+  });
 
   /**
    * PUT /api/visits/:id/assign
@@ -1964,7 +2959,11 @@ export function createVisitRouter(db: Database): Router {
       }
 
       // Check branch access
-      if (context.branchIds.includes(visit.branch_id) === false) {
+      if (
+        context.branchIds.length > 0 &&
+        visit.branch_id &&
+        context.branchIds.includes(visit.branch_id) === false
+      ) {
         res.status(403).json({
           success: false,
           error: 'No access to this branch',
@@ -2091,7 +3090,6 @@ export function createVisitRouter(db: Database): Router {
             'SUCCESS',
             JSON.stringify({
               caregiverId,
-              caregiverName: `${caregiver.first_name} ${caregiver.last_name}`,
               complianceIssues,
               overrideReason,
               visitDate: visit.scheduled_date,
@@ -2417,6 +3415,437 @@ export function createVisitRouter(db: Database): Router {
     }
   });
 
+  const WEEKDAY_NAMES = [
+    'sunday',
+    'monday',
+    'tuesday',
+    'wednesday',
+    'thursday',
+    'friday',
+    'saturday',
+  ] as const;
+
+  const getMondayOfWeek = (dateStr: string): string => {
+    const d = new Date(`${dateStr}T00:00:00Z`);
+    const day = d.getUTCDay();
+    const diffToMonday = day === 0 ? -6 : 1 - day;
+    return new Date(d.getTime() + diffToMonday * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  };
+
+  const parseTimeToMinutes = (timeVal: unknown): number | null => {
+    if (typeof timeVal !== 'string' || !timeVal) return null;
+    const hhmm = /^(\d{1,2}):(\d{2})/.exec(timeVal);
+    if (hhmm) {
+      return Number(hhmm[1]) * 60 + Number(hhmm[2]);
+    }
+    const parsed = new Date(timeVal);
+    return isNaN(parsed.getTime()) ? null : parsed.getUTCHours() * 60 + parsed.getUTCMinutes();
+  };
+
+  const evaluateCredentialCompliance = (
+    cred: unknown,
+    nowMs: number,
+    thirtyDaysMs: number
+  ): 'non_compliant' | 'expiring' | 'compliant' => {
+    if (!cred || typeof cred !== 'object') return 'compliant';
+    const c = cred as Record<string, unknown>;
+    const credStatus = typeof c['status'] === 'string' ? c['status'].toUpperCase() : '';
+    if (credStatus === 'EXPIRED' || credStatus === 'REVOKED' || credStatus === 'SUSPENDED') {
+      return 'non_compliant';
+    }
+    const expRaw = c['expirationDate'] ?? c['expiration_date'];
+    if (typeof expRaw === 'string' && expRaw) {
+      const expMs = new Date(expRaw).getTime();
+      if (!isNaN(expMs)) {
+        if (expMs < nowMs) return 'non_compliant';
+        if (expMs - nowMs <= thirtyDaysMs) return 'expiring';
+      }
+    }
+    return credStatus === 'EXPIRING_SOON' || credStatus === 'EXPIRING' ? 'expiring' : 'compliant';
+  };
+
+  const computeComplianceStatus = (
+    rawStatus: string | null | undefined,
+    rawCredentials: unknown
+  ): 'compliant' | 'expiring' | 'non_compliant' => {
+    const upper = (rawStatus ?? '').toUpperCase();
+    if (['NON_COMPLIANT', 'EXPIRED', 'SUSPENDED', 'FAILED'].includes(upper)) {
+      return 'non_compliant';
+    }
+    if (['EXPIRING', 'EXPIRING_SOON', 'WARNING', 'PENDING_VERIFICATION'].includes(upper)) {
+      return 'expiring';
+    }
+    if (!Array.isArray(rawCredentials)) return 'compliant';
+
+    const nowMs = Date.now();
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    let hasExpiring = false;
+    for (const cred of rawCredentials) {
+      const status = evaluateCredentialCompliance(cred, nowMs, thirtyDaysMs);
+      if (status === 'non_compliant') return 'non_compliant';
+      if (status === 'expiring') hasExpiring = true;
+    }
+    return hasExpiring ? 'expiring' : 'compliant';
+  };
+
+  const normalizeTimeSlots = (rawSlots: unknown): Array<{ startTime: string; endTime: string }> => {
+    if (!Array.isArray(rawSlots)) return [];
+    const result: Array<{ startTime: string; endTime: string }> = [];
+    for (const s of rawSlots) {
+      if (!s || typeof s !== 'object') continue;
+      const slot = s as Record<string, unknown>;
+      const start = slot['startTime'] ?? slot['start'];
+      const end = slot['endTime'] ?? slot['end'];
+      if (typeof start === 'string' && typeof end === 'string') {
+        result.push({ startTime: start, endTime: end });
+      }
+    }
+    return result;
+  };
+
+  const resolveSingleDayAvailability = (
+    dateStr: string,
+    blackoutDates: Array<Record<string, unknown>>,
+    overrideSchedule: Record<string, unknown> | undefined,
+    templateSchedule: Record<string, unknown>,
+    dayVisits: Array<{
+      id: string;
+      scheduled_date: string;
+      scheduled_start_time: string;
+      scheduled_end_time: string;
+      status: string;
+      client_name: string;
+    }>
+  ): {
+    date: string;
+    status: 'available' | 'unavailable' | 'pto';
+    available: boolean;
+    timeSlots: Array<{ startTime: string; endTime: string }>;
+    label: string;
+    source: 'BLACKOUT' | 'OVERRIDE' | 'TEMPLATE';
+    visits: typeof dayVisits;
+  } => {
+    const matchingBlackout = blackoutDates.find((b) => {
+      const bStart = String(b['startDate'] ?? b['start'] ?? '').slice(0, 10);
+      const bEnd = String(b['endDate'] ?? b['end'] ?? bStart).slice(0, 10);
+      return bStart !== '' && dateStr >= bStart && dateStr <= bEnd;
+    });
+
+    if (matchingBlackout) {
+      const reason = typeof matchingBlackout['reason'] === 'string' && matchingBlackout['reason'].trim() !== ''
+        ? matchingBlackout['reason'].trim()
+        : 'PTO / Unavailable';
+      return {
+        date: dateStr,
+        status: 'pto',
+        available: false,
+        timeSlots: [],
+        label: reason,
+        source: 'BLACKOUT',
+        visits: dayVisits,
+      };
+    }
+
+    const weekdayKey = WEEKDAY_NAMES[new Date(`${dateStr}T00:00:00Z`).getUTCDay()] ?? 'sunday';
+    const overrideDay = overrideSchedule
+      ? new Map(Object.entries(overrideSchedule)).get(weekdayKey)
+      : undefined;
+    const templateDay = new Map(Object.entries(templateSchedule)).get(weekdayKey);
+
+    const hasOverride = Boolean(overrideDay && typeof overrideDay === 'object');
+    let dayConfig: Record<string, unknown> | undefined;
+    if (hasOverride) {
+      dayConfig = overrideDay as Record<string, unknown>;
+    } else if (templateDay && typeof templateDay === 'object') {
+      dayConfig = templateDay as Record<string, unknown>;
+    }
+    const source: 'OVERRIDE' | 'TEMPLATE' = hasOverride ? 'OVERRIDE' : 'TEMPLATE';
+
+    const normalizedSlots = normalizeTimeSlots(dayConfig?.['timeSlots']);
+    const isAvailable = Boolean(dayConfig?.['available']) && normalizedSlots.length > 0;
+    const notes = typeof dayConfig?.['notes'] === 'string' ? dayConfig['notes'].trim() : '';
+
+    if (!isAvailable) {
+      return {
+        date: dateStr,
+        status: 'unavailable',
+        available: false,
+        timeSlots: [],
+        label: notes || 'Unavailable',
+        source,
+        visits: dayVisits,
+      };
+    }
+
+    const slotLabel = normalizedSlots.map((s) => `${s.startTime}-${s.endTime}`).join(', ');
+    return {
+      date: dateStr,
+      status: 'available',
+      available: true,
+      timeSlots: normalizedSlots,
+      label: notes || slotLabel,
+      source,
+      visits: dayVisits,
+    };
+  };
+
+  const validateAvailabilityRangeParams = (
+    startDateStr: string | undefined,
+    endDateStr: string | undefined,
+    organizationId: string | undefined
+  ): { error: string } | { startUtc: Date; daySpan: number; organizationId: string } => {
+    if (!startDateStr || !endDateStr) {
+      return { error: 'Missing required parameters: startDate and endDate (YYYY-MM-DD)' };
+    }
+    const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+    if (!isoDateRegex.test(startDateStr) || !isoDateRegex.test(endDateStr)) {
+      return { error: 'Invalid date format. Use YYYY-MM-DD format for startDate and endDate' };
+    }
+    const startUtc = new Date(`${startDateStr}T00:00:00Z`);
+    const endUtc = new Date(`${endDateStr}T00:00:00Z`);
+    if (isNaN(startUtc.getTime()) || isNaN(endUtc.getTime())) {
+      return { error: 'Invalid calendar date for startDate or endDate' };
+    }
+    if (startUtc > endUtc) {
+      return { error: 'startDate must be on or before endDate' };
+    }
+    const daySpan = Math.floor((endUtc.getTime() - startUtc.getTime()) / (24 * 60 * 60 * 1000)) + 1;
+    if (daySpan > 62) {
+      return { error: 'Date range cannot exceed 62 days' };
+    }
+    if (organizationId === undefined) {
+      return { error: 'Organization ID is required for this endpoint' };
+    }
+    if (isValidUUID(organizationId) === false) {
+      return { error: 'Invalid organization ID format' };
+    }
+    return { startUtc, daySpan, organizationId };
+  };
+
+  /**
+   * GET /api/visits/caregivers/availability/range
+   * Org-wide scheduler availability & capacity across a date range [startDate..endDate].
+   * Resolves per-day effective availability (blackoutDates -> weekly overrides -> template),
+   * joins booked visits, and computes capacity/overtime risk and compliance status.
+   *
+   * Query params:
+   * - startDate: Start date (YYYY-MM-DD, required)
+   * - endDate: End date (YYYY-MM-DD, required)
+   * - branch_ids: Optional comma-separated branch UUIDs to filter
+   */
+  router.get('/caregivers/availability/range', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      const startDateStr = req.query['startDate'] as string | undefined;
+      const endDateStr = req.query['endDate'] as string | undefined;
+      const branchIdsStr = req.query['branch_ids'] as string | undefined;
+
+      const validated = validateAvailabilityRangeParams(startDateStr, endDateStr, context.organizationId);
+      if ('error' in validated) {
+        res.status(400).json({ success: false, error: validated.error });
+        return;
+      }
+
+      const { startUtc, daySpan, organizationId } = validated;
+      const validStartDate = startDateStr!;
+      const validEndDate = endDateStr!;
+
+      const branchIds = branchIdsStr != null && branchIdsStr !== ''
+        ? branchIdsStr.split(',').map((id) => id.trim()).filter((id) => id !== '')
+        : context.branchIds;
+
+      const dates: string[] = Array.from({ length: daySpan }, (_, i) =>
+        new Date(startUtc.getTime() + i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+      );
+
+      // 1. Fetch active caregivers in org
+      const caregiversResult = await db.query(
+        `SELECT
+           cg.id as caregiver_id,
+           cg.first_name,
+           cg.last_name,
+           cg.status as caregiver_status,
+           cg.availability,
+           cg.max_hours_per_week,
+           cg.compliance_status,
+           cg.credentials
+         FROM caregivers cg
+         WHERE cg.organization_id = $1
+           AND cg.deleted_at IS NULL
+           AND cg.status = 'ACTIVE'
+           AND ($2::uuid[] IS NULL OR cg.branch_ids && $2::uuid[])
+         ORDER BY cg.last_name, cg.first_name`,
+        [organizationId, branchIds.length > 0 ? branchIds : null]
+      );
+
+      interface CaregiverRow {
+        caregiver_id: string;
+        first_name: string;
+        last_name: string;
+        caregiver_status: string;
+        availability: Record<string, unknown> | null;
+        max_hours_per_week: number | null;
+        compliance_status: string | null;
+        credentials: unknown;
+      }
+
+      const caregivers = caregiversResult.rows as unknown as CaregiverRow[];
+      if (caregivers.length === 0) {
+        res.json({
+          success: true,
+          data: [],
+          meta: { startDate: validStartDate, endDate: validEndDate, count: 0 },
+        });
+        return;
+      }
+
+      const caregiverIds = caregivers.map((c) => c.caregiver_id);
+      const minWeekStart = getMondayOfWeek(validStartDate);
+      const maxWeekStart = getMondayOfWeek(validEndDate);
+
+      // 2. Fetch weekly availability overrides overlapping the date range
+      const overridesResult = await db.query(
+        `SELECT
+           caregiver_id,
+           TO_CHAR(week_start, 'YYYY-MM-DD') as week_start,
+           schedule
+         FROM caregiver_availability_overrides
+         WHERE organization_id = $1
+           AND caregiver_id = ANY($2::uuid[])
+           AND week_start >= $3::date
+           AND week_start <= $4::date
+           AND deleted_at IS NULL`,
+        [organizationId, caregiverIds, minWeekStart, maxWeekStart]
+      );
+
+      const overrideMap = new Map<string, Record<string, unknown>>();
+      for (const row of overridesResult.rows as Array<{
+        caregiver_id: string;
+        week_start: string;
+        schedule: Record<string, unknown>;
+      }>) {
+        const wk = typeof row.week_start === 'string'
+          ? row.week_start.slice(0, 10)
+          : new Date(row.week_start).toISOString().slice(0, 10);
+        overrideMap.set(`${row.caregiver_id}:${wk}`, row.schedule);
+      }
+
+      // 3. Fetch booked visits in [validStartDate..validEndDate]
+      const visitsResult = await db.query(
+        `SELECT
+           v.id,
+           v.assigned_caregiver_id as caregiver_id,
+           TO_CHAR(v.scheduled_date, 'YYYY-MM-DD') as scheduled_date,
+           v.scheduled_start_time,
+           v.scheduled_end_time,
+           v.status,
+           COALESCE(c.first_name || ' ' || c.last_name, '') as client_name
+         FROM visits v
+         LEFT JOIN clients c ON v.client_id = c.id
+         WHERE v.organization_id = $1
+           AND v.assigned_caregiver_id = ANY($2::uuid[])
+           AND v.scheduled_date >= $3::date
+           AND v.scheduled_date <= $4::date
+           AND v.deleted_at IS NULL
+           AND v.status NOT IN ('CANCELLED', 'NO_SHOW_CAREGIVER')
+         ORDER BY v.scheduled_date, v.scheduled_start_time`,
+        [organizationId, caregiverIds, validStartDate, validEndDate]
+      );
+
+      interface VisitRow {
+        id: string;
+        caregiver_id: string;
+        scheduled_date: string;
+        scheduled_start_time: string;
+        scheduled_end_time: string;
+        status: string;
+        client_name: string;
+      }
+
+      const visitsByCaregiver = new Map<string, VisitRow[]>();
+      for (const v of visitsResult.rows as unknown as VisitRow[]) {
+        const list = visitsByCaregiver.get(v.caregiver_id) ?? [];
+        list.push(v);
+        visitsByCaregiver.set(v.caregiver_id, list);
+      }
+
+      // 4. Resolve per-caregiver daily availability, capacity, and compliance
+      const data = caregivers.map((cg) => {
+        const availObj = (cg.availability && typeof cg.availability === 'object') ? cg.availability : {};
+        const blackoutDates = Array.isArray(availObj['blackoutDates'])
+          ? (availObj['blackoutDates'] as Array<Record<string, unknown>>)
+          : [];
+        const templateSchedule = (availObj['schedule'] && typeof availObj['schedule'] === 'object')
+          ? (availObj['schedule'] as Record<string, unknown>)
+          : {};
+
+        const cgVisits = (visitsByCaregiver.get(cg.caregiver_id) ?? []).map((v) => ({
+          id: v.id,
+          scheduled_date: String(v.scheduled_date).slice(0, 10),
+          scheduled_start_time: v.scheduled_start_time,
+          scheduled_end_time: v.scheduled_end_time,
+          status: v.status,
+          client_name: v.client_name,
+        }));
+
+        const daysMap = new Map<string, ReturnType<typeof resolveSingleDayAvailability>>();
+        for (const dateStr of dates) {
+          const dayVisits = cgVisits.filter((v) => v.scheduled_date === dateStr);
+          const overrideSchedule = overrideMap.get(`${cg.caregiver_id}:${getMondayOfWeek(dateStr)}`);
+          daysMap.set(
+            dateStr,
+            resolveSingleDayAvailability(
+              dateStr,
+              blackoutDates,
+              overrideSchedule,
+              templateSchedule,
+              dayVisits
+            )
+          );
+        }
+        const days = Object.fromEntries(daysMap);
+
+        const totalMinutes = cgVisits.reduce((acc, v) => {
+          const startMin = parseTimeToMinutes(v.scheduled_start_time);
+          const endMin = parseTimeToMinutes(v.scheduled_end_time);
+          return startMin !== null && endMin !== null && endMin > startMin ? acc + (endMin - startMin) : acc;
+        }, 0);
+
+        const bookedHours = Math.round((totalMinutes / 60) * 100) / 100;
+        const maxHoursPerWeek = Number(cg.max_hours_per_week) > 0 ? Number(cg.max_hours_per_week) : 40;
+        const remainingHours = Math.round(Math.max(0, maxHoursPerWeek - bookedHours) * 100) / 100;
+        const overtimeRisk = bookedHours >= maxHoursPerWeek * 0.875 || bookedHours >= 35;
+        const complianceStatus = computeComplianceStatus(cg.compliance_status, cg.credentials);
+
+        return {
+          caregiver_id: cg.caregiver_id,
+          first_name: cg.first_name,
+          last_name: cg.last_name,
+          caregiver_status: cg.caregiver_status,
+          days,
+          visits: cgVisits,
+          bookedHours,
+          maxHoursPerWeek,
+          remainingHours,
+          overtimeRisk,
+          complianceStatus,
+        };
+      });
+
+      res.json({
+        success: true,
+        data,
+        meta: {
+          startDate: validStartDate,
+          endDate: validEndDate,
+          count: data.length,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   /**
    * GET /api/visits/caregivers/availability
    * Get caregiver availability for a specific date range
@@ -2523,6 +3952,127 @@ export function createVisitRouter(db: Database): Router {
   });
 
   /**
+   * GET /api/visits/:id/notes
+   * List all non-deleted notes/comments for a visit, newest first
+   */
+  router.get('/:id/notes', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      const { id: visitId } = req.params;
+
+      const isSuperAdmin = context.roles.includes('SUPER_ADMIN');
+      const visitCheck = await db.query(
+        `SELECT id, assigned_caregiver_id, organization_id, status
+         FROM visits
+         WHERE id = $1 AND deleted_at IS NULL`,
+        [visitId]
+      );
+
+      if (visitCheck.rows.length === 0) {
+        res.status(404).json({
+          success: false,
+          error: 'Visit not found',
+        });
+        return;
+      }
+
+      const visit = visitCheck.rows[0] as {
+        id: string;
+        assigned_caregiver_id: string | null;
+        organization_id: string;
+        status: string;
+      };
+
+      if (!isSuperAdmin && context.organizationId && visit.organization_id !== context.organizationId) {
+        res.status(404).json({
+          success: false,
+          error: 'Visit not found',
+        });
+        return;
+      }
+
+      const canReadNotes =
+        hasSchedulingAccess(context, 'read') ||
+        context.roles.includes('CAREGIVER') ||
+        context.permissions.some((p) => p === 'visit_notes:read' || p === 'visit_notes:*');
+
+      if (!canReadNotes) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied: insufficient permissions to view visit notes',
+          code: 'PERMISSION_DENIED',
+        });
+        return;
+      }
+
+      const result = await db.query(
+        `SELECT
+           vn.id,
+           vn.visit_id,
+           vn.caregiver_id,
+           vn.note_type,
+           vn.note_text,
+           vn.note_html,
+           vn.activities_performed,
+           vn.client_mood,
+           vn.client_condition_notes,
+           vn.is_incident,
+           vn.incident_severity,
+           vn.incident_description,
+           vn.created_at,
+           vn.updated_at,
+           vn.created_by,
+           u.first_name AS author_first_name,
+           u.last_name AS author_last_name,
+           u.email AS author_email,
+           u.roles AS author_roles
+         FROM visit_notes vn
+         LEFT JOIN users u ON vn.created_by = u.id
+         WHERE vn.visit_id = $1 AND vn.deleted_at IS NULL
+         ORDER BY vn.created_at DESC`,
+        [visitId]
+      );
+
+      const notes = result.rows.map((row) => {
+        const r = row as Record<string, unknown>;
+        const firstName = typeof r.author_first_name === 'string' ? r.author_first_name : '';
+        const lastName = typeof r.author_last_name === 'string' ? r.author_last_name : '';
+        const fullName = `${firstName} ${lastName}`.trim();
+        const authorEmail = typeof r.author_email === 'string' ? r.author_email : null;
+        const authorRoles = Array.isArray(r.author_roles) ? (r.author_roles as string[]) : [];
+
+        return {
+          id: r.id,
+          visitId: r.visit_id,
+          caregiverId: r.caregiver_id ?? null,
+          noteType: r.note_type ?? 'GENERAL',
+          noteText: r.note_text ?? '',
+          noteHtml: r.note_html ?? null,
+          activitiesPerformed: r.activities_performed ?? [],
+          clientMood: r.client_mood ?? null,
+          clientConditionNotes: r.client_condition_notes ?? null,
+          isIncident: Boolean(r.is_incident),
+          incidentSeverity: r.incident_severity ?? null,
+          incidentDescription: r.incident_description ?? null,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+          createdBy: r.created_by,
+          authorName: fullName || authorEmail || 'Staff Member',
+          authorEmail,
+          authorRole: authorRoles[0] ?? null,
+        };
+      });
+
+      res.json({
+        success: true,
+        data: notes,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
    * POST /api/visits/:id/notes
    * Create a new note for a visit
    * 
@@ -2563,10 +4113,19 @@ export function createVisitRouter(db: Database): Router {
         transcriptionConfidence,
       } = req.body;
 
-      if (noteText === undefined || noteText === null || noteText.trim() === '') {
+      if (noteText === undefined || noteText === null || typeof noteText !== 'string' || noteText.trim() === '') {
         res.status(400).json({
           success: false,
           error: 'noteText is required',
+        });
+        return;
+      }
+
+      const allowedNoteTypes = ['GENERAL', 'CLINICAL', 'INCIDENT', 'TASK'];
+      if (!allowedNoteTypes.includes(noteType)) {
+        res.status(400).json({
+          success: false,
+          error: `Invalid noteType. Must be one of: ${allowedNoteTypes.join(', ')}`,
         });
         return;
       }
@@ -2598,31 +4157,33 @@ export function createVisitRouter(db: Database): Router {
 
       const visit = visitCheck.rows[0] as { id: string; assigned_caregiver_id: string | null; organization_id: string; status: string };
 
-      // Verify user is the assigned caregiver or has admin access
-      // For now, we'll allow if user is the caregiver
-      // NOTE: Future enhancement - add organization-level access control
-      if (visit.assigned_caregiver_id == null) {
+      const isAdminOrCoordinator = hasSchedulingAccess(context, 'update');
+      let caregiverId: string | null = null;
+
+      if (visit.assigned_caregiver_id != null) {
+        const caregiverCheck = await db.query(
+          `SELECT id FROM caregivers WHERE id = $1 AND deleted_at IS NULL`,
+          [visit.assigned_caregiver_id]
+        );
+
+        if (caregiverCheck.rows.length === 0 && !isAdminOrCoordinator) {
+          res.status(403).json({
+            success: false,
+            error: 'Access denied',
+          });
+          return;
+        }
+
+        caregiverId = caregiverCheck.rows.length > 0
+          ? (caregiverCheck.rows[0] as { id: string }).id
+          : null;
+      } else if (!isAdminOrCoordinator) {
         res.status(400).json({
           success: false,
           error: 'Visit is not assigned to a caregiver',
         });
         return;
       }
-
-      const caregiverCheck = await db.query(
-        `SELECT id FROM caregivers WHERE id = $1 AND deleted_at IS NULL`,
-        [visit.assigned_caregiver_id]
-      );
-
-      if (caregiverCheck.rows.length === 0) {
-        res.status(403).json({
-          success: false,
-          error: 'Access denied',
-        });
-        return;
-      }
-
-      const caregiverId = (caregiverCheck.rows[0] as { id: string }).id;
 
       // Insert note
       const result = await db.query(
@@ -2668,9 +4229,19 @@ export function createVisitRouter(db: Database): Router {
         ]
       );
 
+      const created = result.rows[0] as Record<string, unknown>;
       res.status(201).json({
         success: true,
-        data: result.rows[0],
+        data: {
+          ...created,
+          visitId: created.visit_id,
+          caregiverId: created.caregiver_id ?? null,
+          noteType: created.note_type ?? 'GENERAL',
+          noteText: created.note_text ?? '',
+          createdAt: created.created_at,
+          updatedAt: created.updated_at,
+          createdBy: created.created_by,
+        },
       });
     } catch (error) {
       next(error);

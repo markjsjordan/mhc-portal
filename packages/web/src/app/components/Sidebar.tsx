@@ -4,9 +4,9 @@ import {
   Home,
   Users,
   Calendar,
+  CalendarClock,
   ClipboardList,
   CheckSquare,
-  FileText,
   DollarSign,
   Settings,
   LogOut,
@@ -15,8 +15,9 @@ import {
   AlertTriangle,
   Shield,
   MessageCircle,
+  Construction,
 } from 'lucide-react';
-import { cn } from '@/core/utils';
+import { cn, isCarePlansSuperAdmin } from '@/core/utils';
 import { useAuth, usePermissions } from '@/core/hooks';
 import type { Section } from '@/core/types';
 import { Button } from '@/components/ui/button.js';
@@ -33,6 +34,7 @@ interface NavItem {
   icon: React.ReactNode;
   permission?: string;
   section?: Section;
+  devOnly?: boolean;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -81,11 +83,26 @@ const navItems: NavItem[] = [
     section: 'scheduling',
   },
   {
+    label: 'Schedule Builder',
+    path: '/scheduling/builder',
+    icon: <CalendarClock className="h-5 w-5" />,
+    permission: 'visits:read',
+    section: 'scheduling',
+  },
+  {
+    label: 'Staff Availability',
+    path: '/scheduling/availability',
+    icon: <Users className="h-5 w-5" />,
+    permission: 'visits:read',
+    section: 'scheduling',
+  },
+  {
     label: 'Care Plans',
     path: '/care-plans',
     icon: <ClipboardList className="h-5 w-5" />,
     permission: 'care_plans:read',
     section: 'care-plans',
+    devOnly: true,
   },
   {
     label: 'Tasks',
@@ -93,13 +110,6 @@ const navItems: NavItem[] = [
     icon: <CheckSquare className="h-5 w-5" />,
     permission: 'tasks:read',
     section: 'tasks',
-  },
-  {
-    label: 'Time Tracking',
-    path: '/time-tracking',
-    icon: <FileText className="h-5 w-5" />,
-    permission: 'evv:read',
-    section: 'visits',
   },
   {
     label: 'Billing',
@@ -145,21 +155,27 @@ const navItems: NavItem[] = [
   },
 ];
 
-export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen = true }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen = false }) => {
   const { logout, user } = useAuth();
   const { can, canSection } = usePermissions();
 
+  const isAdminRole = !!user?.roles.some((role) =>
+    ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_ADMIN', 'ADMIN'].includes(role)
+  );
+
   const handleNavClick = () => {
-    // Only auto-close on navigation for mobile viewports (< 1024px)
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-      onClose();
-    }
+    onClose();
   };
 
   // Filter navigation items based on permissions and roles
   const filteredNavItems = navItems.filter((item) => {
     // Hide items specified in HIDDEN_NAV_LABELS
     if (HIDDEN_NAV_LABELS.includes(item.label)) {
+      return false;
+    }
+
+    // Care Plans area is restricted to super admin (markjsjordan@gmail.com)
+    if (item.path === '/care-plans' && !isCarePlansSuperAdmin(user)) {
       return false;
     }
 
@@ -216,15 +232,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen
       {/* Sidebar */}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200',
+          'fixed inset-y-0 left-0 z-50 w-64 h-[100dvh] bg-white border-r border-gray-200',
           'transform transition-transform duration-200 ease-in-out',
           isOpen ? 'translate-x-0' : '-translate-x-full',
           isDesktopOpen ? 'lg:translate-x-0' : 'lg:-translate-x-full'
         )}
       >
-        <div className="flex flex-col h-full">
+        <div className="flex flex-col h-full overflow-hidden">
           {/* Close button */}
-          <div className="flex items-center justify-between h-16 px-4 border-b border-gray-200">
+          <div className="shrink-0 flex items-center justify-between h-16 px-4 border-b border-gray-200">
             <h2 className="text-lg font-semibold">Menu</h2>
             <Button
               variant="ghost"
@@ -237,7 +253,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen
           </div>
 
           {/* Navigation */}
-          <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          <nav className="flex-1 min-h-0 px-3 py-4 space-y-1 overflow-y-auto">
             {filteredNavItems.map((item) => {
               // Add IDs for tour targeting
               let id: string | undefined;
@@ -245,13 +261,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen
               if (item.path === '/scheduling') id = 'scheduling';
               if (item.path === '/care-plans') id = 'care-plan';
               if (item.path === '/tasks') id = 'tasks';
-              if (item.path === '/time-tracking') id = 'evv-status';
+
+              const linkTo = item.path === '/' && isAdminRole ? '/dashboard' : item.path;
 
               return (
                 <NavLink
                   key={item.path}
                   id={id}
-                  to={item.path}
+                  to={linkTo}
+                  end={item.path === '/scheduling' || item.path === '/'}
                   onClick={handleNavClick}
                   className={({ isActive }) =>
                     cn(
@@ -263,14 +281,27 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen
                   }
                 >
                   {item.icon}
-                  {item.label}
+                  <span className="flex-1">{item.label}</span>
+                  {item.devOnly && (
+                    <span
+                      title="In development — not live (Super Admin only)"
+                      aria-label="In development — not live"
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800"
+                    >
+                      <Construction className="h-3 w-3 text-amber-600" aria-hidden="true" />
+                      Not Live
+                    </span>
+                  )}
                 </NavLink>
               );
             })}
           </nav>
 
           {/* Footer */}
-          <div className="border-t border-gray-200 p-3 space-y-1">
+          <div
+            data-testid="sidebar-footer"
+            className="shrink-0 sticky bottom-0 bg-white border-t border-gray-200 p-3 space-y-1"
+          >
             <NavLink
               to="/settings"
               onClick={handleNavClick}

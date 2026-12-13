@@ -14,6 +14,8 @@ import { ArrowLeft, Mail, Phone, Calendar, Briefcase, GraduationCap, ShieldCheck
 import { toast } from 'sonner';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card.js';
 import { Button } from '@/components/ui/button.js';
+import { SHOW_CAREGIVER_CREDENTIALS } from '@/core/constants/feature-flags.js';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs.js';
 import { StatusBadge, LoadingSpinner, ErrorMessage } from '@/core/components/index.js';
 import { formatDate, formatPhone } from '@/core/utils/index.js';
 import { useCaregiver } from '../hooks/index.js';
@@ -23,6 +25,7 @@ import {
   DeleteCaregiverConfirmation,
   DuplicateCaregiverModal,
   PortalAccessCard,
+  CaregiverAvailabilityManager,
 } from '../components/index.js';
 
 export const CaregiverDetail: React.FC = () => {
@@ -107,15 +110,24 @@ export const CaregiverDetail: React.FC = () => {
               console.log('View audit history');
             }}
           />
-          <Link to={`/caregivers/${caregiver.id}/training`}>
-            <Button variant="outline" className="min-h-[44px] px-3">
-              <GraduationCap className="h-4 w-4 mr-1.5" />
-              Training & Compliance
-            </Button>
-          </Link>
+          {SHOW_CAREGIVER_CREDENTIALS && (
+            <Link to={`/caregivers/${caregiver.id}/training`}>
+              <Button variant="outline" className="min-h-[44px] px-3">
+                <GraduationCap className="h-4 w-4 mr-1.5" />
+                Training & Compliance
+              </Button>
+            </Link>
+          )}
         </div>
       </div>
 
+      <Tabs defaultValue="overview" className="space-y-6">
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="availability">Availability &amp; PTO</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="overview" className="space-y-6">
       {/* Contact */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -156,6 +168,8 @@ export const CaregiverDetail: React.FC = () => {
       {/* Portal Access */}
       <PortalAccessCard caregiverId={caregiver.id} />
 
+      {SHOW_CAREGIVER_CREDENTIALS && (
+        <>
       {/* Compliance */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -239,6 +253,14 @@ export const CaregiverDetail: React.FC = () => {
           )}
         </CardContent>
       </Card>
+        </>
+      )}
+        </TabsContent>
+
+        <TabsContent value="availability" className="space-y-6">
+          <CaregiverAvailabilityManager caregiverId={caregiver.id} />
+        </TabsContent>
+      </Tabs>
 
       <EditCaregiverModal
         isOpen={isEditModalOpen}

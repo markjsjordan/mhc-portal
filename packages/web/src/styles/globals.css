@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   /* ── Brand scale (numeric utilities: bg-primary-500, text-primary-700, etc.) ── */
@@ -172,17 +173,37 @@
   .rbc-event {
     border-radius: 6px;
     cursor: pointer;
+    overflow: visible;
     transition: transform 0.1s ease, box-shadow 0.1s ease;
   }
 
-  .rbc-event:hover {
+  .rbc-event-label {
+    display: none;
+  }
+
+  .rbc-event-content {
+    overflow: visible;
+  }
+
+  .rbc-event:hover,
+  .rbc-event:focus-within {
+    z-index: 40;
     transform: translateY(-1px);
     box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
   }
 
-  /* Better time column */
+  /* Better time column & synchronized header gutter alignment */
   .rbc-time-gutter {
     background-color: #f9fafb;
+  }
+
+  .rbc-time-gutter,
+  .rbc-time-header-gutter {
+    width: 76px !important;
+    min-width: 76px !important;
+    max-width: 76px !important;
+    box-sizing: border-box;
+    flex: none;
   }
 
   /* Current time indicator */

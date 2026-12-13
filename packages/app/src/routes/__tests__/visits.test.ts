@@ -8,7 +8,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createVisitRouter } from '../visits';
-import type { Database } from '@folkcare/core';
+import { ScheduleRepository } from '@folkcare/scheduling-visits';
+import { ComplianceAutopilotService, type Database } from '@folkcare/core';
 import type { Request, Response, NextFunction } from 'express';
 import type { Pool } from 'pg';
 
@@ -392,6 +393,83 @@ describe('Visit Routes', () => {
       };
     });
 
+    it('logs compliance override to audit_events using valid schema columns when supervisor forces assignment (wdvf3acxk9)', async () => {
+      vi.spyOn(
+        ComplianceAutopilotService.prototype,
+        'canCaregiverBeScheduled'
+      ).mockResolvedValueOnce({
+        canSchedule: false,
+        blockingIssues: ['Expired CPR certification'],
+        warnings: [],
+      } as any);
+
+      mockRequest.body = {
+        caregiverId: 'caregiver-456',
+        checkConflicts: false,
+        checkCompliance: true,
+        forceAssignment: true,
+        overrideReason: 'Urgent coverage approved by RN supervisor',
+      };
+
+      vi.mocked(mockDb.query)
+        // Mock visit lookup
+        .mockResolvedValueOnce({
+          rows: [{
+            id: 'visit-123',
+            organization_id: '550e8400-e29b-41d4-a716-446655440000',
+            branch_id: 'branch-123',
+            scheduled_date: new Date('2025-01-15'),
+            scheduled_start_time: '09:00:00',
+            scheduled_end_time: '10:00:00',
+            status: 'UNASSIGNED',
+          }],
+        } as any)
+        // Mock caregiver lookup
+        .mockResolvedValueOnce({
+          rows: [{ id: 'caregiver-456', first_name: 'Jane', last_name: 'Doe', status: 'ACTIVE' }],
+        } as any)
+        // Mock audit_events insert
+        .mockResolvedValueOnce({ rows: [] } as any)
+        // Mock assignment update
+        .mockResolvedValueOnce({
+          rows: [{
+            id: 'visit-123',
+            assigned_caregiver_id: 'caregiver-456',
+            status: 'ASSIGNED',
+          }],
+        } as any);
+
+      const router = createVisitRouter(mockDb);
+      const handler = router.stack.find((layer: any) => layer.route?.path === '/:id/assign')?.route?.stack.find((s: any) => s.method === 'put')?.handle;
+      if (!handler) {
+        throw new Error('Handler not found');
+      }
+      await handler(mockRequest as Request, mockResponse as Response, nextMock);
+
+      expect(jsonMock).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+      const auditCall = vi.mocked(mockDb.query).mock.calls.find(([sql]) =>
+        typeof sql === 'string' && sql.includes('INSERT INTO audit_events')
+      );
+      expect(auditCall).toBeDefined();
+      const [auditSql, auditParams] = auditCall!;
+      expect(auditSql).toContain('event_id, timestamp, organization_id, user_id, event_type');
+      expect(auditSql).toContain('resource, resource_id, action, result, metadata');
+      expect(auditSql).not.toContain('entity_type');
+      expect(auditSql).not.toContain('entity_id');
+      expect(auditSql).not.toContain('details');
+      expect(auditSql).not.toContain('created_at');
+      expect(auditParams).toEqual([
+        '550e8400-e29b-41d4-a716-446655440000',
+        'user-123',
+        'DATA_MODIFICATION',
+        'VISIT',
+        'visit-123',
+        'COMPLIANCE_OVERRIDE',
+        'SUCCESS',
+        expect.any(String),
+      ]);
+    });
+
     it('should assign caregiver to visit successfully', async () => {
       // Mock visit lookup
       vi.mocked(mockDb.query)
@@ -708,6 +786,163 @@ describe('Visit Routes', () => {
         })
       );
     });
+
+    it('should allow coordinator/admin to create note on unassigned visit', async () => {
+      mockRequest.user = {
+        userId: 'admin-123',
+        email: 'admin@example.com',
+        tokenVersion: 0,
+        organizationId: 'org-123',
+        branchIds: ['branch-123'],
+        roles: ['COORDINATOR'],
+        permissions: ['visits:update'],
+      };
+
+      vi.mocked(mockDb.query)
+        .mockResolvedValueOnce({
+          rows: [{
+            id: 'visit-123',
+            assigned_caregiver_id: null,
+            organization_id: 'org-123',
+            status: 'UNASSIGNED',
+          }],
+        } as any)
+        .mockResolvedValueOnce({
+          rows: [{
+            id: 'note-999',
+            visit_id: 'visit-123',
+            caregiver_id: null,
+            note_type: 'GENERAL',
+            note_text: 'Client was happy and engaged during the visit.',
+            created_at: '2026-11-22T01:00:00Z',
+            created_by: 'admin-123',
+          }],
+        } as any);
+
+      const router = createVisitRouter(mockDb);
+      const handler = router.stack.find((layer: any) => layer.route?.path === '/:id/notes' && layer.route?.methods?.post)?.route?.stack[0]?.handle;
+
+      if (!handler) {
+        throw new Error('Handler not found');
+      }
+
+      await handler(mockRequest as Request, mockResponse as Response, nextMock);
+
+      expect(statusMock).toHaveBeenCalledWith(201);
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          success: true,
+          data: expect.objectContaining({
+            id: 'note-999',
+            visitId: 'visit-123',
+            noteText: 'Client was happy and engaged during the visit.',
+          }),
+        })
+      );
+    });
+  });
+
+  describe('GET /:id/notes', () => {
+    beforeEach(() => {
+      mockRequest = {
+        params: { id: 'visit-123' },
+        user: {
+          userId: 'user-123',
+          email: 'coordinator@example.com',
+          tokenVersion: 0,
+          organizationId: 'org-123',
+          branchIds: ['branch-123'],
+          roles: ['COORDINATOR'],
+          permissions: ['visits:read'],
+        },
+      };
+    });
+
+    it('should return visit notes with author metadata', async () => {
+      vi.mocked(mockDb.query)
+        .mockResolvedValueOnce({
+          rows: [{
+            id: 'visit-123',
+            assigned_caregiver_id: 'caregiver-456',
+            organization_id: 'org-123',
+            status: 'SCHEDULED',
+          }],
+        } as any)
+        .mockResolvedValueOnce({
+          rows: [{
+            id: 'note-1',
+            visit_id: 'visit-123',
+            caregiver_id: 'caregiver-456',
+            note_type: 'CLINICAL',
+            note_text: 'Vitals stable.',
+            note_html: null,
+            activities_performed: [],
+            client_mood: 'GOOD',
+            client_condition_notes: null,
+            is_incident: false,
+            incident_severity: null,
+            incident_description: null,
+            created_at: '2026-11-22T01:00:00Z',
+            updated_at: '2026-11-22T01:00:00Z',
+            created_by: 'user-123',
+            author_first_name: 'Jane',
+            author_last_name: 'Coordinator',
+            author_email: 'coordinator@example.com',
+            author_roles: ['COORDINATOR'],
+          }],
+        } as any);
+
+      const router = createVisitRouter(mockDb);
+      const handler = router.stack.find((layer: any) => layer.route?.path === '/:id/notes' && layer.route?.methods?.get)?.route?.stack[0]?.handle;
+
+      if (!handler) {
+        throw new Error('Handler not found');
+      }
+
+      await handler(mockRequest as Request, mockResponse as Response, nextMock);
+
+      expect(jsonMock).toHaveBeenCalledWith({
+        success: true,
+        data: [
+          expect.objectContaining({
+            id: 'note-1',
+            visitId: 'visit-123',
+            noteType: 'CLINICAL',
+            noteText: 'Vitals stable.',
+            authorName: 'Jane Coordinator',
+            authorRole: 'COORDINATOR',
+          }),
+        ],
+      });
+    });
+
+    it('should return 404 when visit belongs to another organization', async () => {
+      vi.mocked(mockDb.query).mockResolvedValueOnce({
+        rows: [{
+          id: 'visit-123',
+          assigned_caregiver_id: null,
+          organization_id: 'other-org-999',
+          status: 'SCHEDULED',
+        }],
+      } as any);
+
+      const router = createVisitRouter(mockDb);
+      const handler = router.stack.find((layer: any) => layer.route?.path === '/:id/notes' && layer.route?.methods?.get)?.route?.stack[0]?.handle;
+
+      if (!handler) {
+        throw new Error('Handler not found');
+      }
+
+      await handler(mockRequest as Request, mockResponse as Response, nextMock);
+
+      expect(statusMock).toHaveBeenCalledWith(404);
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          success: false,
+          error: 'Visit not found',
+        })
+      );
+    });
   });
 
   describe('PUT /:id and PATCH /:id (Edit Scheduled Visit)', () => {
@@ -724,8 +959,8 @@ describe('Visit Routes', () => {
           scheduledEndTime: '21:10',
           duration: 180,
           caregiverId: validCaregiverId,
-          visitType: 'RESPITE',
-          notes: 'Respite care visit - Margaret Thompson',
+          visitType: 'CONCIERGE',
+          notes: 'Concierge visit - Margaret Thompson',
         },
         user: {
           userId: 'user-coordinator-1',
@@ -778,13 +1013,13 @@ describe('Visit Routes', () => {
             assignment_method: 'MANUAL',
             service_type_id: 'svc-respite',
             service_type_name: 'Respite Care',
-            visit_type: 'RESPITE',
+            visit_type: 'CONCIERGE',
             scheduled_date: '2026-10-25',
             scheduled_start_time: '18:10',
             scheduled_end_time: '21:10',
             scheduled_duration: 180,
             status: 'ASSIGNED',
-            internal_notes: 'Respite care visit - Margaret Thompson',
+            internal_notes: 'Concierge visit - Margaret Thompson',
           }],
         } as any)
         // Mock audit event insert
@@ -806,7 +1041,7 @@ describe('Visit Routes', () => {
           success: true,
           data: expect.objectContaining({
             id: validVisitId,
-            visit_type: 'RESPITE',
+            visit_type: 'CONCIERGE',
             scheduled_duration: 180,
             status: 'ASSIGNED',
           }),
@@ -868,8 +1103,92 @@ describe('Visit Routes', () => {
         .filter((column): column is string => column !== undefined && column !== '');
       expect(writtenColumns).toContain('internal_notes');
       expect(writtenColumns).not.toContain('notes');
-      expect(params).toContain('Respite care visit - Margaret Thompson');
+      expect(params).toContain('Concierge visit - Margaret Thompson');
       expect(nextMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps assignment_method non-null when unassigning an already assigned visit (wdvf3ae8bb)', async () => {
+      // Regression: visits.assignment_method is NOT NULL DEFAULT 'MANUAL' with a CHECK
+      // constraint. Unassigning via EditVisitModal sends assignedCaregiverId: null, and
+      // setting assignment_method = null caused PostgreSQL to reject the UPDATE with 23502
+      // (not-null violation), returning 500 Internal Server Error.
+      mockRequest.body = {
+        scheduledDate: '2026-10-20',
+        scheduledStartTime: '14:00',
+        scheduledEndTime: '16:00',
+        duration: 120,
+        caregiverId: null,
+        assignedCaregiverId: null,
+        visitType: 'REGULAR',
+        notes: 'Unassigning caregiver',
+      };
+
+      const existingRow = {
+        id: validVisitId,
+        organization_id: validOrgId,
+        client_id: '550e8400-e29b-41d4-a716-446655440099',
+        assigned_caregiver_id: validCaregiverId,
+        assignment_method: 'MANUAL',
+        service_type_id: 'svc-respite',
+        service_type_name: 'Respite Care',
+        visit_type: 'REGULAR',
+        scheduled_date: '2026-10-20',
+        scheduled_start_time: '14:00:00',
+        scheduled_end_time: '16:00:00',
+        scheduled_duration: 120,
+        status: 'ASSIGNED',
+        actual_start_time: null,
+        internal_notes: null,
+        client_instructions: null,
+      };
+
+      vi.mocked(mockDb.query)
+        .mockResolvedValueOnce({ rows: [existingRow] } as any)
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              ...existingRow,
+              assigned_caregiver_id: null,
+              assignment_method: 'MANUAL',
+              status: 'UNASSIGNED',
+              internal_notes: 'Unassigning caregiver',
+            },
+          ],
+        } as any)
+        .mockResolvedValueOnce({ rows: [] } as any);
+
+      const router = createVisitRouter(mockDb);
+      const handler = router.stack.find(
+        (layer: any) => layer.route?.path === '/:id' && layer.route?.methods?.put
+      )?.route?.stack[0]?.handle;
+      if (!handler) throw new Error('Handler not found');
+
+      await handler(mockRequest as Request, mockResponse as Response, nextMock);
+
+      const updateCall = vi
+        .mocked(mockDb.query)
+        .mock.calls.find(
+          ([sql]) => typeof sql === 'string' && sql.toLowerCase().includes('update visits')
+        );
+      expect(updateCall).toBeDefined();
+      const [, params] = updateCall as [string, unknown[]];
+
+      // $6 = assigned_caregiver_id, $7 = assignment_method, $8 = status
+      expect(params[5]).toBeNull();
+      expect(params[6]).toBe('MANUAL');
+      expect(params[7]).toBe('UNASSIGNED');
+      expect(nextMock).not.toHaveBeenCalled();
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          success: true,
+          data: expect.objectContaining({
+            id: validVisitId,
+            assigned_caregiver_id: null,
+            assignment_method: 'MANUAL',
+            status: 'UNASSIGNED',
+          }),
+        })
+      );
     });
 
     it('should return 400 for invalid visit ID format', async () => {
@@ -1173,6 +1492,89 @@ describe('Visit Routes', () => {
       );
     });
 
+    it('should default status to ASSIGNED when caregiverId is provided on creation', async () => {
+      const caregiverId = 'cg123456-0000-0000-0000-000000000001';
+      const mockReq = {
+        body: {
+          clientId: 'c1234567-0000-0000-0000-000000000001',
+          caregiverId,
+          serviceTypeId: 'st-personal-care',
+          scheduledDate: '2026-10-25',
+          scheduledStartTime: '13:00',
+          scheduledEndTime: '14:00',
+        },
+        user: {
+          userId: 'u1234567-0000-0000-0000-000000000001',
+          organizationId: '00000000-0000-0000-0000-000000000001',
+          branchIds: ['00000000-0000-0000-0000-000000000002'],
+          roles: ['COORDINATOR'],
+          permissions: ['visits:write'],
+        },
+      } as unknown as Request;
+
+      vi.mocked(mockDb.query)
+        // 1. Client check
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'c1234567-0000-0000-0000-000000000001',
+              organization_id: '00000000-0000-0000-0000-000000000001',
+              branch_id: '00000000-0000-0000-0000-000000000002',
+              primary_address: { street: '100 Main St', city: 'Austin', state: 'TX', zipCode: '78701' },
+              timezone: 'America/Chicago',
+            },
+          ],
+        } as any)
+        // 2. Visit count check
+        .mockResolvedValueOnce({ rows: [{ count: '6' }] } as any)
+        // 3. Caregiver check
+        .mockResolvedValueOnce({ rows: [{ id: caregiverId, status: 'ACTIVE' }] } as any)
+        // 4. INSERT visits RETURNING *
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'v1234567-0000-0000-0000-000000000002',
+              organization_id: '00000000-0000-0000-0000-000000000001',
+              branch_id: '00000000-0000-0000-0000-000000000002',
+              client_id: 'c1234567-0000-0000-0000-000000000001',
+              assigned_caregiver_id: caregiverId,
+              visit_number: 'V2026-000007',
+              scheduled_date: '2026-10-25',
+              scheduled_start_time: '13:00',
+              scheduled_end_time: '14:00',
+              scheduled_duration: 60,
+              timezone: 'America/Chicago',
+              status: 'ASSIGNED',
+              assignment_method: 'MANUAL',
+            },
+          ],
+        } as any);
+
+      const router = createVisitRouter(mockDb);
+      const handler = router.stack.find(
+        (layer: any) => layer.route?.path === '/' && layer.route?.methods?.post
+      )?.route?.stack[0]?.handle;
+
+      expect(handler).toBeDefined();
+      await handler!(mockReq, mockResponse as Response, nextMock);
+
+      expect(statusMock).toHaveBeenCalledWith(201);
+      // Verify INSERT was called with status = 'ASSIGNED' and assignment_method = 'MANUAL'
+      const insertCall = vi.mocked(mockDb.query).mock.calls[3];
+      expect(insertCall?.[1]).toContain('ASSIGNED');
+      expect(insertCall?.[1]).toContain('MANUAL');
+      expect(insertCall?.[1]).toContain(caregiverId);
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          success: true,
+          data: expect.objectContaining({
+            assigned_caregiver_id: caregiverId,
+            status: 'ASSIGNED',
+          }),
+        })
+      );
+    });
+
     it('should return 400 when required fields are missing', async () => {
       const mockReq = {
         body: {
@@ -1203,6 +1605,97 @@ describe('Visit Routes', () => {
           error: expect.stringContaining('Missing required fields'),
         })
       );
+    });
+  });
+
+  describe('PUT /:id', () => {
+    it('returns mapped camelCase Visit from ScheduleRepository.getVisitById', async () => {
+      const visitId = '11111111-1111-4111-8111-111111111111';
+      const existingRow = {
+        id: visitId,
+        organization_id: 'org-123',
+        branch_id: 'branch-123',
+        client_id: 'client-1',
+        visit_number: 'V2026-0001',
+        scheduled_date: '2026-10-25',
+        scheduled_start_time: '09:00',
+        scheduled_end_time: '11:00',
+        scheduled_duration: 120,
+        visit_type: 'REGULAR',
+        status: 'SCHEDULED',
+        assigned_caregiver_id: null,
+        internal_notes: 'old note',
+        client_instructions: '',
+        version: 1,
+      };
+      const updatedRow = {
+        ...existingRow,
+        internal_notes: 'updated note',
+        version: 2,
+      };
+      const mappedVisit = {
+        id: visitId,
+        organizationId: 'org-123',
+        branchId: 'branch-123',
+        clientId: 'client-1',
+        visitNumber: 'V2026-0001',
+        scheduledDate: '2026-10-25',
+        scheduledStartTime: '09:00',
+        scheduledEndTime: '11:00',
+        scheduledDuration: 120,
+        visitType: 'REGULAR',
+        status: 'SCHEDULED',
+        assignedCaregiverId: null,
+        internalNotes: 'updated note',
+      };
+
+      const getVisitSpy = vi
+        .spyOn(ScheduleRepository.prototype, 'getVisitById')
+        .mockResolvedValueOnce(mappedVisit as any);
+
+      vi.mocked(mockDb.query)
+        .mockResolvedValueOnce({ rows: [existingRow] } as any)
+        .mockResolvedValueOnce({ rows: [updatedRow] } as any)
+        .mockResolvedValue({ rows: [] } as any);
+
+      const mockReq = {
+        params: { id: visitId },
+        body: { notes: 'updated note' },
+        ip: '127.0.0.1',
+        get: vi.fn().mockReturnValue('vitest'),
+        user: {
+          userId: 'u1',
+          organizationId: 'org-123',
+          branchIds: ['branch-123'],
+          roles: ['COORDINATOR'],
+          permissions: ['visits:write'],
+        },
+      } as unknown as Request;
+
+      const router = createVisitRouter(mockDb);
+      const handler = router.stack.find(
+        (layer: any) => layer.route?.path === '/:id' && layer.route?.methods?.put
+      )?.route?.stack[0]?.handle;
+
+      expect(handler).toBeDefined();
+      await handler!(mockReq, mockResponse as Response, nextMock);
+
+      expect(getVisitSpy).toHaveBeenCalledWith(visitId);
+      expect(jsonMock).toHaveBeenCalledWith({
+        success: true,
+        data: expect.objectContaining({
+          id: visitId,
+          visitNumber: 'V2026-0001',
+          scheduledDate: '2026-10-25',
+          scheduledStartTime: '09:00',
+          scheduledEndTime: '11:00',
+          internalNotes: 'updated note',
+        }),
+      });
+      const payload = jsonMock.mock.calls[0]?.[0];
+      expect(payload?.data?.scheduled_date).toBeUndefined();
+
+      getVisitSpy.mockRestore();
     });
   });
 });

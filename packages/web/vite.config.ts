@@ -1,5 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
+import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { codecovVitePlugin } from '@codecov/vite-plugin';
@@ -7,9 +9,29 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { visualizer } from 'rollup-plugin-visualizer';
 
 const isAnalyze = process.env.ANALYZE === 'true';
-const appVersion = process.env.GITHUB_SHA || 'dev';
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pkgJson = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
+) as { version?: string };
+
+// Derive version from env vars first, then package.json, then git tag
+function getVersionFromGit(): string | undefined {
+  try {
+    return execSync('git describe --tags --abbrev=0', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim()
+      .replace(/^v/, '');
+  } catch {
+    return undefined;
+  }
+}
+
+const appVersion =
+  process.env.VITE_APP_VERSION ||
+  process.env.REACT_APP_VERSION ||
+  pkgJson.version ||
+  getVersionFromGit() ||
+  '1.6.0';
 
 export default defineConfig({
   define: {
@@ -71,6 +93,11 @@ export default defineConfig({
         // Runtime caching rules
         runtimeCaching: [
           {
+            // Never cache /force-update - always hit network to bust stale PWA bundles
+            urlPattern: /\/force-update(\/|$)/i,
+            handler: 'NetworkOnly',
+          },
+          {
             // Explicit NetworkOnly for /api/* - never cache PHI responses
             urlPattern: /\/api\/.*/i,
             handler: 'NetworkOnly',
@@ -89,6 +116,7 @@ export default defineConfig({
         ],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [
+          /^\/force-update(\/|$)/,
           /^\/api\//,
           /^\/health(\/|$)/,
           /^\/metrics(\/|$)/,
@@ -216,8 +244,39 @@ export default defineConfig({
         /sentry_cpu_profiler.*\.node$/,
       ],
       output: {
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+        manualChunks: (id) => {
+          // React core MUST stay in ONE chunk. Splitting react / react-dom / react-router
+          // into separate chunks creates a circular chunk graph under React 19 and the app
+          // crashes at startup with "Cannot set properties of undefined (setting 'Activity')",
+          // leaving a blank page (regression from the #162 bundle split).
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/scheduler/') ||
+            id.includes('node_modules/react-router-dom/') ||
+            id.includes('node_modules/react-router/')
+          ) {
+            return 'react-vendor';
+          }
+          // Vercel analytics (lazy loaded, non-critical)
+          if (id.includes('node_modules/@vercel/analytics') || id.includes('node_modules/@vercel/speed-insights')) {
+            return 'analytics';
+          }
+          // Date/time libraries (pure third-party leaf, no back-edges)
+          if (id.includes('node_modules/moment') || id.includes('node_modules/date-fns')) {
+            return 'moment';
+          }
+          // Validation libraries (pure third-party leaf, no back-edges)
+          if (id.includes('node_modules/zod')) {
+            return 'zod';
+          }
+          // NOTE: do NOT add manual chunks for app code (src/verticals/*) or for libraries that
+          // import app code or shared components (react-query, lucide/radix/sonner via shared UI).
+          // Those splits created static chunk cycles (ui-libs <-> billing, clients <-> care-plans
+          // <-> caregivers, ...) that crash at startup with TDZ errors and a blank page.
+          // `npm run check:chunk-cycles` fails the build pipeline if a cycle is reintroduced.
+          // Default: let Vite decide
+          return undefined;
         },
       },
     },

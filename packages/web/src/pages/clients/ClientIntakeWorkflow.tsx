@@ -1,8 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useCreateClient, useClients, useUpdateClient, useBranches } from '@/verticals/client-demographics/hooks';
-import type { CreateClientInput, UpdateClientInput } from '@/verticals/client-demographics/types';
+import type {
+  Allergy,
+  AllergySeverity,
+  AllergyType,
+  CodeStatus,
+  CreateClientInput,
+  MedicalDiagnosis,
+  UpdateClientInput,
+} from '@/verticals/client-demographics/types';
 import { useAuth } from '@/core/hooks';
 import { US_STATES } from '@/core/constants/us-states';
 
@@ -28,7 +36,12 @@ import { Textarea } from '@/components/ui/textarea.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group.js';
 import { Label } from '@/components/ui/label.js';
-import { blankToUndefined, findIntakeFormatError } from './intake-payload.js';
+import {
+  blankToUndefined,
+  findIntakeFormatError,
+  findMissingRequiredAddressField,
+  shouldActivateOnEdit,
+} from './intake-payload.js';
 
 /**
  * Client Intake Workflow
@@ -45,6 +58,8 @@ interface ClientIntakeWorkflowProps {
   initialData?: Partial<IntakeData>;
   isEditMode?: boolean;
   clientId?: string;
+  /** Loaded client's current status (edit mode); only PENDING_INTAKE may be advanced. */
+  currentStatus?: string;
   onSuccess?: (client: Client) => void;
 }
 
@@ -61,11 +76,23 @@ interface IntakeData {
     postalCode: string;
   };
   phone: string;
+  // Saved primary phone's type/SMS flag (edit mode); written back unchanged on save.
+  phoneType?: 'MOBILE' | 'HOME' | 'WORK';
+  phoneCanReceiveSMS?: boolean;
   email: string;
   emergencyContacts: Array<{
     name: string;
     relationship: string;
     phone: string;
+    // Set only when editing a saved contact. The row editors mutate name/relationship/
+    // phone in place, so these ride along and are written back unchanged on save.
+    id?: string;
+    isPrimary?: boolean;
+    canMakeHealthcareDecisions?: boolean;
+    phoneType?: 'MOBILE' | 'HOME' | 'WORK';
+    canReceiveSMS?: boolean;
+    email?: string;
+    notes?: string;
   }>;
   physician: {
     name: string;
@@ -101,44 +128,32 @@ interface IntakeData {
   mobility: 'ambulatory' | 'walker' | 'wheelchair' | 'bedbound';
   cognitive: 'normal' | 'mild' | 'moderate' | 'severe';
   conditions: string[];
+  medicalDiagnoses: MedicalDiagnosis[];
   medications: Array<{
     name: string;
     dosage: string;
     frequency: string;
   }>;
   allergies: string[];
+  allergyDetails: Allergy[];
+  noKnownAllergies: boolean;
   dietaryNeeds: string;
+  codeStatus: CodeStatus | '';
+  codeStatusNotes: string;
 
   // Step 3: Care Plan
   serviceTypes: string[];
-  visitFrequency: 'daily' | '3xweek' | '2xweek' | 'weekly';
-  visitDuration: number;
+  visitFrequency: string;
+  visitDuration: string | number;
   preferredTimes: string[];
   tasks: string[];
   goals: string;
 
-  // Step 4: Caregiver Assignment
-  primaryCaregiver: string;
-  backupCaregivers: string[];
-  preferences: {
-    gender: 'no-preference' | 'female' | 'male';
-    language: string[];
-  };
-
-  // Step 5: Initial Schedule
-  scheduleStartDate: string;
-  visitSchedule: Array<{
-    dayOfWeek: number;
-    time: string;
-    duration: number;
-  }>;
-
-  // Step 6: Consent
+  // Step 4: Consent
   consents: {
     careAgreement: boolean;
     hipaa: boolean;
     financialResponsibility: boolean;
-    evv: boolean;
   };
   signature: string;
   signedDate: string;
@@ -148,10 +163,8 @@ const STEPS = [
   { id: 1, title: 'Demographics', subtitle: 'Contact & Insurance' },
   { id: 2, title: 'Assessment', subtitle: 'Care Needs' },
   { id: 3, title: 'Care Plan', subtitle: 'Services & Goals' },
-  { id: 4, title: 'Caregivers', subtitle: 'Assignment & Matching' },
-  { id: 5, title: 'Schedule', subtitle: 'Initial Visits' },
-  { id: 6, title: 'Consent', subtitle: 'Signatures & Agreements' },
-  { id: 7, title: 'Review', subtitle: 'Finalize & Submit' },
+  { id: 4, title: 'Consent', subtitle: 'Signatures & Agreements' },
+  { id: 5, title: 'Review', subtitle: 'Finalize & Submit' },
 ];
 
 const getStepBadgeClass = (currentStep: number, stepId: number): string => {
@@ -166,45 +179,116 @@ const getStepBarClass = (currentStep: number, stepId: number): string => {
   return 'bg-gray-200';
 };
 
-const DEMO_CAREGIVERS = [
-  { id: 'cg-1', name: 'Maria Garcia', skills: ['Personal Care', 'Dementia'], languages: ['English', 'Spanish'] },
-  { id: 'cg-2', name: 'James Wilson', skills: ['Personal Care', 'Mobility'], languages: ['English'] },
-  { id: 'cg-3', name: 'Sarah Chen', skills: ['Companion', 'Meal Prep'], languages: ['English', 'Mandarin'] },
-  { id: 'cg-4', name: 'David Martinez', skills: ['Personal Care'], languages: ['English', 'Spanish'] },
-];
+/**
+ * Format and validate US phone numbers.
+ * Accepts: (123) 456-7890, 123-456-7890, 1234567890, +1 123 456 7890
+ * Returns formatted: (123) 456-7890 or empty string if invalid
+ */
+function formatPhoneNumber(value: string): string {
+  // Remove all non-digit characters
+  const digits = value.replace(/\D/g, '');
+  
+  // Handle empty input
+  if (digits.length === 0) return '';
+  
+  // Remove leading 1 (country code) if present
+  const phoneDigits = digits.startsWith('1') && digits.length === 11 ? digits.slice(1) : digits;
+  
+  // Format as (XXX) XXX-XXXX as user types
+  if (phoneDigits.length <= 3) {
+    return phoneDigits;
+  }
+  if (phoneDigits.length <= 6) {
+    return `(${phoneDigits.slice(0, 3)}) ${phoneDigits.slice(3)}`;
+  }
+  if (phoneDigits.length <= 10) {
+    return `(${phoneDigits.slice(0, 3)}) ${phoneDigits.slice(3, 6)}-${phoneDigits.slice(6)}`;
+  }
+  
+  // Too many digits - truncate to 10
+  return `(${phoneDigits.slice(0, 3)}) ${phoneDigits.slice(3, 6)}-${phoneDigits.slice(6, 10)}`;
+}
+
+/**
+ * Validate if phone number is complete and valid.
+ * Must be exactly 10 digits (US format).
+ */
+function isValidPhoneNumber(value: string): boolean {
+  const digits = value.replace(/\D/g, '');
+  const phoneDigits = digits.startsWith('1') && digits.length === 11 ? digits.slice(1) : digits;
+  return phoneDigits.length === 10;
+}
+
+
+function validateIntakeRequiredFields(
+  intakeData: Partial<IntakeData>
+): { ok: true; firstName: string; lastName: string; dateOfBirth: string } | { ok: false; message: string; step: number } {
+  const firstName = intakeData.firstName?.trim();
+  if (!firstName) {
+    return { ok: false, message: 'First name is required', step: 1 };
+  }
+  const lastName = intakeData.lastName?.trim();
+  if (!lastName) {
+    return { ok: false, message: 'Last name is required', step: 1 };
+  }
+  if (!intakeData.dateOfBirth) {
+    return { ok: false, message: 'Date of birth is required', step: 1 };
+  }
+  const missingAddress = findMissingRequiredAddressField(intakeData.address);
+  if (missingAddress) {
+    return { ok: false, message: missingAddress.message, step: 1 };
+  }
+  return { ok: true, firstName, lastName, dateOfBirth: intakeData.dateOfBirth };
+}
+
+function resolveEffectiveBranchId(
+  activeBranchId: string,
+  userBranchId: string | undefined,
+  firstBranchId: string | undefined,
+  existingClientBranchId: string | undefined
+): string | undefined {
+  return (
+    blankToUndefined(activeBranchId) ??
+    blankToUndefined(userBranchId) ??
+    blankToUndefined(firstBranchId) ??
+    blankToUndefined(existingClientBranchId)
+  );
+}
 
 export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = {}) {
-  const { initialData, isEditMode = false, clientId, onSuccess } = props;
+  const { initialData, isEditMode = false, clientId, currentStatus, onSuccess } = props;
   const [currentStep, setCurrentStep] = useState(1);
   const [intakeData, setIntakeData] = useState<Partial<IntakeData>>(
-    initialData ?? {
+    (initialData && {
+      ...initialData,
+      // Edit mode with no saved contacts still offers one blank row, as create mode does.
+      emergencyContacts:
+        initialData.emergencyContacts && initialData.emergencyContacts.length > 0
+          ? initialData.emergencyContacts
+          : [{ name: '', relationship: '', phone: '' }],
+    }) ?? {
       emergencyContacts: [{ name: '', relationship: '', phone: '' }],
       medications: [],
+      medicalDiagnoses: [],
       allergies: [],
+      allergyDetails: [],
+      noKnownAllergies: false,
+      codeStatus: '',
+      codeStatusNotes: '',
       conditions: [],
       tasks: [],
       preferredTimes: [],
       serviceTypes: [],
-      backupCaregivers: [],
-      visitSchedule: [],
       consents: {
         careAgreement: false,
         hipaa: false,
         financialResponsibility: false,
-        evv: false,
       },
     }
   );
-  const [lastSaved, setLastSaved] = useState<Date | null>(null);
-
-  // Auto-save every 30 seconds
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setLastSaved(new Date());
-      // In real app: save to backend
-    }, 30000);
-    return () => clearInterval(interval);
-  }, [intakeData]);
+  // savedClientId tracks a client record created by mid-wizard Save in create mode.
+  // Once set, subsequent Save presses (and final Submit) update that record instead of creating a new one.
+  const [savedClientId, setSavedClientId] = useState<string | undefined>(clientId);
 
   const updateData = (field: string, value: unknown) => {
     setIntakeData((prev) => ({ ...prev, [field]: value }));
@@ -262,18 +346,6 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
     });
   };
 
-  const toggleBackupCaregiver = (id: string) => {
-    setIntakeData((prev) => {
-      const backups = prev.backupCaregivers ?? [];
-      return {
-        ...prev,
-        backupCaregivers: backups.includes(id)
-          ? backups.filter((cg) => cg !== id)
-          : [...backups, id],
-      };
-    });
-  };
-
   const handleNext = () => {
     if (currentStep === 1) {
       if (!intakeData.firstName?.trim()) {
@@ -288,8 +360,13 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
         toast.error('Date of birth is required');
         return;
       }
+      const missingAddress = findMissingRequiredAddressField(intakeData.address);
+      if (missingAddress) {
+        toast.error(missingAddress.message);
+        return;
+      }
     }
-    if (currentStep < 7) {
+    if (currentStep < STEPS.length) {
       setCurrentStep(currentStep + 1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -314,19 +391,10 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
 
   const handleSubmit = async () => {
     // Validate required demographic fields with user-friendly error feedback
-    if (!intakeData.firstName?.trim()) {
-      toast.error('First name is required');
-      setCurrentStep(1);
-      return;
-    }
-    if (!intakeData.lastName?.trim()) {
-      toast.error('Last name is required');
-      setCurrentStep(1);
-      return;
-    }
-    if (!intakeData.dateOfBirth) {
-      toast.error('Date of birth is required');
-      setCurrentStep(1);
+    const requiredFields = validateIntakeRequiredFields(intakeData);
+    if (!requiredFields.ok) {
+      toast.error(requiredFields.message);
+      setCurrentStep(requiredFields.step);
       return;
     }
 
@@ -354,65 +422,84 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
     // 3. Organization branch list
     // 4. Existing client branch
     // 5. Undefined (backend automatically auto-resolves or creates default branch)
-    const effectiveBranchId =
-      (activeBranchId && activeBranchId.trim() !== '' ? activeBranchId : undefined) ??
-      (user?.branchIds?.[0] && user.branchIds[0].trim() !== '' ? user.branchIds[0] : undefined) ??
-      (branches.length > 0 && branches[0]?.id ? branches[0].id : undefined) ??
-      (existingClients?.items[0]?.branchId && existingClients.items[0].branchId.trim() !== '' ? existingClients.items[0].branchId : undefined) ??
-      undefined;
-
-    // Build address only if all required address fields are provided
-    const hasCompleteAddress = Boolean(
-      intakeData.address?.line1.trim() &&
-      intakeData.address.city.trim() &&
-      intakeData.address.state.trim() &&
-      intakeData.address.postalCode.trim()
+    const effectiveBranchId = resolveEffectiveBranchId(
+      activeBranchId,
+      user?.branchIds?.[0],
+      branches[0]?.id,
+      existingClients?.items[0]?.branchId
     );
 
-    const addressInput = hasCompleteAddress
+    // Build address only if all required address fields are provided
+    const addr = intakeData.address;
+    const line1 = blankToUndefined(addr?.line1);
+    const city = blankToUndefined(addr?.city);
+    const state = blankToUndefined(addr?.state);
+    const postalCode = blankToUndefined(addr?.postalCode);
+
+    const addressInput =
+      line1 && city && state && postalCode
+        ? {
+            type: 'HOME' as const,
+            line1,
+            line2: blankToUndefined(addr?.line2),
+            city,
+            state: state.toUpperCase(),
+            postalCode,
+            country: 'US' as const,
+          }
+        : undefined;
+
+    const phoneNumber = blankToUndefined(intakeData.phone);
+    const phoneInput = phoneNumber
       ? {
-          type: 'HOME' as const,
-          line1: intakeData.address!.line1.trim(),
-          line2: blankToUndefined(intakeData.address?.line2),
-          city: intakeData.address!.city.trim(),
-          state: intakeData.address!.state.trim().toUpperCase(),
-          postalCode: intakeData.address!.postalCode.trim(),
-          country: 'US' as const,
+          number: phoneNumber,
+          type: intakeData.phoneType ?? ('MOBILE' as const),
+          canReceiveSMS: intakeData.phoneCanReceiveSMS ?? false,
         }
       : undefined;
 
-    const phoneInput = intakeData.phone?.trim()
-      ? { number: intakeData.phone.trim(), type: 'MOBILE' as const, canReceiveSMS: false }
-      : undefined;
-
-    const emergencyContactsInput = (intakeData.emergencyContacts ?? [])
-      .filter((c) => c.name.trim() && c.phone.trim())
-      .map((c) => ({
-        id: crypto.randomUUID(),
-        name: c.name.trim(),
-        relationship: c.relationship.trim() || 'Emergency Contact',
-        phone: { number: c.phone.trim(), type: 'MOBILE' as const, canReceiveSMS: false },
-        isPrimary: true,
-        canMakeHealthcareDecisions: false,
-      }));
+    const { emergencyContactsInput, intakePartBFields } = buildAccumulatedPayload();
 
     try {
-      if (isEditMode && clientId) {
-        // Update mode
+      const effectiveClientId = isEditMode ? clientId : savedClientId;
+      if (effectiveClientId) {
+        // Update mode (existing client in edit mode, or draft already created via mid-wizard Save)
         const updateInput: UpdateClientInput = {
-          firstName: intakeData.firstName.trim(),
-          lastName: intakeData.lastName.trim(),
-          dateOfBirth: intakeData.dateOfBirth,
+          firstName: requiredFields.firstName,
+          lastName: requiredFields.lastName,
+          dateOfBirth: requiredFields.dateOfBirth,
           email: blankToUndefined(intakeData.email),
           primaryPhone: phoneInput,
           primaryAddress: addressInput,
           emergencyContacts: emergencyContactsInput,
+          ...intakePartBFields,
         };
 
+        const activate = !isEditMode
+          ? true
+          : shouldActivateOnEdit(currentStatus, {
+              firstName: updateInput.firstName,
+              lastName: updateInput.lastName,
+              dateOfBirth: updateInput.dateOfBirth,
+              email: intakeData.email,
+              phone: intakeData.phone,
+              emergencyContacts: emergencyContactsInput,
+            });
+        if (activate) {
+          updateInput.status = 'ACTIVE';
+        }
+
         const updatedClient = await updateClient.mutateAsync({
-          id: clientId,
+          id: effectiveClientId,
           input: updateInput,
         });
+        let successMessage = 'Client saved.';
+        if (!isEditMode) {
+          successMessage = 'Client intake submitted.';
+        } else if (activate) {
+          successMessage = 'Client saved and activated.';
+        }
+        toast.success(successMessage);
 
         if (onSuccess) {
           onSuccess(updatedClient);
@@ -424,21 +511,19 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
         const createInput: CreateClientInput = {
           organizationId: user!.organizationId,
           branchId: effectiveBranchId,
-          firstName: intakeData.firstName.trim(),
-          lastName: intakeData.lastName.trim(),
-          dateOfBirth: intakeData.dateOfBirth,
+          firstName: requiredFields.firstName,
+          lastName: requiredFields.lastName,
+          dateOfBirth: requiredFields.dateOfBirth,
           email: blankToUndefined(intakeData.email),
           primaryPhone: phoneInput,
           primaryAddress: addressInput,
           emergencyContacts: emergencyContactsInput,
-          status: 'PENDING_INTAKE',
+          status: 'ACTIVE',
+          ...intakePartBFields,
         };
 
         const newClient = await createClient.mutateAsync(createInput);
-        toast.success(
-          'Client intake submitted. NOTE: consent/signature capture is not yet persisted — see FC-AUDIT-CLIENTS follow-up.',
-          { duration: 6000 }
-        );
+        toast.success('Client intake submitted.');
 
         if (onSuccess) {
           onSuccess(newClient);
@@ -448,6 +533,268 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
       }
     } catch {
       // useCreateClient/useUpdateClient's onError already surfaces a toast; nothing further to do here.
+    }
+  };
+
+  /**
+   * Builds the accumulated emergency contacts and Part B (steps 2–6) payload fields
+   * shared by both mid-wizard Save and final Submit.
+   */
+  const buildAccumulatedPayload = () => {
+    const emergencyContactsInput = (intakeData.emergencyContacts ?? [])
+      .filter((c) => blankToUndefined(c.name) && blankToUndefined(c.phone))
+      .map((c) => ({
+        // A saved contact keeps its id and flags; regenerating them on every edit
+        // would break references and reset healthcare-decision authority.
+        id: c.id ?? crypto.randomUUID(),
+        name: c.name.trim(),
+        relationship: blankToUndefined(c.relationship) ?? 'Emergency Contact',
+        phone: {
+          number: c.phone.trim(),
+          type: c.phoneType ?? ('MOBILE' as const),
+          canReceiveSMS: c.canReceiveSMS ?? false,
+        },
+        // New contacts keep the existing default (primary); saved flags are preserved.
+        isPrimary: c.isPrimary ?? true,
+        canMakeHealthcareDecisions: c.canMakeHealthcareDecisions ?? false,
+        ...(c.email !== undefined && { email: c.email }),
+        ...(c.notes !== undefined && { notes: c.notes }),
+      }));
+
+    const insuranceTypeMap: Record<
+      string,
+      'MEDICAID' | 'MEDICARE' | 'PRIVATE' | 'OTHER'
+    > = {
+      medicaid: 'MEDICAID',
+      medicare: 'MEDICARE',
+      private: 'PRIVATE',
+      other: 'OTHER',
+    };
+
+    const sig = intakeData.signature ?? '';
+    const effectiveSignedDate =
+      sig.trim() && !intakeData.signedDate
+        ? new Date().toISOString().slice(0, 10)
+        : (intakeData.signedDate ?? '');
+
+    const intakePartBFields = {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      primaryPhysician: intakeData.physician?.name?.trim()
+        ? {
+            name: intakeData.physician.name.trim(),
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+            ...(intakeData.physician.phone?.trim() && {
+              phone: {
+                number: intakeData.physician.phone.trim(),
+                type: 'WORK' as const,
+                isPrimary: true,
+              },
+            }),
+          }
+        : undefined,
+       
+      insurance:
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        intakeData.insurance?.memberId?.trim() ||
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        intakeData.insurance?.groupNumber?.trim() ||
+        (intakeData.insurance?.type && intakeData.insurance.type !== 'private')
+          ? [
+              {
+                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition, @typescript-eslint/prefer-nullish-coalescing
+                type: insuranceTypeMap[intakeData.insurance?.type ?? 'private'] || 'PRIVATE',
+                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+                policyNumber: intakeData.insurance?.memberId?.trim() || undefined,
+                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+                groupNumber: intakeData.insurance?.groupNumber?.trim() || undefined,
+                isPrimary: true,
+              },
+            ]
+          : undefined,
+      authorizationInfo: {
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition, @typescript-eslint/prefer-nullish-coalescing
+        number: intakeData.authorization?.number?.trim() || undefined,
+         
+        approvedHours: intakeData.authorization?.approvedHours,
+        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+        validFrom: intakeData.authorization?.validFrom || undefined,
+        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+        validTo: intakeData.authorization?.validTo || undefined,
+      },
+      ...(() => {
+        const isNkda = Boolean(intakeData.noKnownAllergies);
+        const filteredAllergies = isNkda
+          ? []
+          : (intakeData.allergyDetails ?? [])
+              .filter((a) => a.allergen.trim().length > 0)
+              .map((a) => ({
+                ...(a.id ? { id: a.id } : {}),
+                allergen: a.allergen.trim(),
+                type: a.type ?? 'OTHER',
+                reaction: (a.reaction ?? '').trim(),
+                severity: a.severity ?? 'MODERATE',
+                ...(a.notes?.trim() ? { notes: a.notes.trim() } : {}),
+              }));
+        const filteredDiagnoses = (intakeData.medicalDiagnoses ?? [])
+          .filter((d) => d.description.trim().length > 0)
+          .map((d) => ({
+            ...(d.code?.trim() ? { code: d.code.trim().toUpperCase() } : {}),
+            description: d.description.trim(),
+            ...(d.isPrimary !== undefined ? { isPrimary: d.isPrimary } : {}),
+            ...(d.notes?.trim() ? { notes: d.notes.trim() } : {}),
+          }));
+        return {
+          allergies: filteredAllergies,
+          noKnownAllergies: isNkda,
+          assessmentData: {
+            adls: intakeData.adls,
+            iadls: intakeData.iadls,
+            mobility: intakeData.mobility,
+            cognitive: intakeData.cognitive,
+            conditions: intakeData.conditions,
+            medicalDiagnoses: filteredDiagnoses.length > 0 ? filteredDiagnoses : undefined,
+            medications: intakeData.medications,
+            allergies: isNkda
+              ? []
+              : filteredAllergies.length > 0
+                ? filteredAllergies.map((a) => a.allergen)
+                : intakeData.allergies,
+            noKnownAllergies: isNkda,
+            dietaryNeeds: intakeData.dietaryNeeds,
+            codeStatus: intakeData.codeStatus ? (intakeData.codeStatus as CodeStatus) : undefined,
+            codeStatusNotes: blankToUndefined(intakeData.codeStatusNotes),
+          },
+        };
+      })(),
+      carePlanSummary: {
+        serviceTypes: intakeData.serviceTypes,
+        visitFrequency: blankToUndefined(intakeData.visitFrequency),
+        visitDuration:
+          typeof intakeData.visitDuration === 'number'
+            ? String(intakeData.visitDuration)
+            : blankToUndefined(intakeData.visitDuration),
+        preferredTimes: intakeData.preferredTimes,
+        tasks: intakeData.tasks,
+        goals: intakeData.goals,
+      },
+      consents: {
+        careAgreement: intakeData.consents?.careAgreement ?? false,
+        hipaa: intakeData.consents?.hipaa ?? false,
+        financialResponsibility: intakeData.consents?.financialResponsibility ?? false,
+        evv: (intakeData.consents as { evv?: boolean } | undefined)?.evv ?? false,
+        signature: sig,
+        signedDate: effectiveSignedDate,
+      },
+    };
+
+    return { emergencyContactsInput, intakePartBFields };
+  };
+
+  /**
+   * handleSave — persist current wizard state without navigating away.
+   *
+   * - On the first save in create mode, calls createClient with status=PENDING_INTAKE
+   *   (server accepts name + DOB + address; all other fields are optional).
+   * - On subsequent saves, calls updateClient so we don't create duplicate records.
+   * - In edit mode, always calls updateClient against the existing clientId.
+   *
+   * Guards: firstName, lastName, dateOfBirth, and a complete address (all four required
+   * fields) must be provided — the server rejects without them and surfaces a toast.
+   */
+  const handleSave = async () => {
+    if (!intakeData.firstName?.trim()) {
+      toast.error('First name is required to save.');
+      setCurrentStep(1);
+      return;
+    }
+    if (!intakeData.lastName?.trim()) {
+      toast.error('Last name is required to save.');
+      setCurrentStep(1);
+      return;
+    }
+    if (!intakeData.dateOfBirth) {
+      toast.error('Date of birth is required to save.');
+      setCurrentStep(1);
+      return;
+    }
+
+    const addr = intakeData.address;
+    const line1 = blankToUndefined(addr?.line1);
+    const city = blankToUndefined(addr?.city);
+    const state = blankToUndefined(addr?.state);
+    const postalCode = blankToUndefined(addr?.postalCode);
+    if (!line1 || !city || !state || !postalCode) {
+      toast.error('A complete home address is required to save.');
+      setCurrentStep(1);
+      return;
+    }
+
+    const addressInput = {
+      type: 'HOME' as const,
+      line1,
+      line2: blankToUndefined(addr?.line2),
+      city,
+      state: state.toUpperCase(),
+      postalCode,
+      country: 'US' as const,
+    };
+
+    const phoneNumber = blankToUndefined(intakeData.phone);
+    const phoneInput = phoneNumber
+      ? {
+          number: phoneNumber,
+          type: intakeData.phoneType ?? ('MOBILE' as const),
+          canReceiveSMS: intakeData.phoneCanReceiveSMS ?? false,
+        }
+      : undefined;
+
+    const { emergencyContactsInput, intakePartBFields } = buildAccumulatedPayload();
+
+    try {
+      const targetId = isEditMode ? clientId : savedClientId;
+      if (targetId) {
+        // Update the existing record (edit mode or already-saved create mode)
+        await updateClient.mutateAsync({
+          id: targetId,
+          input: {
+            firstName: intakeData.firstName.trim(),
+            lastName: intakeData.lastName.trim(),
+            dateOfBirth: intakeData.dateOfBirth,
+            email: blankToUndefined(intakeData.email),
+            primaryPhone: phoneInput,
+            primaryAddress: addressInput,
+            emergencyContacts: emergencyContactsInput,
+            ...intakePartBFields,
+          },
+        });
+        toast.success('Progress saved');
+      } else {
+        // First save in create mode — create a PENDING_INTAKE draft
+        if (!user?.organizationId) {
+          toast.error('Unable to save: no organization context for the signed-in user.');
+          return;
+        }
+        const newClient = await createClient.mutateAsync({
+          organizationId: user.organizationId,
+          branchId:
+            (activeBranchId && activeBranchId.trim() !== '' ? activeBranchId : undefined) ??
+            (user.branchIds?.[0] && user.branchIds[0].trim() !== '' ? user.branchIds[0] : undefined) ??
+            undefined,
+          firstName: intakeData.firstName.trim(),
+          lastName: intakeData.lastName.trim(),
+          dateOfBirth: intakeData.dateOfBirth,
+          email: blankToUndefined(intakeData.email),
+          primaryPhone: phoneInput,
+          primaryAddress: addressInput,
+          emergencyContacts: emergencyContactsInput,
+          status: 'PENDING_INTAKE',
+          ...intakePartBFields,
+        });
+        setSavedClientId(newClient.id);
+        toast.success('Progress saved');
+      }
+    } catch {
+      // useCreateClient/useUpdateClient's onError already surfaces a toast.
     }
   };
 
@@ -501,8 +848,8 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
         <div className="text-xs text-gray-500 mb-3">
           {STEPS[currentStep - 1]?.subtitle}
         </div>
-        {/* Progress Bar with 7 segments */}
-        <div className="grid grid-cols-7 gap-1.5 w-full">
+        {/* Progress Bar with 6 segments */}
+        <div className="grid grid-cols-6 gap-1.5 w-full">
           {STEPS.map((step) => (
             <div
               key={step.id}
@@ -512,13 +859,6 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
           ))}
         </div>
       </div>
-
-      {/* Auto-save indicator */}
-      {lastSaved && (
-        <div className="text-right text-xs text-gray-500 mb-3">
-          💾 Auto-saved at {lastSaved.toLocaleTimeString()}
-        </div>
-      )}
 
       {/* Step Content */}
       <div className="bg-white rounded-xl p-4 sm:p-6 md:p-10 shadow-sm border border-gray-100 min-h-[400px] md:min-h-[500px]">
@@ -582,9 +922,18 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                     type="tel"
                     className="w-full min-h-[44px]"
                     value={intakeData.phone ?? ''}
-                    onChange={(e) => updateData('phone', e.target.value)}
+                    onChange={(e) => {
+                      const formatted = formatPhoneNumber(e.target.value);
+                      updateData('phone', formatted);
+                    }}
                     placeholder="(555) 123-4567"
+                    aria-invalid={intakeData.phone && !isValidPhoneNumber(intakeData.phone) ? 'true' : undefined}
                   />
+                  {intakeData.phone && !isValidPhoneNumber(intakeData.phone) && (
+                    <span className="text-xs text-destructive mt-1">
+                      Phone must be 10 digits
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -627,10 +976,13 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                 Address
               </h3>
               <div className="flex-1 min-w-0 flex flex-col mb-4 md:mb-5">
-                <Label htmlFor="address-line1" className="block text-sm font-medium text-gray-700 mb-1.5">Street Address</Label>
+                <Label htmlFor="address-line1" className="block text-sm font-medium text-gray-700 mb-1.5">
+                  Street Address <span className="text-destructive">*</span>
+                </Label>
                 <Input
                   id="address-line1"
                   type="text"
+                  aria-required="true"
                   className="w-full min-h-[44px]"
                   value={intakeData.address?.line1 ?? ''}
                   onChange={(e) => updateNestedData('address', 'line1', e.target.value)}
@@ -650,10 +1002,13 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
               </div>
               <div className="flex flex-col sm:flex-row gap-4 md:gap-5 mb-4 md:mb-5">
                 <div className="flex-1 min-w-0 flex flex-col">
-                  <Label htmlFor="address-city" className="block text-sm font-medium text-gray-700 mb-1.5">City</Label>
+                  <Label htmlFor="address-city" className="block text-sm font-medium text-gray-700 mb-1.5">
+                    City <span className="text-destructive">*</span>
+                  </Label>
                   <Input
                     id="address-city"
                     type="text"
+                    aria-required="true"
                     className="w-full min-h-[44px]"
                     value={intakeData.address?.city ?? ''}
                     onChange={(e) => updateNestedData('address', 'city', e.target.value)}
@@ -661,12 +1016,14 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                   />
                 </div>
                 <div className="flex-1 min-w-0 flex flex-col">
-                  <Label htmlFor="address-state" className="block text-sm font-medium text-gray-700 mb-1.5">State</Label>
+                  <Label htmlFor="address-state" className="block text-sm font-medium text-gray-700 mb-1.5">
+                    State <span className="text-destructive">*</span>
+                  </Label>
                   <Select
                     value={intakeData.address?.state ?? undefined}
                     onValueChange={(val) => updateNestedData('address', 'state', val)}
                   >
-                    <SelectTrigger id="address-state" className="w-full min-h-[44px]">
+                    <SelectTrigger id="address-state" aria-required="true" className="w-full min-h-[44px]">
                       <SelectValue placeholder="Select State" />
                     </SelectTrigger>
                     <SelectContent>
@@ -679,10 +1036,13 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                   </Select>
                 </div>
                 <div className="flex-1 min-w-0 flex flex-col">
-                  <Label htmlFor="address-postal" className="block text-sm font-medium text-gray-700 mb-1.5">ZIP Code</Label>
+                  <Label htmlFor="address-postal" className="block text-sm font-medium text-gray-700 mb-1.5">
+                    ZIP Code <span className="text-destructive">*</span>
+                  </Label>
                   <Input
                     id="address-postal"
                     type="text"
+                    aria-required="true"
                     className="w-full min-h-[44px]"
                     value={intakeData.address?.postalCode ?? ''}
                     onChange={(e) => updateNestedData('address', 'postalCode', e.target.value)}
@@ -737,12 +1097,19 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                         className="w-full min-h-[44px]"
                         value={contact.phone}
                         onChange={(e) => {
+                          const formatted = formatPhoneNumber(e.target.value);
                           const contacts = [...(intakeData.emergencyContacts ?? [])];
-                          if (contacts[index]) contacts[index].phone = e.target.value;
+                          if (contacts[index]) contacts[index].phone = formatted;
                           updateData('emergencyContacts', contacts);
                         }}
                         placeholder="(555) 123-4567"
+                        aria-invalid={contact.phone && !isValidPhoneNumber(contact.phone) ? 'true' : undefined}
                       />
+                      {contact.phone && !isValidPhoneNumber(contact.phone) && (
+                        <span className="text-xs text-destructive mt-1">
+                          Phone must be 10 digits
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -788,6 +1155,93 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                     value={intakeData.insurance?.memberId ?? ''}
                     onChange={(e) => updateNestedData('insurance', 'memberId', e.target.value)}
                     placeholder="Member ID"
+                  />
+                </div>
+                <div className="flex-1 min-w-0 flex flex-col">
+                  <Label htmlFor="insurance-group-number" className="block text-sm font-medium text-gray-700 mb-1.5">Group Number</Label>
+                  <Input
+                    id="insurance-group-number"
+                    type="text"
+                    className="w-full min-h-[44px]"
+                    value={intakeData.insurance?.groupNumber ?? ''}
+                    onChange={(e) => updateNestedData('insurance', 'groupNumber', e.target.value)}
+                    placeholder="Group Number"
+                  />
+                </div>
+              </div>
+
+              <h3 className="text-base font-semibold text-gray-800 mt-6 mb-3">
+                Primary Physician
+              </h3>
+              <div className="flex flex-col sm:flex-row gap-4 md:gap-5 mb-4 md:mb-5">
+                <div className="flex-1 min-w-0 flex flex-col">
+                  <Label htmlFor="physician-name" className="block text-sm font-medium text-gray-700 mb-1.5">Physician Name</Label>
+                  <Input
+                    id="physician-name"
+                    type="text"
+                    className="w-full min-h-[44px]"
+                    value={intakeData.physician?.name ?? ''}
+                    onChange={(e) => updateNestedData('physician', 'name', e.target.value)}
+                    placeholder="Dr. Jane Smith"
+                  />
+                </div>
+                <div className="flex-1 min-w-0 flex flex-col">
+                  <Label htmlFor="physician-phone" className="block text-sm font-medium text-gray-700 mb-1.5">Physician Phone</Label>
+                  <Input
+                    id="physician-phone"
+                    type="tel"
+                    className="w-full min-h-[44px]"
+                    value={intakeData.physician?.phone ?? ''}
+                    onChange={(e) => updateNestedData('physician', 'phone', e.target.value)}
+                    placeholder="(555) 123-4567"
+                  />
+                </div>
+              </div>
+
+              <h3 className="text-base font-semibold text-gray-800 mt-6 mb-3">
+                Service Authorization
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5 mb-4 md:mb-5">
+                <div className="flex flex-col">
+                  <Label htmlFor="auth-number" className="block text-sm font-medium text-gray-700 mb-1.5">Authorization Number</Label>
+                  <Input
+                    id="auth-number"
+                    type="text"
+                    className="w-full min-h-[44px]"
+                    value={intakeData.authorization?.number ?? ''}
+                    onChange={(e) => updateNestedData('authorization', 'number', e.target.value)}
+                    placeholder="AUTH-12345"
+                  />
+                </div>
+                <div className="flex flex-col">
+                  <Label htmlFor="auth-hours" className="block text-sm font-medium text-gray-700 mb-1.5">Approved Hours</Label>
+                  <Input
+                    id="auth-hours"
+                    type="number"
+                    min={0}
+                    className="w-full min-h-[44px]"
+                    value={intakeData.authorization?.approvedHours ?? 0}
+                    onChange={(e) => updateNestedData('authorization', 'approvedHours', Number(e.target.value) || 0)}
+                  />
+                </div>
+                <div className="flex flex-col">
+                  <Label htmlFor="auth-valid-from" className="block text-sm font-medium text-gray-700 mb-1.5">Valid From</Label>
+                  <Input
+                    id="auth-valid-from"
+                    type="date"
+                    className="w-full min-h-[44px]"
+                    value={intakeData.authorization?.validFrom ?? ''}
+                    onChange={(e) => updateNestedData('authorization', 'validFrom', e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col">
+                  <Label htmlFor="auth-valid-to" className="block text-sm font-medium text-gray-700 mb-1.5">Valid To</Label>
+                  <Input
+                    id="auth-valid-to"
+                    type="date"
+                    className="w-full min-h-[44px]"
+                    value={intakeData.authorization?.validTo ?? ''}
+                    onChange={(e) => updateNestedData('authorization', 'validTo', e.target.value)}
                   />
                 </div>
               </div>
@@ -970,6 +1424,278 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                 + Add Medication
               </Button>
             </div>
+
+            {/* Medical Diagnoses (wdvf3ae55x) */}
+            <div className="mb-8 md:mb-9">
+              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
+                Medical Diagnoses
+              </h3>
+              {(intakeData.medicalDiagnoses ?? []).map((diag, index) => (
+                <div
+                  key={index}
+                  className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-3"
+                >
+                  <div className="flex flex-col md:flex-row gap-3">
+                    <div className="w-full md:w-36">
+                      <Label htmlFor={`diag-code-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                        ICD-10 Code
+                      </Label>
+                      <Input
+                        id={`diag-code-${index}`}
+                        type="text"
+                        className="w-full min-h-[44px]"
+                        value={diag.code ?? ''}
+                        onChange={(e) => {
+                          const list = [...(intakeData.medicalDiagnoses ?? [])];
+                          if (list[index]) list[index] = { ...list[index], code: e.target.value };
+                          updateData('medicalDiagnoses', list);
+                        }}
+                        placeholder="e.g., I10"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <Label htmlFor={`diag-desc-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                        Diagnosis Description
+                      </Label>
+                      <Input
+                        id={`diag-desc-${index}`}
+                        type="text"
+                        className="w-full min-h-[44px]"
+                        value={diag.description}
+                        onChange={(e) => {
+                          const list = [...(intakeData.medicalDiagnoses ?? [])];
+                          if (list[index]) list[index] = { ...list[index], description: e.target.value };
+                          updateData('medicalDiagnoses', list);
+                        }}
+                        placeholder="e.g., Essential hypertension"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                      <Checkbox
+                        checked={Boolean(diag.isPrimary)}
+                        onCheckedChange={(checked) => {
+                          const list = [...(intakeData.medicalDiagnoses ?? [])];
+                          if (list[index]) list[index] = { ...list[index], isPrimary: Boolean(checked) };
+                          updateData('medicalDiagnoses', list);
+                        }}
+                      />
+                      Primary Diagnosis
+                    </label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        const list = (intakeData.medicalDiagnoses ?? []).filter((_, i) => i !== index);
+                        updateData('medicalDiagnoses', list);
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto min-h-[44px]"
+                onClick={() =>
+                  updateData('medicalDiagnoses', [
+                    ...(intakeData.medicalDiagnoses ?? []),
+                    { code: '', description: '', isPrimary: (intakeData.medicalDiagnoses ?? []).length === 0 },
+                  ])
+                }
+              >
+                + Add Diagnosis
+              </Button>
+            </div>
+
+            {/* Allergies & NKDA (wdvf3ae55z) */}
+            <div className="mb-8 md:mb-9">
+              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
+                Allergies &amp; Sensitivities
+              </h3>
+              <div className="mb-4">
+                <label className="flex items-center gap-2.5 text-sm font-medium text-gray-800 cursor-pointer">
+                  <Checkbox
+                    id="no-known-allergies"
+                    checked={Boolean(intakeData.noKnownAllergies)}
+                    onCheckedChange={(checked) => {
+                      const isNkda = Boolean(checked);
+                      updateData('noKnownAllergies', isNkda);
+                      if (isNkda) {
+                        updateData('allergyDetails', []);
+                        updateData('allergies', []);
+                      }
+                    }}
+                  />
+                  No Known Allergies (NKDA)
+                </label>
+              </div>
+              {!intakeData.noKnownAllergies && (
+                <>
+                  {(intakeData.allergyDetails ?? []).map((allergy, index) => (
+                    <div
+                      key={index}
+                      className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-3"
+                    >
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                        <div>
+                          <Label htmlFor={`allergy-name-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                            Allergen
+                          </Label>
+                          <Input
+                            id={`allergy-name-${index}`}
+                            type="text"
+                            className="w-full min-h-[44px]"
+                            value={allergy.allergen}
+                            onChange={(e) => {
+                              const list = [...(intakeData.allergyDetails ?? [])];
+                              if (list[index]) list[index] = { ...list[index], allergen: e.target.value };
+                              updateData('allergyDetails', list);
+                            }}
+                            placeholder="e.g., Penicillin"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`allergy-type-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                            Type
+                          </Label>
+                          <Select
+                            value={allergy.type}
+                            onValueChange={(val) => {
+                              const list = [...(intakeData.allergyDetails ?? [])];
+                              if (list[index]) list[index] = { ...list[index], type: val as AllergyType };
+                              updateData('allergyDetails', list);
+                            }}
+                          >
+                            <SelectTrigger id={`allergy-type-${index}`} className="w-full min-h-[44px]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="MEDICATION">Medication</SelectItem>
+                              <SelectItem value="FOOD">Food</SelectItem>
+                              <SelectItem value="ENVIRONMENTAL">Environmental</SelectItem>
+                              <SelectItem value="OTHER">Other</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div>
+                          <Label htmlFor={`allergy-severity-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                            Severity
+                          </Label>
+                          <Select
+                            value={allergy.severity}
+                            onValueChange={(val) => {
+                              const list = [...(intakeData.allergyDetails ?? [])];
+                              if (list[index]) list[index] = { ...list[index], severity: val as AllergySeverity };
+                              updateData('allergyDetails', list);
+                            }}
+                          >
+                            <SelectTrigger id={`allergy-severity-${index}`} className="w-full min-h-[44px]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="MILD">Mild</SelectItem>
+                              <SelectItem value="MODERATE">Moderate</SelectItem>
+                              <SelectItem value="SEVERE">Severe</SelectItem>
+                              <SelectItem value="LIFE_THREATENING">Life-Threatening</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div>
+                          <Label htmlFor={`allergy-reaction-${index}`} className="block text-xs font-medium text-gray-600 mb-1">
+                            Reaction
+                          </Label>
+                          <Input
+                            id={`allergy-reaction-${index}`}
+                            type="text"
+                            className="w-full min-h-[44px]"
+                            value={allergy.reaction}
+                            onChange={(e) => {
+                              const list = [...(intakeData.allergyDetails ?? [])];
+                              if (list[index]) list[index] = { ...list[index], reaction: e.target.value };
+                              updateData('allergyDetails', list);
+                            }}
+                            placeholder="e.g., Hives, Anaphylaxis"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            const list = (intakeData.allergyDetails ?? []).filter((_, i) => i !== index);
+                            updateData('allergyDetails', list);
+                          }}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full sm:w-auto min-h-[44px]"
+                    onClick={() =>
+                      updateData('allergyDetails', [
+                        ...(intakeData.allergyDetails ?? []),
+                        { allergen: '', type: 'MEDICATION', reaction: '', severity: 'MODERATE' },
+                      ])
+                    }
+                  >
+                    + Add Allergy
+                  </Button>
+                </>
+              )}
+            </div>
+
+            {/* Code Status & Advance Directives (wdvf3ae55y) */}
+            <div className="mb-4">
+              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
+                Code Status &amp; Advance Directives
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="code-status" className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Code Status
+                  </Label>
+                  <Select
+                    value={intakeData.codeStatus || undefined}
+                    onValueChange={(val) => updateData('codeStatus', val as CodeStatus)}
+                  >
+                    <SelectTrigger id="code-status" className="w-full min-h-[44px]">
+                      <SelectValue placeholder="Select code status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="full_code">Full Code</SelectItem>
+                      <SelectItem value="dnr">DNR (Do Not Resuscitate)</SelectItem>
+                      <SelectItem value="dni">DNI (Do Not Intubate)</SelectItem>
+                      <SelectItem value="dnr_dni">DNR / DNI</SelectItem>
+                      <SelectItem value="comfort_care">Comfort Care Only</SelectItem>
+                      <SelectItem value="unknown">Unknown / Not Documented</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="code-status-notes" className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Advance Directive Notes
+                  </Label>
+                  <Textarea
+                    id="code-status-notes"
+                    rows={2}
+                    value={intakeData.codeStatusNotes ?? ''}
+                    onChange={(e) => updateData('codeStatusNotes', e.target.value)}
+                    placeholder="Location of signed OOH-DNR, POLST/MOLST, or healthcare proxy details"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1012,39 +1738,29 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
               <div className="flex flex-col sm:flex-row gap-4 md:gap-5 mb-4 md:mb-5">
                 <div className="flex-1 min-w-0 flex flex-col">
                   <Label htmlFor="visit-frequency" className="block text-sm font-medium text-gray-700 mb-1.5">Visit Frequency</Label>
-                  <Select
-                    value={intakeData.visitFrequency ?? undefined}
-                    onValueChange={(val) => updateData('visitFrequency', val)}
-                  >
-                    <SelectTrigger id="visit-frequency" className="w-full min-h-[44px]">
-                      <SelectValue placeholder="Select" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="daily">Daily (7 days/week)</SelectItem>
-                      <SelectItem value="3xweek">3x per week</SelectItem>
-                      <SelectItem value="2xweek">2x per week</SelectItem>
-                      <SelectItem value="weekly">Weekly</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <Input
+                    id="visit-frequency"
+                    type="text"
+                    className="w-full min-h-[44px]"
+                    value={intakeData.visitFrequency ?? ''}
+                    onChange={(e) => updateData('visitFrequency', e.target.value)}
+                    placeholder="e.g., 3x per week"
+                  />
                 </div>
                 <div className="flex-1 min-w-0 flex flex-col">
-                  <Label htmlFor="visit-duration" className="block text-sm font-medium text-gray-700 mb-1.5">Visit Duration (minutes)</Label>
-                  <Select
-                    value={intakeData.visitDuration ? String(intakeData.visitDuration) : undefined}
-                    onValueChange={(val) => updateData('visitDuration', parseInt(val, 10))}
-                  >
-                    <SelectTrigger id="visit-duration" className="w-full min-h-[44px]">
-                      <SelectValue placeholder="Select" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="30">30 minutes</SelectItem>
-                      <SelectItem value="60">1 hour</SelectItem>
-                      <SelectItem value="90">1.5 hours</SelectItem>
-                      <SelectItem value="120">2 hours</SelectItem>
-                      <SelectItem value="180">3 hours</SelectItem>
-                      <SelectItem value="240">4 hours</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <Label htmlFor="visit-duration" className="block text-sm font-medium text-gray-700 mb-1.5">Visit Duration</Label>
+                  <Input
+                    id="visit-duration"
+                    type="text"
+                    className="w-full min-h-[44px]"
+                    value={
+                      intakeData.visitDuration !== undefined
+                        ? String(intakeData.visitDuration)
+                        : ''
+                    }
+                    onChange={(e) => updateData('visitDuration', e.target.value)}
+                    placeholder="e.g., 45-60 min"
+                  />
                 </div>
               </div>
             </div>
@@ -1108,162 +1824,6 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
         )}
 
         {currentStep === 4 && (
-          <div>
-            <h2 className="text-xl md:text-3xl font-bold text-gray-900 mb-6 md:mb-8">
-              Caregiver Assignment
-            </h2>
-
-            <div className="mb-8 md:mb-10">
-              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
-                Client Preferences
-              </h3>
-              <div className="flex flex-col sm:flex-row gap-4 md:gap-5 mb-4 md:mb-5">
-                <div className="w-full sm:max-w-xs flex flex-col">
-                  <Label htmlFor="gender-preference" className="block text-sm font-medium text-gray-700 mb-1.5">Gender Preference</Label>
-                  <Select
-                    value={intakeData.preferences?.gender ?? 'no-preference'}
-                    onValueChange={(val) => updateNestedData('preferences', 'gender', val)}
-                  >
-                    <SelectTrigger id="gender-preference" className="w-full min-h-[44px]">
-                      <SelectValue placeholder="Select" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="no-preference">No Preference</SelectItem>
-                      <SelectItem value="female">Female</SelectItem>
-                      <SelectItem value="male">Male</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </div>
-
-            <div className="mb-8 md:mb-10">
-              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
-                Primary Caregiver
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                {DEMO_CAREGIVERS.map((cg) => (
-                  <div
-                    key={cg.id}
-                    className={`p-4 md:p-5 border-2 rounded-xl cursor-pointer text-center relative transition-all min-h-[160px] flex flex-col items-center justify-center ${
-                      intakeData.primaryCaregiver === cg.id
-                        ? 'border-blue-600 bg-blue-50/70 shadow-sm ring-1 ring-blue-500'
-                        : 'border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50/50'
-                    }`}
-                    onClick={() => updateData('primaryCaregiver', cg.id)}
-                  >
-                    <div className="w-14 h-14 rounded-full bg-blue-600 text-white flex items-center justify-center text-xl font-bold mb-3 shadow-inner">
-                      {cg.name.charAt(0)}
-                    </div>
-                    <div className="text-base font-semibold text-gray-900 mb-1">{cg.name}</div>
-                    <div className="text-xs text-gray-500 mb-1.5 leading-relaxed">{cg.skills.join(', ')}</div>
-                    <div className="text-xs text-gray-500">🗣️ {cg.languages.join(', ')}</div>
-                    {intakeData.primaryCaregiver === cg.id && (
-                      <div className="absolute top-2.5 right-2.5 text-xs font-semibold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-300">
-                        ✓ Selected
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="mb-4">
-              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-2 border-b-2 border-gray-200">
-                Backup Caregivers (Optional)
-              </h3>
-              <p className="text-sm text-gray-500 mb-4">Select 1-2 backup caregivers for coverage</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                {DEMO_CAREGIVERS.filter((cg) => cg.id !== intakeData.primaryCaregiver).map((cg) => (
-                  <div
-                    key={cg.id}
-                    className={`p-4 md:p-5 border-2 rounded-xl cursor-pointer text-center relative transition-all min-h-[160px] flex flex-col items-center justify-center ${
-                      intakeData.backupCaregivers?.includes(cg.id)
-                        ? 'border-blue-600 bg-blue-50/70 shadow-sm ring-1 ring-blue-500'
-                        : 'border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50/50'
-                    }`}
-                    onClick={() => toggleBackupCaregiver(cg.id)}
-                  >
-                    <div className="w-14 h-14 rounded-full bg-blue-600 text-white flex items-center justify-center text-xl font-bold mb-3 shadow-inner">
-                      {cg.name.charAt(0)}
-                    </div>
-                    <div className="text-base font-semibold text-gray-900 mb-1">{cg.name}</div>
-                    <div className="text-xs text-gray-500 mb-1.5 leading-relaxed">{cg.skills.join(', ')}</div>
-                    <div className="text-xs text-gray-500">🗣️ {cg.languages.join(', ')}</div>
-                    {intakeData.backupCaregivers?.includes(cg.id) && (
-                      <div className="absolute top-2.5 right-2.5 text-xs font-semibold text-blue-700 bg-blue-100 px-2.5 py-0.5 rounded-full border border-blue-300">
-                        ✓ Backup
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {currentStep === 5 && (
-          <div>
-            <h2 className="text-xl md:text-3xl font-bold text-gray-900 mb-6 md:mb-8">
-              Initial Schedule
-            </h2>
-
-            <div className="mb-8 md:mb-10">
-              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-4 border-b-2 border-gray-200">
-                Schedule Start Date
-              </h3>
-              <div className="w-full sm:max-w-xs flex flex-col">
-                <Label htmlFor="schedule-start-date" className="block text-sm font-medium text-gray-700 mb-1.5">First Visit Date</Label>
-                <Input
-                  id="schedule-start-date"
-                  type="date"
-                  className="w-full min-h-[44px]"
-                  value={intakeData.scheduleStartDate ?? ''}
-                  onChange={(e) => updateData('scheduleStartDate', e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="mb-4">
-              <h3 className="text-base md:text-lg font-semibold text-gray-700 pb-2 mb-2 border-b-2 border-gray-200">
-                Visit Pattern
-              </h3>
-              <p className="text-sm text-gray-500 mb-4">
-                Based on {intakeData.visitFrequency ?? 'selected'} frequency -{' '}
-                {intakeData.visitDuration ?? 0} minutes per visit
-              </p>
-              <div className="p-4 md:p-6 bg-gray-50 rounded-xl border border-gray-200">
-                <p className="font-semibold text-gray-800 mb-2">Example Schedule:</p>
-                {intakeData.visitFrequency === 'daily' && (
-                  <ul className="space-y-1.5 text-sm text-gray-600 pl-4 list-disc">
-                    <li>Monday - Friday: 10:00 AM - 11:00 AM</li>
-                    <li>Saturday - Sunday: 10:00 AM - 11:00 AM</li>
-                  </ul>
-                )}
-                {intakeData.visitFrequency === '3xweek' && (
-                  <ul className="space-y-1.5 text-sm text-gray-600 pl-4 list-disc">
-                    <li>Monday: 10:00 AM - 11:00 AM</li>
-                    <li>Wednesday: 10:00 AM - 11:00 AM</li>
-                    <li>Friday: 10:00 AM - 11:00 AM</li>
-                  </ul>
-                )}
-                {intakeData.visitFrequency === '2xweek' && (
-                  <ul className="space-y-1.5 text-sm text-gray-600 pl-4 list-disc">
-                    <li>Monday: 10:00 AM - 11:00 AM</li>
-                    <li>Thursday: 10:00 AM - 11:00 AM</li>
-                  </ul>
-                )}
-                {intakeData.visitFrequency === 'weekly' && (
-                  <ul className="space-y-1.5 text-sm text-gray-600 pl-4 list-disc">
-                    <li>Monday: 10:00 AM - 11:00 AM</li>
-                  </ul>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {currentStep === 6 && (
           <div>
             <h2 className="text-xl md:text-3xl font-bold text-gray-900 mb-6 md:mb-8">
               Consent & Signatures
@@ -1330,24 +1890,6 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                   </Label>
                 </div>
               </div>
-
-              <div className="mb-4 p-4 md:p-5 bg-gray-50 rounded-xl border border-gray-200">
-                <div className="flex items-start gap-3.5">
-                  <Checkbox
-                    id="consent-evv"
-                    className="mt-0.5"
-                    checked={Boolean(intakeData.consents?.evv)}
-                    onCheckedChange={(checked) => updateNestedData('consents', 'evv', Boolean(checked))}
-                  />
-                  <Label htmlFor="consent-evv" className="text-sm cursor-pointer">
-                    <strong className="block text-gray-900 mb-1">Electronic Visit Verification (EVV)</strong>
-                    <p className="text-xs sm:text-sm text-gray-500 leading-relaxed font-normal">
-                      I consent to the use of EVV technology to verify visit times and locations
-                      for compliance with state and federal regulations.
-                    </p>
-                  </Label>
-                </div>
-              </div>
             </div>
 
             <div className="mb-4">
@@ -1380,7 +1922,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
           </div>
         )}
 
-        {currentStep === 7 && (
+        {currentStep === 5 && (
           <div>
             <h2 className="text-xl md:text-3xl font-bold text-gray-900 mb-6 md:mb-8">
               Review & Submit
@@ -1469,8 +2011,8 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                 <span className="text-xs sm:text-sm font-semibold sm:font-medium text-gray-500 sm:text-gray-600 sm:w-44 sm:min-w-[170px] sm:flex-shrink-0 uppercase sm:normal-case tracking-wider sm:tracking-normal">
                   Frequency:
                 </span>
-                <span className="text-sm md:text-base font-medium sm:font-normal text-gray-900 break-words flex-1 min-w-0 capitalize">
-                  {intakeData.visitFrequency ?? <span className="text-gray-400 italic">Not set</span>}
+                <span className="text-sm md:text-base font-medium sm:font-normal text-gray-900 break-words flex-1 min-w-0">
+                  {blankToUndefined(intakeData.visitFrequency) ?? <span className="text-gray-400 italic">Not set</span>}
                 </span>
               </div>
               <div className="flex flex-col sm:flex-row sm:items-baseline py-2.5 md:py-3 border-b border-gray-200/80 gap-1 sm:gap-4 w-full">
@@ -1478,7 +2020,14 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                   Duration:
                 </span>
                 <span className="text-sm md:text-base font-medium sm:font-normal text-gray-900 break-words flex-1 min-w-0">
-                  {intakeData.visitDuration ? `${intakeData.visitDuration} minutes` : <span className="text-gray-400 italic">Not set</span>}
+                  {typeof intakeData.visitDuration === 'number' ? (
+                    `${intakeData.visitDuration} minutes`
+                  ) : // eslint-disable-next-line sonarjs/no-nested-conditional
+                  blankToUndefined(intakeData.visitDuration) ? (
+                    intakeData.visitDuration!.trim()
+                  ) : (
+                    <span className="text-gray-400 italic">Not set</span>
+                  )}
                 </span>
               </div>
               <div className="flex flex-col sm:flex-row sm:items-baseline py-2.5 md:py-3 gap-1 sm:gap-4 w-full">
@@ -1496,47 +2045,6 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                           {task}
                         </span>
                       ))}
-                    </div>
-                  ) : (
-                    <span className="text-gray-400 italic">None selected</span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Assigned Caregivers Review */}
-            <div className="p-4 sm:p-5 md:p-6 mb-5 md:mb-6 bg-gray-50/70 rounded-xl border border-gray-200 shadow-sm w-full box-border">
-              <h3 className="text-base md:text-lg font-semibold text-gray-800 pb-2 mb-3 border-b border-gray-200">
-                Assigned Caregivers
-              </h3>
-              <div className="flex flex-col sm:flex-row sm:items-baseline py-2.5 md:py-3 border-b border-gray-200/80 gap-1 sm:gap-4 w-full">
-                <span className="text-xs sm:text-sm font-semibold sm:font-medium text-gray-500 sm:text-gray-600 sm:w-44 sm:min-w-[170px] sm:flex-shrink-0 uppercase sm:normal-case tracking-wider sm:tracking-normal">
-                  Primary:
-                </span>
-                <span className="text-sm md:text-base font-medium sm:font-normal text-gray-900 break-words flex-1 min-w-0">
-                  {DEMO_CAREGIVERS.find((cg) => cg.id === intakeData.primaryCaregiver)?.name ?? (
-                    <span className="text-gray-400 italic">None selected</span>
-                  )}
-                </span>
-              </div>
-              <div className="flex flex-col sm:flex-row sm:items-baseline py-2.5 md:py-3 gap-1 sm:gap-4 w-full">
-                <span className="text-xs sm:text-sm font-semibold sm:font-medium text-gray-500 sm:text-gray-600 sm:w-44 sm:min-w-[170px] sm:flex-shrink-0 uppercase sm:normal-case tracking-wider sm:tracking-normal">
-                  Backups:
-                </span>
-                <div className="text-sm md:text-base font-medium sm:font-normal text-gray-900 break-words flex-1 min-w-0">
-                  {intakeData.backupCaregivers && intakeData.backupCaregivers.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5 mt-0.5">
-                      {intakeData.backupCaregivers
-                        .map((id) => DEMO_CAREGIVERS.find((cg) => cg.id === id)?.name)
-                        .filter(Boolean)
-                        .map((name) => (
-                          <span
-                            key={name}
-                            className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200"
-                          >
-                            {name}
-                          </span>
-                        ))}
                     </div>
                   ) : (
                     <span className="text-gray-400 italic">None selected</span>
@@ -1579,7 +2087,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
 
             <div className="p-4 md:p-5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm leading-relaxed mt-6">
               <p className="font-semibold mb-1">⚠️ Review all information carefully</p>
-              <p>Once submitted, the client record will be created and visits will be scheduled.</p>
+              <p>Once submitted, the client record will be created. Visits can be scheduled separately.</p>
             </div>
           </div>
         )}
@@ -1605,7 +2113,19 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
             ← Back
           </Button>
 
-          {currentStep < 7 ? (
+          {/* Save button — available on all steps once required fields are filled */}
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            className="w-full sm:w-auto min-h-[48px] sm:min-w-[120px] order-3 sm:order-2"
+            onClick={() => { void handleSave(); }}
+            disabled={createClient.isPending || updateClient.isPending}
+          >
+            {(createClient.isPending || updateClient.isPending) ? 'Saving…' : '💾 Save'}
+          </Button>
+
+          {currentStep < STEPS.length ? (
             <Button
               type="button"
               variant="default"

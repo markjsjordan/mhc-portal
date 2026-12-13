@@ -8,6 +8,7 @@ import React, { useState } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { Home, Settings, LogOut, X, Menu, MessageCircle, Calendar, ClipboardList, Heart, Bell } from 'lucide-react';
 import { useAuth } from '@/core/hooks';
+import { AppFooter } from '@/core/components';
 import { Button } from '@/components/ui/button.js';
 
 interface NavItem {
@@ -49,13 +50,13 @@ export const FamilyPortalLayout: React.FC = () => {
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 transform transition-transform duration-200 ease-in-out lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 h-[100dvh] bg-white border-r border-gray-200 transform transition-transform duration-200 ease-in-out lg:translate-x-0 ${
           isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex flex-col h-full">
+        <div className="flex flex-col h-full overflow-hidden">
           {/* Header */}
-          <div className="flex items-center justify-between h-16 px-4 border-b border-gray-200">
+          <div className="shrink-0 flex items-center justify-between h-16 px-4 border-b border-gray-200">
             <h2 className="text-lg font-semibold text-gray-900">Family Portal</h2>
             <Button
               type="button"
@@ -70,7 +71,7 @@ export const FamilyPortalLayout: React.FC = () => {
           </div>
 
           {/* Navigation */}
-          <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          <nav className="flex-1 min-h-0 px-3 py-4 space-y-1 overflow-y-auto">
             {navItems.map((item) => (
               <NavLink
                 key={item.path}
@@ -92,7 +93,7 @@ export const FamilyPortalLayout: React.FC = () => {
           </nav>
 
           {/* Footer with Settings and Logout */}
-          <div className="border-t border-gray-200 p-3 space-y-1">
+          <div className="shrink-0 sticky bottom-0 bg-white border-t border-gray-200 p-3 space-y-1">
             <NavLink
               to="/family-portal/settings"
               onClick={() => setIsSidebarOpen(false)}
@@ -124,7 +125,7 @@ export const FamilyPortalLayout: React.FC = () => {
       </aside>
 
       {/* Main content area */}
-      <div className="lg:pl-64">
+      <div className="min-h-screen flex flex-col lg:pl-64">
         {/* Top header bar for mobile menu button */}
         <header className="bg-white border-b border-gray-200 lg:hidden">
           <div className="flex items-center justify-between h-16 px-4">
@@ -144,9 +145,11 @@ export const FamilyPortalLayout: React.FC = () => {
         </header>
 
         {/* Main content */}
-        <main className="p-4 md:p-6 lg:p-8">
+        <main className="flex-1 p-4 md:p-6 lg:p-8">
           <Outlet />
         </main>
+
+        <AppFooter />
       </div>
     </div>
   );

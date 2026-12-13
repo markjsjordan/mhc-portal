@@ -904,7 +904,7 @@ function generateVisit(
     actualStart,
     actualEnd,
     status,
-    visitType: randomElement(['REGULAR', 'INITIAL', 'RESPITE', 'SUPERVISION', 'ASSESSMENT']),
+    visitType: randomElement(['REGULAR', 'INITIAL', 'CONCIERGE', 'SUPERVISION', 'ASSESSMENT']),
     notes,
     evvClockInGPS,
     evvClockOutGPS,
@@ -1601,7 +1601,7 @@ async function seedDatabase() {
               'SVC-001', // service_type_code (placeholder)
               visit.visitType, // service_type_name
               'Client Name', // client_name (placeholder - should be encrypted)
-              'Caregiver Name', // caregiver_name (placeholder)
+              `${caregiver.firstName} ${caregiver.lastName}`, // caregiver_name
               'EMP-001', // caregiver_employee_id (placeholder)
               visit.scheduledStart, // service_date
               JSON.stringify({ type: 'HOME', line1: '123 Main St', city: 'Anytown', state: 'CA', postalCode: '12345', country: 'US' }), // service_address

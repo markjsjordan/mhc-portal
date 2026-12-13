@@ -12,10 +12,9 @@ description = "Allowlisted files and patterns"
 
 # Ignore test files with placeholder secrets
 paths = [
-  '''.*\.e2e-results.*\.json$''',
-  '''e2e-results.*\.json$''',
-  '''\.gitleaksignore$''',
-  '''VERCEL_ENV_SETUP\.md$''',
+  '''.*\.e2e-results.*\.json$''',  # Playwright E2E test result artifacts (test-env keys only)
+  '''gitleaks-report\.json$''',    # Gitleaks scan report artifact (generated, not a credential source)
+  '''\.gitleaksignore$''',  # Fingerprint suppression file - may contain secret values as identifiers
   '''.*test\.ts$''',
   '''.*test\.tsx$''',
   '''.*\.test\.js$''',

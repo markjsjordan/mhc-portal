@@ -11,7 +11,7 @@ import { CarePlanService, CarePlanRepository } from '@folkcare/care-plans-tasks'
 import { TemplateService } from '@folkcare/care-plans-tasks';
 import { createCarePlanHandlers } from '@folkcare/care-plans-tasks';
 import { createTaskPrioritizationRoutes, createNaturalLanguageCarePlanRoutes, createCarePlanEffectivenessRoutes } from '@folkcare/care-plans-tasks';
-import { createOptimalVisitFrequencyRoutes } from '@folkcare/scheduling-visits';
+import { createOptimalVisitFrequencyRoutes, createOnCallRoutes } from '@folkcare/scheduling-visits';
 import { createTrainingRecommendationRoutes } from '@folkcare/caregiver-staff';
 import { createBurnoutRoutes } from '@folkcare/caregiver-burnout-prediction';
 import { createAIRoutes } from '@folkcare/ai-services';
@@ -30,8 +30,7 @@ import {
   authLimiter, 
   generalApiLimiter, 
   syncLimiter, 
-  reportLimiter,
-  evvLimiter 
+  reportLimiter 
 } from '../middleware/rate-limit';
 import { createSyncRouter } from '../api/sync/sync-routes';
 import docsRoutes from './docs.routes';
@@ -51,8 +50,8 @@ import {
   MessageRepository
 } from '@folkcare/family-engagement';
 import { createVisitRouter } from './visits.js';
+import { createScheduleSnapshotsRouter } from './schedule-snapshots.js';
 import pushNotificationRouter from './push-notifications.js';
-import { createEVVRouter } from './evv.js';
 import { createUsageRouter } from './usage.js';
 import { createVerificationRouter } from './verification.js';
 import { createImportRoutes } from './import-routes.js';
@@ -64,6 +63,12 @@ import { createAIUsageRouter } from './ai-usage.js';
 import { createServiceTypesRouter } from './service-types.js';
 import { createVisitNotesRouter } from './visit-notes.js';
 import { validationRouter } from './validation';
+import { createClientVisitHistoryRouter } from './client-visit-history.js';
+import { createAuditEventsRouter } from './audit-events.js';
+import { createAuditLogsRouter } from './audit-logs.js';
+import { createAssignmentsRouter } from './assignments.js';
+import { createPhiAccessAuditMiddleware } from '../middleware/phi-access-audit.js';
+import { createScheduleBackupRouter } from './schedule-backup.js';
 
 /**
  * Helper to create router from care plan handlers object
@@ -243,6 +248,9 @@ function createFamilyEngagementRouter(handlers: ReturnType<typeof createFamilyEn
 export async function setupRoutes(app: Express, db: Database): Promise<void> {
   console.log('Setting up API routes...');
 
+  // HIPAA E6: Automatic PHI access audit logging for client/visit routes
+  app.use(createPhiAccessAuditMiddleware(db));
+
   // Health check route is registered in server.ts BEFORE hardening middleware
   // to ensure it remains accessible even if environment validation fails
 
@@ -314,6 +322,11 @@ export async function setupRoutes(app: Express, db: Database): Promise<void> {
   app.use('/api', generalApiLimiter, clientRouter);
   console.log('  ✓ Client Demographics routes registered (with rate limiting)');
 
+  // Client Visit History routes (separate from visits:read, gated on clients:read)
+  const clientVisitHistoryRouter = createClientVisitHistoryRouter(db);
+  app.use('/api', generalApiLimiter, clientVisitHistoryRouter);
+  console.log('  ✓ Client Visit History routes registered (with rate limiting)');
+
   // Care Plans & Tasks routes
   const carePlanRepository = new CarePlanRepository(db);
   const permissionService = new PermissionService();
@@ -364,6 +377,13 @@ export async function setupRoutes(app: Express, db: Database): Promise<void> {
   // Visit & Scheduling routes
   const visitRouter = createVisitRouter(db);
   app.use('/api/visits', generalApiLimiter, visitRouter);
+
+  const scheduleSnapshotsRouter = createScheduleSnapshotsRouter(db);
+  app.use('/api/schedule-snapshots', generalApiLimiter, scheduleSnapshotsRouter);
+
+  // On-Call Staff Schedule routes
+  const onCallRouter = createOnCallRoutes(db.getPool());
+  app.use('/api/scheduling/on-call', generalApiLimiter, authMiddlewareForAudit.requireAuth, onCallRouter);
   console.log('  ✓ Visit & Scheduling routes registered (with rate limiting)');
 
   // Optimal Visit Frequency routes (AI-powered)
@@ -376,7 +396,7 @@ export async function setupRoutes(app: Express, db: Database): Promise<void> {
   app.use('/api/shift-matching', generalApiLimiter, shiftMatchingRouter);
   console.log('  ✓ Shift Matching & Assignment routes registered (with rate limiting)');
 
-  // Demo routes (interactive demo system) - includes EVV clock-in/out
+  // Demo routes (interactive demo system)
   // Blocked in production unless DEMO_MODE === 'true'
   const demoRouter = createDemoRouter(db);
   app.use('/api/demo', (_req, res, next) => {
@@ -388,8 +408,8 @@ export async function setupRoutes(app: Express, db: Database): Promise<void> {
       return;
     }
     next();
-  }, evvLimiter, demoRouter);
-  console.log('  ✓ Demo routes registered (with EVV rate limiting)');
+  }, generalApiLimiter, demoRouter);
+  console.log('  ✓ Demo routes registered (with rate limiting)');
 
   // Analytics & Reporting routes
   const analyticsRouter = createAnalyticsRouter(db);
@@ -484,13 +504,6 @@ export async function setupRoutes(app: Express, db: Database): Promise<void> {
   app.use('/api/push', generalApiLimiter, pushNotificationRouter);
   console.log('  ✓ Push Notifications routes registered (with rate limiting)');
 
-  // EVV & Time Tracking routes
-  const evvRouter = createEVVRouter(db);
-  app.use('/api/evv', evvLimiter, evvRouter);
-  // Alias for backwards compatibility with frontend
-  app.use('/api/time-tracking', evvLimiter, evvRouter);
-  console.log('  ✓ EVV & Time Tracking routes registered (with rate limiting)');
-
   // Usage Statistics routes
   const usageRouter = createUsageRouter(db);
   app.use('/api', generalApiLimiter, usageRouter);
@@ -544,6 +557,26 @@ export async function setupRoutes(app: Express, db: Database): Promise<void> {
   // State Validation routes (validation helper for form state selection)
   app.use('/api/validation', generalApiLimiter, validationRouter);
   console.log('  ✓ State Validation routes registered (with rate limiting)');
+
+  // Audit Events routes (HIPAA audit log viewer)
+  const auditEventsRouter = createAuditEventsRouter(db);
+  app.use('/api/audit-events', generalApiLimiter, auditEventsRouter);
+  console.log('  ✓ Audit Events routes registered (with rate limiting)');
+
+  // Audit Logs routes (HIPAA E6 GET /api/audit/logs)
+  const auditLogsRouter = createAuditLogsRouter(db);
+  app.use('/api/audit', generalApiLimiter, auditLogsRouter);
+  console.log('  ✓ Audit Logs routes registered (with rate limiting)');
+
+  // Schedule Backup routes (weekly snapshots for offline resilience)
+  const scheduleBackupRouter = createScheduleBackupRouter(db);
+  app.use('/api/schedule', generalApiLimiter, scheduleBackupRouter);
+  console.log('  ✓ Schedule Backup routes registered (with rate limiting)');
+
+  // Caregiver Assignment & Routing routes (E2 / wdvf3adf61)
+  const assignmentsRouter = createAssignmentsRouter(db);
+  app.use('/api/assignments', generalApiLimiter, assignmentsRouter);
+  console.log('  ✓ Caregiver Assignments routes registered (with rate limiting)');
 
   console.log('API routes setup complete\n');
 }

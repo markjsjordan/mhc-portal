@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { AppShell } from '../AppShell';
 
 const mockUser = {
@@ -63,75 +63,53 @@ describe('AppShell component', () => {
     vi.clearAllMocks();
   });
 
-  it('renders with sidebar open on desktop by default (content has lg:pl-64)', () => {
+  const renderShell = (path = '/') =>
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <AppShell>
+          <Link to="/other">Go other</Link>
           <div>Page Content</div>
         </AppShell>
       </MemoryRouter>
     );
 
+  it('renders with sidebar closed on desktop by default (no lg:pl-64)', () => {
+    renderShell();
     expect(screen.getByText('Page Content')).toBeInTheDocument();
-    const contentWrapper = screen.getByTestId('app-shell-content');
-    expect(contentWrapper.className).toContain('lg:pl-64');
+    expect(screen.getByTestId('app-shell-content').className).not.toContain('lg:pl-64');
   });
 
-  it('toggles sidebar on desktop when hamburger is clicked and updates localStorage', () => {
-    render(
-      <MemoryRouter>
-        <AppShell>
-          <div>Page Content</div>
-        </AppShell>
-      </MemoryRouter>
-    );
+  it('ignores persisted sidebar_desktop_open=true and stays closed', () => {
+    localStorageMock['sidebar_desktop_open'] = 'true';
+    renderShell();
+    expect(screen.getByTestId('app-shell-content').className).not.toContain('lg:pl-64');
+  });
 
+  it('toggles sidebar on desktop when hamburger is clicked', () => {
+    renderShell();
     const hamburger = screen.getByRole('button', { name: /open navigation menu/i });
     const contentWrapper = screen.getByTestId('app-shell-content');
-    expect(contentWrapper.className).toContain('lg:pl-64');
-
-    // Click to collapse
-    fireEvent.click(hamburger);
-    expect(contentWrapper.className).not.toContain('lg:pl-64');
-    expect(localStorage.setItem).toHaveBeenCalledWith('sidebar_desktop_open', 'false');
-
-    // Click to expand
     fireEvent.click(hamburger);
     expect(contentWrapper.className).toContain('lg:pl-64');
-    expect(localStorage.setItem).toHaveBeenCalledWith('sidebar_desktop_open', 'true');
-  });
-
-  it('collapses sidebar when close button (X) is clicked on desktop', () => {
-    render(
-      <MemoryRouter>
-        <AppShell>
-          <div>Page Content</div>
-        </AppShell>
-      </MemoryRouter>
-    );
-
-    const contentWrapper = screen.getByTestId('app-shell-content');
-    expect(contentWrapper.className).toContain('lg:pl-64');
-
-    const closeButton = screen.getByRole('button', { name: /close sidebar/i });
-    fireEvent.click(closeButton);
-
+    fireEvent.click(hamburger);
     expect(contentWrapper.className).not.toContain('lg:pl-64');
-    expect(localStorage.setItem).toHaveBeenCalledWith('sidebar_desktop_open', 'false');
   });
 
-  it('initializes in collapsed state if localStorage has sidebar_desktop_open=false', () => {
-    localStorageMock['sidebar_desktop_open'] = 'false';
-
-    render(
-      <MemoryRouter>
-        <AppShell>
-          <div>Page Content</div>
-        </AppShell>
-      </MemoryRouter>
-    );
-
+  it('closes sidebar when close button (X) is clicked on desktop', () => {
+    renderShell();
     const contentWrapper = screen.getByTestId('app-shell-content');
+    fireEvent.click(screen.getByRole('button', { name: /open navigation menu/i }));
+    expect(contentWrapper.className).toContain('lg:pl-64');
+    fireEvent.click(screen.getByRole('button', { name: /close sidebar/i }));
+    expect(contentWrapper.className).not.toContain('lg:pl-64');
+  });
+
+  it('closes the open desktop sidebar after navigating to a new route', () => {
+    renderShell();
+    const contentWrapper = screen.getByTestId('app-shell-content');
+    fireEvent.click(screen.getByRole('button', { name: /open navigation menu/i }));
+    expect(contentWrapper.className).toContain('lg:pl-64');
+    fireEvent.click(screen.getByText('Go other'));
     expect(contentWrapper.className).not.toContain('lg:pl-64');
   });
 
@@ -164,5 +142,27 @@ describe('AppShell component', () => {
 
     // Now mobile backdrop is rendered
     expect(container.querySelector('.fixed.inset-0.bg-gray-900')).toBeInTheDocument();
+  });
+
+  it('closes the mobile drawer on backdrop click and on navigation', () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })));
+    const { container } = renderShell();
+    const backdropSel = '.fixed.inset-0.bg-gray-900';
+    fireEvent.click(screen.getByRole('button', { name: /open navigation menu/i }));
+    fireEvent.click(container.querySelector(backdropSel) as Element);
+    expect(container.querySelector(backdropSel)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /open navigation menu/i }));
+    expect(container.querySelector(backdropSel)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Go other'));
+    expect(container.querySelector(backdropSel)).toBeNull();
   });
 });

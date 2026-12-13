@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { CalendarView } from '../CalendarView';
+import { computeVisitMetrics } from '../../utils/visit-metrics.js';
 import type { Visit } from '../../types';
 
 // Mock react-router-dom
@@ -143,11 +144,14 @@ const mockAssignCaregiver = vi.fn().mockResolvedValue({ success: true });
 const mockCheckConflicts = vi.fn().mockResolvedValue({ hasConflicts: false, conflicts: [] });
 const mockRefetch = vi.fn();
 
+let mockCalendarVisitsData: Visit[] = mockVisits;
+let mockCalendarVisitsLoading = false;
+
 // Mock useVisits hooks
 vi.mock('../../hooks/useVisits', () => ({
   useCalendarVisits: () => ({
-    data: mockVisits,
-    isLoading: false,
+    data: mockCalendarVisitsData,
+    isLoading: mockCalendarVisitsLoading,
     error: null,
     refetch: mockRefetch,
     isRefetching: false,
@@ -158,6 +162,11 @@ vi.mock('../../hooks/useVisits', () => ({
     error: null,
   }),
   useCaregiverAvailability: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+  }),
+  useCaregiverAvailabilityRange: () => ({
     data: [],
     isLoading: false,
     error: null,
@@ -223,6 +232,8 @@ vi.mock('react-big-calendar/lib/addons/dragAndDrop', () => ({
 describe('CalendarView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCalendarVisitsData = mockVisits;
+    mockCalendarVisitsLoading = false;
     mockAuthUser = { id: 'user-1', roles: ['COORDINATOR', 'ADMINISTRATOR'] };
     mockMyCaregiverId = undefined;
   });
@@ -316,8 +327,9 @@ describe('CalendarView', () => {
     const eventElement = screen.getByTestId('calendar-event-visit-1');
     await user.click(eventElement);
 
-    // Modal opens with visit details
+    // Modal opens with visit details and does not mount VisitDetailsPanel
     expect(screen.getByTestId('visit-action-modal')).toBeInTheDocument();
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
     expect(screen.getByText('Eleanor Vance')).toBeInTheDocument();
     expect(screen.getByText('Personal Care')).toBeInTheDocument();
 
@@ -335,6 +347,28 @@ describe('CalendarView', () => {
       expect(mockCheckConflicts).toHaveBeenCalledWith('visit-1', 'cg-1');
       expect(mockAssignCaregiver).toHaveBeenCalledWith('visit-1', 'cg-1', false);
     });
+
+    // Modal closes cleanly without mounting a duplicate VisitDetailsPanel drawer
+    await waitFor(() => {
+      expect(screen.queryByTestId('visit-action-modal')).not.toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
+  });
+
+  it('closes visit-action-modal without opening a second VisitDetailsPanel drawer (wdvf3ae4x8)', async () => {
+    const user = userEvent.setup();
+    render(<CalendarView />);
+
+    await user.click(screen.getByTestId('calendar-event-visit-1'));
+    expect(screen.getByTestId('visit-action-modal')).toBeInTheDocument();
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
+
+    // Click the modal close (X) button
+    const closeButton = screen.getByRole('button', { name: /close/i });
+    await user.click(closeButton);
+
+    expect(screen.queryByTestId('visit-action-modal')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('visit-details-panel')).not.toBeInTheDocument();
   });
 
   it('navigates to full visit details from the quick action modal', async () => {
@@ -423,5 +457,159 @@ describe('CalendarView', () => {
     expect(screen.getByTestId('calendar-event-visit-2')).toBeInTheDocument();
     expect(screen.getByTestId('calendar-event-visit-3')).toBeInTheDocument();
     expect(screen.queryByText('Show all')).not.toBeInTheDocument();
+  });
+
+  it('filters to unassigned visits when kpi-unassigned chip is clicked (wdvf3add17)', async () => {
+    mockAuthUser = { id: 'user-1', roles: ['COORDINATOR', 'ADMINISTRATOR'] };
+    mockMyCaregiverId = undefined;
+    const user = userEvent.setup();
+
+    render(<CalendarView />);
+
+    await user.click(screen.getByTestId('kpi-unassigned'));
+
+    expect(screen.getByTestId('calendar-event-visit-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('calendar-event-visit-2')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('calendar-event-visit-3')).not.toBeInTheDocument();
+  });
+
+  it('shows invalid caregiver banner with count=2 and filters to flagged visits (wdvf3aec1t)', async () => {
+    mockAuthUser = { id: 'user-1', roles: ['COORDINATOR', 'ADMINISTRATOR'] };
+    mockMyCaregiverId = undefined;
+    const user = userEvent.setup();
+
+    const origName2 = mockVisits[1]!.assignedCaregiverName;
+    const origName3 = mockVisits[2]!.assignedCaregiverName;
+    mockVisits[1]!.assignedCaregiverName = 'Care Giver';
+    mockVisits[2]!.assignedCaregiverName = 'Caregiver Name';
+
+    try {
+      render(<CalendarView />);
+
+      const banner = screen.getByTestId('invalid-caregiver-banner');
+      expect(banner).toBeInTheDocument();
+      expect(banner).toHaveTextContent(
+        '2 visits have invalid caregiver records — these will fail EVV submission'
+      );
+
+      await user.click(screen.getByTestId('view-invalid-caregiver-visits-link'));
+
+      expect(screen.queryByTestId('calendar-event-visit-1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('calendar-event-visit-2')).toBeInTheDocument();
+      expect(screen.getByTestId('calendar-event-visit-3')).toBeInTheDocument();
+    } finally {
+      mockVisits[1]!.assignedCaregiverName = origName2;
+      mockVisits[2]!.assignedCaregiverName = origName3;
+    }
+  });
+
+  it('computeVisitMetrics sums to visits.length for 1 unassigned, 1 in-progress, 1 completed (wdvf3aec1u)', () => {
+    const result = computeVisitMetrics(mockVisits);
+    expect(result.unassigned).toBe(1);
+    expect(result.inProgress).toBe(1);
+    expect(result.completed).toBe(1);
+    expect(result.needsReview).toBe(0);
+    expect(result.cancelled).toBe(0);
+    expect(result.total).toBe(3);
+    expect(
+      result.unassigned +
+        result.inProgress +
+        result.completed +
+        result.needsReview +
+        result.cancelled
+    ).toBe(mockVisits.length);
+  });
+
+  it('shows em-dash placeholder on KPI chips while loading (wdvf3aec1u)', () => {
+    mockCalendarVisitsData = [];
+    mockCalendarVisitsLoading = true;
+    try {
+      render(<CalendarView />);
+      expect(screen.getByTestId('kpi-weekly')).toHaveTextContent('— Visits This Week');
+      expect(screen.getByTestId('kpi-unassigned')).toHaveTextContent('— Unassigned');
+      expect(screen.getByTestId('kpi-in-progress')).toHaveTextContent('— In Progress');
+      expect(screen.getByTestId('kpi-completed')).toHaveTextContent('— Completed');
+      expect(screen.getByTestId('kpi-needs-review')).toHaveTextContent('— Needs Review');
+    } finally {
+      mockCalendarVisitsData = mockVisits;
+      mockCalendarVisitsLoading = false;
+    }
+  });
+
+  it('shows em-dash placeholder on KPI status chips when metrics are inconsistent with visits.length (wdvf3aec1u)', () => {
+    mockCalendarVisitsData = [
+      {
+        ...mockVisits[1]!,
+        id: 'visit-scheduled-assigned',
+        status: 'SCHEDULED',
+        assignedCaregiverId: 'cg-1',
+        requiresSupervision: false,
+      },
+    ];
+    mockCalendarVisitsLoading = false;
+    try {
+      render(<CalendarView />);
+      expect(screen.getByTestId('kpi-unassigned')).toHaveTextContent('— Unassigned');
+      expect(screen.getByTestId('kpi-in-progress')).toHaveTextContent('— In Progress');
+      expect(screen.getByTestId('kpi-completed')).toHaveTextContent('— Completed');
+      expect(screen.getByTestId('kpi-needs-review')).toHaveTextContent('— Needs Review');
+    } finally {
+      mockCalendarVisitsData = mockVisits;
+    }
+  });
+
+  it('renders KPI chips in priority order: Unassigned, In Progress, Weekly/Today, Completed, Needs Review (wdvf3aec1v)', () => {
+    render(<CalendarView />);
+
+    const kpiRegion = screen.getByRole('region', { name: 'Visit summary metrics' });
+    const buttons = Array.from(kpiRegion.querySelectorAll('button[data-testid^="kpi-"]'));
+    const testIds = buttons.map((btn) => btn.getAttribute('data-testid'));
+
+    expect(testIds).toEqual([
+      'kpi-unassigned',
+      'kpi-in-progress',
+      'kpi-weekly',
+      'kpi-completed',
+      'kpi-needs-review',
+    ]);
+  });
+
+  it('applies amber tint to Unassigned chip when count > 0 and primary blue/green tokens to Weekly and Completed chips (wdvf3aec1v)', () => {
+    render(<CalendarView />);
+
+    const unassignedChip = screen.getByTestId('kpi-unassigned');
+    expect(unassignedChip.className).toContain('bg-[#FFF3BF]');
+    expect(unassignedChip.className).toContain('text-[#E67700]');
+
+    const weeklyChip = screen.getByTestId('kpi-weekly');
+    expect(weeklyChip.className).toContain('bg-[#3B5BDB]');
+
+    const completedChip = screen.getByTestId('kpi-completed');
+    expect(completedChip.className).toContain('bg-[#D3F9D8]');
+    expect(completedChip.className).toContain('text-[#2F9E44]');
+  });
+
+  it('renders Unassigned chip without amber tint when count is 0 (wdvf3aec1v)', () => {
+    mockCalendarVisitsData = mockVisits.filter((v) => v.status !== 'UNASSIGNED');
+    render(<CalendarView />);
+
+    const unassignedChip = screen.getByTestId('kpi-unassigned');
+    expect(unassignedChip).toHaveTextContent('0 Unassigned');
+    expect(unassignedChip.className).not.toContain('bg-[#FFF3BF]');
+    expect(unassignedChip.className).toContain('text-muted-foreground');
+  });
+
+  it('renders "Schedule Snapshots" and "On-Call Staff" buttons and no "Backups" button (wdvf3aec1z)', () => {
+    mockAuthUser = { id: 'user-1', roles: ['COORDINATOR', 'ADMINISTRATOR'] };
+    mockMyCaregiverId = undefined;
+
+    render(<CalendarView />);
+
+    const snapshotsBtn = screen.getByTestId('calendar-schedule-backups-btn');
+    expect(snapshotsBtn).toHaveTextContent('Schedule Snapshots');
+    expect(screen.queryByRole('button', { name: /^Backups$/i })).not.toBeInTheDocument();
+
+    const onCallBtn = screen.getByTestId('calendar-on-call-staff-btn');
+    expect(onCallBtn).toHaveTextContent('On-Call Staff');
   });
 });

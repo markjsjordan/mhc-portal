@@ -2,6 +2,7 @@ import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { Calendar, momentLocalizer, View, SlotInfo, EventProps } from 'react-big-calendar';
 import withDragAndDrop from 'react-big-calendar/lib/addons/dragAndDrop';
 import moment from 'moment';
+import { parseDateOnly, toDateKey } from '@/core/utils';
 import { toast } from 'sonner';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -22,13 +23,32 @@ import {
   X,
   Calendar as CalendarIcon,
   Zap,
+  Plus,
+  HardDriveDownload,
+  PhoneCall,
+  AlertTriangle,
 } from 'lucide-react';
-import { useCalendarVisits, useVisitApi, useCaregiverAvailability } from '../hooks/useVisits';
+import { useCalendarVisits, useVisitApi, useCaregiverAvailability, useCaregiverAvailabilityRange } from '../hooks/useVisits';
+import {
+  buildAvailabilityRangeMap,
+  getDayAvailability,
+  formatDayAvailabilityWindow,
+} from '../utils/availability-overlay.js';
+import { isVisitUnassigned, hasInvalidCaregiverRecord } from '../types';
+import { computeVisitMetrics } from '../utils/visit-metrics.js';
+import {
+  getCaregiverInitials,
+  getCaregiverBadgeColor,
+  formatHourRange,
+  formatTruncatedVisitId,
+  shouldShowInlineTimeRange,
+} from '../utils/calendar-event-helpers.js';
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
 import { useMyCaregiverId } from '@/verticals/caregivers/hooks/useMyCaregiverId';
 import { useAuth } from '@/core/hooks';
-import { CreateVisitModal } from '@/core/components/forms/CreateVisitModal';
+
 import { Button } from '@/components/ui/button.js';
+import { cn } from '@/lib/utils.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Label } from '@/components/ui/label.js';
 import {
@@ -46,9 +66,10 @@ import {
   MobileAgendaView,
   MobileFilterDrawer,
   ReassignVisitModal,
-  VisitDetailsPanel,
 } from '../components';
 import { CalendarVisitActionModal } from '../components/calendar/CalendarVisitActionModal.js';
+const ScheduleBackupsModal = React.lazy(() => import('../components/ScheduleBackupsModal.js').then(m => ({ default: m.ScheduleBackupsModal })));
+const OnCallStaffModal = React.lazy(() => import('../components/OnCallStaffModal.js').then(m => ({ default: m.OnCallStaffModal })));
 import type { Visit } from '../types';
 import type { CaregiverAvailability } from '../services/visit-api.js';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
@@ -96,8 +117,9 @@ interface CalendarEvent {
 }
 
 // Custom Event Component with tooltip and icon
-interface CustomEventProps extends EventProps<CalendarEvent> {
+export interface CustomEventProps extends EventProps<CalendarEvent> {
   densityMode: DensityMode;
+  caregiverColorMap?: Map<string, string>;
 }
 
 const VisitTypeIconRenderer: React.FC<{ serviceTypeName: string; className?: string }> = ({
@@ -155,30 +177,17 @@ const getStripButtonVariant = (isSelected: boolean, isToday: boolean): 'default'
   return 'outline';
 };
 
-
-const computeVisitMetrics = (visits: Visit[]) => {
-  let unassigned = 0;
-  let inProgress = 0;
-  let completed = 0;
-  let needsReview = 0;
-  let cancelled = 0;
-
-  for (const v of visits) {
-    const statusStr = (v.status as string) || '';
-    if (v.status === 'UNASSIGNED' || !v.assignedCaregiverId) {
-      unassigned++;
-    } else if (v.status === 'IN_PROGRESS') {
-      inProgress++;
-    } else if (v.status === 'COMPLETED') {
-      completed++;
-    } else if (statusStr === 'NEEDS_REVIEW' || v.requiresSupervision) {
-      needsReview++;
-    } else if (v.status === 'CANCELLED') {
-      cancelled++;
-    }
+const matchesSingleStatusFilter = (visit: Visit, statusFilter: string): boolean => {
+  if (statusFilter === 'UNASSIGNED') {
+    return isVisitUnassigned(visit);
   }
-
-  return { unassigned, inProgress, completed, needsReview, cancelled };
+  if (statusFilter === 'INVALID_CAREGIVER') {
+    return hasInvalidCaregiverRecord(visit);
+  }
+  if (statusFilter === 'NEEDS_REVIEW') {
+    return (visit.status as string) === 'NEEDS_REVIEW' || Boolean(visit.requiresSupervision);
+  }
+  return visit.status === statusFilter;
 };
 
 const filterCalendarVisits = (
@@ -191,15 +200,12 @@ const filterCalendarVisits = (
 ): Visit[] => {
   return visits.filter((visit: Visit) => {
     if (statusFilter) {
-      if (statusFilter === 'UNASSIGNED') {
-        if (visit.status !== 'UNASSIGNED' && Boolean(visit.assignedCaregiverId)) return false;
-      } else if (statusFilter === 'NEEDS_REVIEW') {
-        if ((visit.status as string) !== 'NEEDS_REVIEW' && !visit.requiresSupervision) return false;
-      } else {
-        if (visit.status !== statusFilter) return false;
-      }
+      if (!matchesSingleStatusFilter(visit, statusFilter)) return false;
     } else if (selectedStatusFilterIds.length > 0) {
-      if (!selectedStatusFilterIds.includes(visit.status)) {
+      const matchesSelectedStatus = selectedStatusFilterIds.some((st) =>
+        matchesSingleStatusFilter(visit, st)
+      );
+      if (!matchesSelectedStatus) {
         return false;
       }
     }
@@ -227,10 +233,7 @@ const mapVisitsToEvents = (
   caregiverColorMap: Map<string, string>
 ): CalendarEvent[] => {
   return visits.map((visit: Visit) => {
-    const scheduledDate =
-      typeof visit.scheduledDate === 'string'
-        ? new Date(visit.scheduledDate)
-        : visit.scheduledDate;
+    const scheduledDate = parseDateOnly(visit.scheduledDate);
 
     const normalizedStart = normalizeTimeFormat(visit.scheduledStartTime);
     const normalizedEnd = normalizeTimeFormat(visit.scheduledEndTime);
@@ -246,7 +249,7 @@ const mapVisitsToEvents = (
     const statusStr = (visit.status as string) || '';
 
     let color = '#3B82F6';
-    if (visit.status === 'UNASSIGNED' || !visit.assignedCaregiverId) {
+    if (isVisitUnassigned(visit)) {
       color = '#F59E0B';
     } else if (visit.status === 'IN_PROGRESS') {
       color = '#06B6D4';
@@ -276,7 +279,11 @@ const mapVisitsToEvents = (
   });
 };
 
-const CustomEvent: React.FC<CustomEventProps> = ({ event, densityMode }) => {
+export const CustomEvent: React.FC<CustomEventProps> = ({
+  event,
+  densityMode,
+  caregiverColorMap,
+}) => {
   const [showTooltip, setShowTooltip] = useState(false);
   const isUltraCompact = densityMode === 'ultra-compact';
 
@@ -285,17 +292,50 @@ const CustomEvent: React.FC<CustomEventProps> = ({ event, densityMode }) => {
       ? `${event.resource.clientFirstName} ${event.resource.clientLastName}`
       : 'Unknown Client';
 
-  const startTime = moment(event.start).format('h:mm A');
-  const endTime = moment(event.end).format('h:mm A');
+  const fallbackCaregiverLabel = event.resource.assignedCaregiverId
+    ? 'Caregiver Assigned'
+    : 'Unassigned';
+  const caregiverDisplayName =
+    event.resource.caregiverFirstName && event.resource.caregiverLastName
+      ? `${event.resource.caregiverFirstName} ${event.resource.caregiverLastName}`
+      : event.resource.caregiverName ??
+        event.resource.assignedCaregiverName ??
+        fallbackCaregiverLabel;
+
+  let caregiverInitials: string | null = null;
+  if (!isVisitUnassigned(event.resource)) {
+    const derivedInitials = getCaregiverInitials(
+      event.resource.caregiverFirstName,
+      event.resource.caregiverLastName,
+      event.resource.caregiverName ?? event.resource.assignedCaregiverName
+    );
+    caregiverInitials = derivedInitials ?? (event.resource.assignedCaregiverId ? 'CG' : null);
+  }
+
+  const badgeColor = getCaregiverBadgeColor(
+    event.resource.assignedCaregiverId,
+    caregiverColorMap
+  );
+
+  const hourRange = formatHourRange(event.start, event.end);
   const duration = moment(event.end).diff(moment(event.start), 'minutes');
   const durationText =
     duration >= 60 ? `${Math.floor(duration / 60)}h ${duration % 60}m` : `${duration}m`;
+  const showInlineTimeRange = shouldShowInlineTimeRange(event.start, event.end);
+  const truncatedVisitId = formatTruncatedVisitId(event.resource.id);
+  const nativeTitle = `${clientName} | ${hourRange} | ${caregiverDisplayName} | ID: ${event.resource.id}`;
 
   return (
     <div
       className="relative h-full w-full"
+      tabIndex={0}
+      title={nativeTitle}
+      data-testid={`calendar-visit-block-${event.resource.id}`}
+      data-visit-id={event.resource.id}
       onMouseEnter={() => setShowTooltip(true)}
       onMouseLeave={() => setShowTooltip(false)}
+      onFocus={() => setShowTooltip(true)}
+      onBlur={() => setShowTooltip(false)}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData('text/plain', event.resource.id);
@@ -304,44 +344,85 @@ const CustomEvent: React.FC<CustomEventProps> = ({ event, densityMode }) => {
     >
       {/* Event content */}
       <div
-        className={`flex items-start gap-1 h-full overflow-hidden ${
-          isUltraCompact ? 'px-1' : 'px-2 py-1'
+        className={`flex flex-col justify-start gap-0.5 h-full ${
+          isUltraCompact ? 'px-1 py-0.5' : 'px-1.5 py-1'
         }`}
       >
-        <VisitTypeIconRenderer
-          serviceTypeName={event.resource.serviceTypeName}
-          className={`flex-shrink-0 ${isUltraCompact ? 'h-3 w-3' : 'h-4 w-4'}`}
-        />
-        {!isUltraCompact && (
-          <span className="truncate text-xs font-medium">{event.title}</span>
+        <div className="flex items-center gap-1 min-w-0">
+          {caregiverInitials ? (
+            <span
+              data-testid="caregiver-initials-badge"
+              className="inline-flex items-center justify-center flex-shrink-0 rounded-full text-[10px] font-bold text-white leading-none h-5 w-5 border border-white/50 shadow-xs"
+              style={{ backgroundColor: badgeColor }}
+              aria-label={`Caregiver ${caregiverDisplayName}`}
+            >
+              {caregiverInitials}
+            </span>
+          ) : (
+            <VisitTypeIconRenderer
+              serviceTypeName={event.resource.serviceTypeName}
+              className={`flex-shrink-0 ${isUltraCompact ? 'h-3 w-3' : 'h-4 w-4'}`}
+            />
+          )}
+          {!isUltraCompact && (
+            <span className="truncate text-xs font-semibold leading-tight flex-1 min-w-0">
+              {clientName}
+            </span>
+          )}
+          <span
+            data-testid="visit-id-short"
+            className="font-mono text-[10px] leading-none opacity-85 flex-shrink-0"
+          >
+            #{truncatedVisitId}
+          </span>
+        </div>
+
+        {showInlineTimeRange && (
+          <div
+            data-testid="visit-time-range"
+            className="text-[11px] font-medium leading-tight whitespace-nowrap opacity-95"
+          >
+            {hourRange}
+          </div>
         )}
       </div>
 
-      {/* Tooltip */}
+      {/* Hover / Focus Tooltip */}
       {showTooltip && (
-        <div className="absolute left-full top-0 ml-2 z-50 bg-gray-900 text-white text-xs rounded-lg shadow-lg p-3 min-w-[200px] pointer-events-none">
+        <div
+          role="tooltip"
+          data-testid="visit-block-tooltip"
+          className="absolute left-full top-0 ml-2 z-50 bg-gray-900 text-white text-xs rounded-lg shadow-lg p-3 min-w-[220px] pointer-events-none"
+        >
           <div className="font-semibold mb-1">{clientName}</div>
           <div className="text-gray-300 mb-2">{event.resource.serviceTypeName}</div>
           <div className="flex items-center gap-2 text-gray-300">
-            <Clock className="h-3 w-3" />
-            <span>
-              {startTime} - {endTime} ({durationText})
+            <Clock className="h-3 w-3 flex-shrink-0" />
+            <span data-testid="visit-tooltip-time">
+              {hourRange} ({durationText})
             </span>
           </div>
-          {event.resource.assignedCaregiverId && (
-            <div className="mt-2 pt-2 border-t border-gray-700 text-gray-300">
-              {event.resource.caregiverFirstName && event.resource.caregiverLastName
-                ? `${event.resource.caregiverFirstName} ${event.resource.caregiverLastName}`
-                : event.resource.caregiverName ??
-                  event.resource.assignedCaregiverName ??
-                  'Caregiver Assigned'}
+          {event.resource.assignedCaregiverId ? (
+            <div
+              data-testid="visit-tooltip-caregiver"
+              className="mt-2 pt-2 border-t border-gray-700 text-gray-300"
+            >
+              {caregiverDisplayName}
             </div>
-          )}
-          {event.resource.status === 'UNASSIGNED' && (
-            <div className="mt-2 pt-2 border-t border-gray-700 text-amber-400 font-medium">
+          ) : (
+            <div
+              data-testid="visit-tooltip-caregiver"
+              className="mt-2 pt-2 border-t border-gray-700 text-amber-400 font-medium"
+            >
               Needs Assignment
             </div>
           )}
+          <div
+            data-testid="visit-tooltip-id"
+            className="mt-2 pt-2 border-t border-gray-700 font-mono text-[11px] text-gray-200 break-all"
+          >
+            ID: {event.resource.id}
+          </div>
         </div>
       )}
     </div>
@@ -466,12 +547,12 @@ const buildDistinctClients = (visits: Visit[]) => {
 };
 
 const computeWeeklyVisits = (visits: Visit[], currentDate: Date) => {
-  const weekStart = moment(currentDate).startOf('week');
-  const weekEnd = moment(currentDate).endOf('week');
+  const weekStartKey = moment(currentDate).startOf('week').format('YYYY-MM-DD');
+  const weekEndKey = moment(currentDate).endOf('week').format('YYYY-MM-DD');
 
   return visits.filter((visit: Visit) => {
-    const visitDate = moment(visit.scheduledDate);
-    return visitDate.isSameOrAfter(weekStart) && visitDate.isSameOrBefore(weekEnd);
+    const visitKey = toDateKey(visit.scheduledDate);
+    return visitKey >= weekStartKey && visitKey <= weekEndKey;
   }).length;
 };
 
@@ -494,16 +575,60 @@ const updateFilterSearchParams = (
   return newParams;
 };
 
-const getEventStyle = (event: CalendarEvent) => ({
-  style: {
-    backgroundColor: event.color,
-    borderColor: event.color,
-    color: '#FFFFFF',
-    borderRadius: '4px',
-    opacity: event.resource.status === 'CANCELLED' ? 0.6 : 1,
-    border: event.resource.status === 'UNASSIGNED' ? '2px dashed #F59E0B' : '1px solid',
-  },
-});
+const getEventStyle = (event: CalendarEvent) => {
+  const visit = event.resource;
+  const statusStr = (visit.status as string) || '';
+
+  if (isVisitUnassigned(visit)) {
+    return {
+      style: {
+        backgroundColor: '#FFF3BF',
+        border: '2px dashed #E67700',
+        borderColor: '#E67700',
+        color: '#111827',
+        borderRadius: '4px',
+        opacity: 1,
+      },
+    };
+  }
+
+  if (visit.status === 'CANCELLED') {
+    return {
+      style: {
+        backgroundColor: '#F1F3F5',
+        border: '2px dotted #868E96',
+        borderColor: '#868E96',
+        color: '#111827',
+        borderRadius: '4px',
+        opacity: 0.85,
+      },
+    };
+  }
+
+  if (statusStr === 'NEEDS_REVIEW' || visit.requiresSupervision) {
+    return {
+      style: {
+        backgroundColor: '#EDE9FE',
+        border: '2px solid #7048E8',
+        borderColor: '#7048E8',
+        color: '#111827',
+        borderRadius: '4px',
+        opacity: 1,
+      },
+    };
+  }
+
+  return {
+    style: {
+      backgroundColor: '#D3F9D8',
+      border: '2px solid #2F9E44',
+      borderColor: '#2F9E44',
+      color: '#111827',
+      borderRadius: '4px',
+      opacity: 1,
+    },
+  };
+};
 
 // Setup the localizer for react-big-calendar
 const localizer = momentLocalizer(moment);
@@ -543,7 +668,13 @@ const useCaregiverAssignment = (
         return true;
       } catch (error) {
         console.error('Error assigning caregiver:', error);
-        toast.error('Failed to assign caregiver');
+        const isBranchError =
+          error instanceof Error && error.message.includes('No access to this branch');
+        toast.error(
+          isBranchError
+            ? 'You do not have permission to modify visits in this branch.'
+            : 'Failed to assign caregiver'
+        );
         return false;
       }
     },
@@ -673,13 +804,16 @@ const CalendarLegendPopover: React.FC = () => {
 
 interface CalendarKpiRowProps {
   metrics: {
+    total: number;
     weekly: number;
     unassigned: number;
     inProgress: number;
     completed: number;
     needsReview: number;
     cancelled: number;
+    isConsistent: boolean;
   };
+  isLoading?: boolean;
   statusFilter: string | null;
   setStatusFilter: React.Dispatch<React.SetStateAction<string | null>>;
   isAnyFilterActive: boolean;
@@ -690,6 +824,7 @@ interface CalendarKpiRowProps {
 
 const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
   metrics,
+  isLoading = false,
   statusFilter,
   setStatusFilter,
   isAnyFilterActive,
@@ -697,42 +832,44 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
   handleShowAllCaregivers,
   handleClearAllFilters,
 }) => {
+  const showChipPlaceholder = isLoading || !metrics.isConsistent;
+  const formatChipCount = (count: number): string | number =>
+    showChipPlaceholder ? '—' : count;
+
   return (
     <div
       role="region"
       aria-label="Visit summary metrics"
       className="flex items-center gap-2 overflow-x-auto pt-3 pb-1 sm:pb-0 sm:flex-wrap text-xs"
     >
-      {/* Total / Weekly Visits */}
+      {/* Unassigned: Amber tint (#FFF3BF / #E67700) when count > 0; grey/muted when 0 */}
       <Button
         type="button"
-        variant={statusFilter === null && !isAnyFilterActive ? 'default' : 'outline'}
-        size="sm"
-        onClick={() => setStatusFilter(null)}
-        className="min-h-[44px] gap-2 whitespace-nowrap"
-        title="Click to view all visits"
-      >
-        <CalendarIcon className="h-3.5 w-3.5" />
-        <span>{metrics.weekly} Visits This Week</span>
-      </Button>
-
-      {/* Unassigned: Amber Dashed Token */}
-      <Button
-        type="button"
-        variant={statusFilter === 'UNASSIGNED' ? 'default' : 'outline'}
+        variant="outline"
         size="sm"
         onClick={() =>
           setStatusFilter((prev) => (prev === 'UNASSIGNED' ? null : 'UNASSIGNED'))
         }
-        className="min-h-[44px] gap-2 whitespace-nowrap border-dashed"
+        className={cn(
+          'min-h-[44px] gap-2 whitespace-nowrap border-dashed',
+          metrics.unassigned > 0
+            ? 'bg-[#FFF3BF] text-[#E67700] border-[#E67700]/40 hover:bg-[#FFF3BF]/90 hover:text-[#E67700]'
+            : 'text-muted-foreground',
+          statusFilter === 'UNASSIGNED' && 'ring-2 ring-[#E67700]/50 font-semibold'
+        )}
         title="Filter: Unassigned visits"
         data-testid="kpi-unassigned"
       >
-        <div className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-        <span>{metrics.unassigned} Unassigned</span>
+        <div
+          className={cn(
+            'w-2.5 h-2.5 rounded-full',
+            metrics.unassigned > 0 ? 'bg-[#E67700]' : 'bg-muted-foreground opacity-50'
+          )}
+        />
+        <span>{formatChipCount(metrics.unassigned)} Unassigned</span>
       </Button>
 
-      {/* In Progress: Cyan Token */}
+      {/* Upcoming / In Progress: Cyan Token */}
       <Button
         type="button"
         variant={statusFilter === 'IN_PROGRESS' ? 'default' : 'outline'}
@@ -745,23 +882,45 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         data-testid="kpi-in-progress"
       >
         <div className="w-2.5 h-2.5 rounded-full bg-cyan-500" />
-        <span>{metrics.inProgress} In Progress</span>
+        <span>{formatChipCount(metrics.inProgress)} In Progress</span>
       </Button>
 
-      {/* Completed: Green Token */}
+      {/* Today / Weekly Visits: Primary Blue (#3B5BDB) */}
       <Button
         type="button"
-        variant={statusFilter === 'COMPLETED' ? 'default' : 'outline'}
+        variant={statusFilter === null && !isAnyFilterActive ? 'default' : 'outline'}
+        size="sm"
+        onClick={() => setStatusFilter(null)}
+        className={cn(
+          'min-h-[44px] gap-2 whitespace-nowrap',
+          statusFilter === null && !isAnyFilterActive
+            ? 'bg-[#3B5BDB] text-white border-[#3B5BDB] hover:bg-[#3B5BDB]/90'
+            : 'text-[#3B5BDB] border-[#3B5BDB]/40 hover:bg-[#3B5BDB]/10 hover:text-[#3B5BDB]'
+        )}
+        title="Click to view all visits"
+        data-testid="kpi-weekly"
+      >
+        <CalendarIcon className="h-3.5 w-3.5" />
+        <span>{isLoading ? '—' : metrics.weekly} Visits This Week</span>
+      </Button>
+
+      {/* Completed: Green Token (#D3F9D8 bg / #2F9E44 text) */}
+      <Button
+        type="button"
+        variant="outline"
         size="sm"
         onClick={() =>
           setStatusFilter((prev) => (prev === 'COMPLETED' ? null : 'COMPLETED'))
         }
-        className="min-h-[44px] gap-2 whitespace-nowrap"
+        className={cn(
+          'min-h-[44px] gap-2 whitespace-nowrap bg-[#D3F9D8] text-[#2F9E44] border-[#2F9E44]/30 hover:bg-[#D3F9D8]/90 hover:text-[#2F9E44]',
+          statusFilter === 'COMPLETED' && 'ring-2 ring-[#2F9E44]/50 font-semibold'
+        )}
         title="Filter: Completed visits"
         data-testid="kpi-completed"
       >
-        <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-        <span>{metrics.completed} Completed</span>
+        <div className="w-2.5 h-2.5 rounded-full bg-[#2F9E44]" />
+        <span>{formatChipCount(metrics.completed)} Completed</span>
       </Button>
 
       {/* Needs Review: Purple Token */}
@@ -777,7 +936,7 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         data-testid="kpi-needs-review"
       >
         <div className="w-2.5 h-2.5 rounded-full bg-purple-500" />
-        <span>{metrics.needsReview} Needs Review</span>
+        <span>{formatChipCount(metrics.needsReview)} Needs Review</span>
       </Button>
 
       {/* Cancelled Token (if any) */}
@@ -791,9 +950,10 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
           }
           className="min-h-[44px] gap-2 whitespace-nowrap"
           title="Filter: Cancelled visits"
+          data-testid="kpi-cancelled"
         >
           <div className="w-2.5 h-2.5 rounded-full bg-muted-foreground opacity-60" />
-          <span>{metrics.cancelled} Cancelled</span>
+          <span>{formatChipCount(metrics.cancelled)} Cancelled</span>
         </Button>
       )}
 
@@ -838,7 +998,6 @@ export const CalendarView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   // State for visit selection and quick actions
-  const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null);
   const [selectedVisitForAction, setSelectedVisitForAction] = useState<Visit | null>(null);
 
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -850,7 +1009,9 @@ export const CalendarView: React.FC = () => {
   const [reassignVisit, setReassignVisit] = useState<Visit | null>(null);
 
   // Status and Caregiver filter chips (interactive KPI row)
-  const [statusFilter, setStatusFilter] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string | null>(() =>
+    searchParams.get('filter') === 'invalid-caregiver' ? 'INVALID_CAREGIVER' : null
+  );
   const [selectedCaregiverFilter, setSelectedCaregiverFilter] = useState<string | null>(null);
 
   const isCaregiverRole = user?.roles.some((role) =>
@@ -923,8 +1084,8 @@ export const CalendarView: React.FC = () => {
   }, [selectedCaregiverFilterIds, selectedClientFilterIds, selectedStatusFilterIds, searchParams, setSearchParams]);
 
   const [selectedBranches] = useState<string[]>([]);
-  const [isCreateVisitModalOpen, setIsCreateVisitModalOpen] = useState(false);
-  const [createVisitSlotInfo, setCreateVisitSlotInfo] = useState<SlotInfo | null>(null);
+  const [isScheduleBackupsModalOpen, setIsScheduleBackupsModalOpen] = useState(false);
+  const [isOnCallStaffModalOpen, setIsOnCallStaffModalOpen] = useState(false);
 
   // Week view UX controls
   const [densityMode, setDensityMode] = useState<DensityMode>(() => {
@@ -990,6 +1151,20 @@ export const CalendarView: React.FC = () => {
     isLoading: isLoadingAvailability,
   } = useCaregiverAvailability(currentDate, branchIds);
 
+  // Fetch caregiver availability range (graceful fallback if 404/empty)
+  const rangeStartStr = startDate.toISOString().split('T')[0]!;
+  const rangeEndStr = endDate.toISOString().split('T')[0]!;
+  const currentDateStr = currentDate.toISOString().split('T')[0]!;
+  const { data: availabilityRangeData = [] } = useCaregiverAvailabilityRange(
+    rangeStartStr,
+    rangeEndStr,
+    branchIds
+  );
+  const availabilityRangeMap = useMemo(
+    () => buildAvailabilityRangeMap(availabilityRangeData),
+    [availabilityRangeData]
+  );
+
   // Fetch caregivers list for reassignment options
   const { data: caregiversData } = useCaregivers();
   const caregiversList = useMemo(() => {
@@ -1012,31 +1187,31 @@ export const CalendarView: React.FC = () => {
   // Distinct clients list for filter bar
   const allClients = useMemo(() => buildDistinctClients(visits), [visits]);
 
-  // Weekly visit count
-  const weeklyVisitCount = useMemo(
-    () => computeWeeklyVisits(visits, currentDate),
-    [visits, currentDate]
-  );
-
-  // Compute key metrics across all visits for the KPI row
+  // Compute key metrics and weekly visit count from the same visits array
   const metrics = useMemo(() => {
     const counts = computeVisitMetrics(visits);
+    const weekly = computeWeeklyVisits(visits, currentDate);
+    const isConsistent = counts.total === visits.length;
     return {
-      total: visits.length,
-      weekly: weeklyVisitCount,
       ...counts,
+      weekly,
+      isConsistent,
     };
-  }, [visits, weeklyVisitCount]);
+  }, [visits, currentDate]);
 
   // Calculate days with visits for mini calendar and mobile date strip
   const daysWithVisits = useMemo(() => {
     const days = new Set<string>();
     for (const visit of visits) {
-      const dateKey = moment(visit.scheduledDate).format('YYYY-MM-DD');
-      days.add(dateKey);
+      days.add(toDateKey(visit.scheduledDate));
     }
     return days;
   }, [visits]);
+
+  const invalidCaregiverCount = useMemo(
+    () => visits.filter(hasInvalidCaregiverRecord).length,
+    [visits]
+  );
 
   // Filter visits based on active KPI chips, filter bar, and search
   const filteredVisits = useMemo(() => {
@@ -1069,30 +1244,18 @@ export const CalendarView: React.FC = () => {
   const { handleEventDrop, handleEventResize } = useCalendarDragDrop(checkAndAssignCaregiver, refetch);
 
   const handleSelectEvent = useCallback((event: CalendarEvent) => {
-    setSelectedVisitId(event.resource.id);
     setSelectedVisitForAction(event.resource);
   }, []);
 
-  const orderedEvents = useMemo(
-    () => [...events].sort((a, b) => a.start.getTime() - b.start.getTime()),
-    [events]
-  );
-  const selectedIndex =
-    selectedVisitId != null ? orderedEvents.findIndex((e) => e.id === selectedVisitId) : -1;
-  const closePanel = useCallback(() => setSelectedVisitId(null), []);
-  const goPrevious = useCallback(() => {
-    const prev = orderedEvents[selectedIndex - 1];
-    if (prev) setSelectedVisitId(prev.id);
-  }, [orderedEvents, selectedIndex]);
-  const goNext = useCallback(() => {
-    const next = orderedEvents[selectedIndex + 1];
-    if (next) setSelectedVisitId(next.id);
-  }, [orderedEvents, selectedIndex]);
-
   const handleSelectSlot = useCallback((slotInfo: SlotInfo) => {
-    setCreateVisitSlotInfo(slotInfo);
-    setIsCreateVisitModalOpen(true);
-  }, []);
+    const params = new URLSearchParams({
+      date: moment(slotInfo.start).format('YYYY-MM-DD'),
+      startTime: moment(slotInfo.start).format('HH:mm'),
+      endTime: moment(slotInfo.end).format('HH:mm'),
+      returnTo: '/calendar',
+    });
+    Promise.resolve(navigate(`/visits/new?${params.toString()}`)).catch(() => {});
+  }, [navigate]);
 
   const eventStyleGetter = useCallback((event: CalendarEvent) => getEventStyle(event), []);
 
@@ -1102,7 +1265,12 @@ export const CalendarView: React.FC = () => {
     setSelectedCaregiverFilterIds([]);
     setSelectedClientFilterIds([]);
     setSelectedStatusFilterIds([]);
-  }, []);
+    if (searchParams.has('filter')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('filter');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const isAnyFilterActive =
     statusFilter !== null ||
@@ -1119,15 +1287,25 @@ export const CalendarView: React.FC = () => {
 
   // Caregiver card items for CaregiverAvailabilityRail
   const caregiverCardItems = useMemo(() => {
-    return allCaregivers.map((cg) => ({
-      id: cg.id,
-      name: cg.name,
-      color: cg.color,
-      scheduledHours: cg.scheduledHours,
-      visitCount: cg.visitCount,
-      role: cg.role ?? 'Caregiver',
-    }));
-  }, [allCaregivers]);
+    return allCaregivers.map((cg) => {
+      const rangeItem = availabilityRangeMap.get(cg.id);
+      const dayAvail = getDayAvailability(rangeItem, currentDateStr);
+      return {
+        id: cg.id,
+        name: cg.name,
+        color: cg.color,
+        scheduledHours: cg.scheduledHours,
+        visitCount: cg.visitCount,
+        role: cg.role ?? 'Caregiver',
+        availabilityWindow: formatDayAvailabilityWindow(dayAvail),
+        isBlackout: Boolean(dayAvail?.isBlackout),
+        bookedHours: rangeItem?.bookedHours,
+        maxHoursPerWeek: rangeItem?.maxHoursPerWeek,
+        overtimeRisk: rangeItem?.overtimeRisk,
+        complianceStatus: rangeItem?.complianceStatus,
+      };
+    });
+  }, [allCaregivers, availabilityRangeMap, currentDateStr]);
 
   const handleToggleCaregiverInAvailability = (caregiverId: string) => {
     if (selectedCaregiverFilterIds.includes(caregiverId)) {
@@ -1138,7 +1316,20 @@ export const CalendarView: React.FC = () => {
   };
 
   return (
-    <div className="h-full flex flex-col bg-gray-50 overflow-hidden">
+    <div className="calendar-view-container h-full flex flex-col bg-gray-50 overflow-hidden">
+      <style>{`
+        .calendar-view-container button:focus-visible,
+        .calendar-view-container a:focus-visible,
+        .calendar-view-container input:focus-visible,
+        .calendar-view-container select:focus-visible,
+        .calendar-view-container textarea:focus-visible,
+        .calendar-view-container [role="button"]:focus-visible,
+        .calendar-view-container [tabindex="0"]:focus-visible,
+        .calendar-view-container .rbc-event:focus-visible {
+          outline: 2px solid #3B5BDB !important;
+          outline-offset: 2px !important;
+        }
+      `}</style>
       {/* Top Navbar / Header */}
       <header className="bg-white border-b border-gray-200 px-4 py-3 flex-shrink-0">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -1160,6 +1351,20 @@ export const CalendarView: React.FC = () => {
 
           {/* Action buttons (Min 44px touch targets) */}
           <div className="flex items-center gap-2 flex-wrap">
+            {/* Primary CTA: Schedule New Individual Visit */}
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => {
+                Promise.resolve(navigate('/visits/new?returnTo=%2Fcalendar')).catch(() => {});
+              }}
+              className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-2"
+              data-testid="calendar-create-visit-btn"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Schedule Visit</span>
+            </Button>
+
             {/* Toggle Left Rail (Mini Calendar & Filters) */}
             <Button
               variant={showSidebar ? 'secondary' : 'outline'}
@@ -1188,6 +1393,32 @@ export const CalendarView: React.FC = () => {
               <span className="hidden md:inline">Availability</span>
             </Button>
 
+            {/* Weekly Schedule Snapshots (Offline Resilience) */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsScheduleBackupsModalOpen(true)}
+              className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-2"
+              aria-label="Schedule snapshots"
+              data-testid="calendar-schedule-backups-btn"
+            >
+              <HardDriveDownload className="h-4 w-4 text-blue-600" />
+              <span className="hidden md:inline">Schedule Snapshots</span>
+            </Button>
+
+            {/* On-Call Staff Roster */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsOnCallStaffModalOpen(true)}
+              className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-2"
+              aria-label="On-call staff"
+              data-testid="calendar-on-call-staff-btn"
+            >
+              <PhoneCall className="h-4 w-4 text-emerald-600" />
+              <span className="hidden md:inline">On-Call Staff</span>
+            </Button>
+
             {/* Refresh Button */}
             <Button
               variant="outline"
@@ -1210,6 +1441,7 @@ export const CalendarView: React.FC = () => {
         {/* Row 2: Compact KPI Row with Consistent Color Tokens (Wraps on Mobile) */}
         <CalendarKpiRow
           metrics={metrics}
+          isLoading={isLoading}
           statusFilter={statusFilter}
           setStatusFilter={setStatusFilter}
           isAnyFilterActive={isAnyFilterActive}
@@ -1218,6 +1450,54 @@ export const CalendarView: React.FC = () => {
           handleClearAllFilters={handleClearAllFilters}
         />
       </header>
+
+      {invalidCaregiverCount > 0 && (
+        <div
+          role="alert"
+          data-testid="invalid-caregiver-banner"
+          className="bg-red-50 border-b border-red-200 px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap text-sm text-red-900 flex-shrink-0"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-red-600 flex-shrink-0" />
+            <span>
+              <strong>{invalidCaregiverCount}</strong>{' '}
+              {invalidCaregiverCount === 1 ? 'visit has' : 'visits have'} invalid caregiver records — these will fail EVV submission
+            </span>
+          </div>
+          {statusFilter === 'INVALID_CAREGIVER' ? (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              data-testid="clear-invalid-caregiver-filter"
+              onClick={() => {
+                setStatusFilter(null);
+                const next = new URLSearchParams(searchParams);
+                next.delete('filter');
+                setSearchParams(next, { replace: true });
+              }}
+              className="h-auto p-0 text-xs font-semibold text-red-800 underline hover:text-red-950"
+            >
+              Show all visits
+            </Button>
+          ) : (
+            <a
+              href="?filter=invalid-caregiver"
+              data-testid="view-invalid-caregiver-visits-link"
+              onClick={(e) => {
+                e.preventDefault();
+                setStatusFilter('INVALID_CAREGIVER');
+                const next = new URLSearchParams(searchParams);
+                next.set('filter', 'invalid-caregiver');
+                setSearchParams(next, { replace: true });
+              }}
+              className="text-xs font-semibold text-red-800 underline hover:text-red-950"
+            >
+              View flagged visits
+            </a>
+          )}
+        </div>
+      )}
 
       {/* Subheader Toolbar: View Switcher, Date Navigation, and Filters */}
       <div className="bg-white border-b border-gray-200 px-4 py-2.5 flex-shrink-0">
@@ -1451,7 +1731,6 @@ export const CalendarView: React.FC = () => {
               visits={filteredVisits}
               caregiverColorMap={caregiverColorMap}
               onSelectVisit={(visit) => {
-                setSelectedVisitId(visit.id);
                 setSelectedVisitForAction(visit);
               }}
               onReassignVisit={(visit) => setReassignVisit(visit)}
@@ -1628,7 +1907,13 @@ export const CalendarView: React.FC = () => {
                     day: 'Day',
                   }}
                   components={{
-                    event: (props) => <CustomEvent {...props} densityMode={densityMode} />,
+                    event: (props) => (
+                      <CustomEvent
+                        {...props}
+                        densityMode={densityMode}
+                        caregiverColorMap={caregiverColorMap}
+                      />
+                    ),
                   }}
                 />
               </div>
@@ -1687,41 +1972,26 @@ export const CalendarView: React.FC = () => {
         />
       )}
 
-      {/* Visit details side panel */}
-      {selectedVisitId != null && !selectedVisitForAction && (
-        <VisitDetailsPanel
-          visitId={selectedVisitId}
-          onClose={closePanel}
-          onPrevious={selectedIndex > 0 ? goPrevious : undefined}
-          onNext={
-            selectedIndex >= 0 && selectedIndex < orderedEvents.length - 1 ? goNext : undefined
-          }
-          positionLabel={
-            selectedIndex >= 0 ? `${selectedIndex + 1} of ${orderedEvents.length}` : undefined
-          }
-        />
+      {/* Weekly Schedule Backups Modal */}
+      {isScheduleBackupsModalOpen && (
+        <React.Suspense fallback={null}>
+          <ScheduleBackupsModal
+            isOpen={isScheduleBackupsModalOpen}
+            onClose={() => setIsScheduleBackupsModalOpen(false)}
+            defaultWeekDate={moment(currentDate).format('YYYY-MM-DD')}
+          />
+        </React.Suspense>
       )}
 
-      {/* Create Visit Modal */}
-      <CreateVisitModal
-        isOpen={isCreateVisitModalOpen}
-        onClose={() => {
-          setIsCreateVisitModalOpen(false);
-          setCreateVisitSlotInfo(null);
-        }}
-        onSuccess={() => {
-          void refetch();
-        }}
-        preSelectedDate={
-          createVisitSlotInfo ? moment(createVisitSlotInfo.start).format('YYYY-MM-DD') : undefined
-        }
-        preSelectedStartTime={
-          createVisitSlotInfo ? moment(createVisitSlotInfo.start).format('HH:mm') : undefined
-        }
-        preSelectedEndTime={
-          createVisitSlotInfo ? moment(createVisitSlotInfo.end).format('HH:mm') : undefined
-        }
-      />
+      {/* On-Call Staff Modal */}
+      {isOnCallStaffModalOpen && (
+        <React.Suspense fallback={null}>
+          <OnCallStaffModal
+            isOpen={isOnCallStaffModalOpen}
+            onClose={() => setIsOnCallStaffModalOpen(false)}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

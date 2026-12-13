@@ -5,7 +5,8 @@
  */
 
 import { randomBytes, pbkdf2Sync } from '../utils/crypto';
-import { UUID, ValidationError, ConflictError, NotFoundError, Role } from '../types/base';
+import { UUID, ValidationError, ConflictError, NotFoundError, PermissionError, Role, UserContext } from '../types/base';
+import { getPermissionService } from '../permissions/permission-service';
 import {
   Organization,
   CreateOrganizationRequest,
@@ -18,6 +19,14 @@ import {
 import { OrganizationRepository } from '../repository/organization-repository';
 import { UserRepository, CreateUserRequest } from '../repository/user-repository';
 import { Database } from '../db/connection';
+import { findPortalDerivedRoles, PORTAL_DERIVED_ROLE_MESSAGE } from './portal-link-resolver';
+import { createEmailService } from './email-service';
+
+export interface StaffOption {
+  id: UUID;
+  firstName: string;
+  lastName: string;
+}
 
 export interface TeamMember {
   id: UUID;
@@ -44,6 +53,7 @@ export interface IOrganizationService {
   }>;
   getOrganizationById(id: UUID): Promise<Organization>;
   getOrganizationUsers(organizationId: UUID): Promise<TeamMember[]>;
+  getStaffOptions(organizationId: UUID, context: UserContext): Promise<StaffOption[]>;
   updateOrganizationUser(
     organizationId: UUID,
     userId: UUID,
@@ -208,6 +218,13 @@ export class OrganizationService implements IOrganizationService {
       throw new ValidationError('Invalid email address', { email: request.email });
     }
 
+    // CAREGIVER/FAMILY/CLIENT are derived from portal links; staff invites cannot grant them
+    if (findPortalDerivedRoles(request.roles).length > 0 && request.targetType !== 'CAREGIVER' &&
+      request.targetType !== 'FAMILY'
+    ) {
+      throw new ValidationError(PORTAL_DERIVED_ROLE_MESSAGE, { roles: request.roles });
+    }
+
     // Check if user already exists
     const existingUser = await this.userRepo.getUserByEmail(
       request.email,
@@ -311,8 +328,16 @@ export class OrganizationService implements IOrganizationService {
         }
       }
 
-      // Mark invitation as accepted
-      await this.userRepo.acceptInviteToken(request.token, newUser.id);
+      // Portal-targeted invites (CAREGIVER, FAMILY, CLIENT) are marked ACCEPTED
+      // atomically by PortalAccessService.acceptPortalInvite right after this.
+      const targetType = String(invite.targetType ?? '');
+      const isPortalTarget =
+        targetType === 'CAREGIVER' ||
+        targetType === 'FAMILY' ||
+        targetType === 'CLIENT';
+      if (!isPortalTarget) {
+        await this.userRepo.acceptInviteToken(request.token, newUser.id);
+      }
 
       return newUser.id;
     });
@@ -467,6 +492,36 @@ export class OrganizationService implements IOrganizationService {
     }));
   }
 
+  async getStaffOptions(organizationId: UUID, context: UserContext): Promise<StaffOption[]> {
+    if (context.roles.length === 0 || context.roles.every((r) => r === 'FAMILY' || r === 'CLIENT')) {
+      throw new PermissionError('Permission denied: staff options require staff role');
+    }
+    const permissionService = getPermissionService();
+    if (
+      !permissionService.hasAnyPermission(context, [
+        'care-plans:create',
+        'care-plans:update',
+        'messages:view',
+        'messages:create',
+      ])
+    ) {
+      permissionService.requirePermission(context, 'care-plans:create');
+    }
+
+    const users = await this.userRepo.getUsersByOrganization(organizationId);
+    return users
+      .filter(
+        (u) =>
+          u.status === 'ACTIVE' &&
+          !u.roles.every((r) => r === 'FAMILY' || r === 'CLIENT')
+      )
+      .map((u) => ({
+        id: u.id,
+        firstName: u.firstName,
+        lastName: u.lastName,
+      }));
+  }
+
   async updateOrganizationUser(
     organizationId: UUID,
     userId: UUID,
@@ -487,6 +542,10 @@ export class OrganizationService implements IOrganizationService {
 
     if (updates.roles?.length === 0) {
       throw new ValidationError('At least one role must be assigned');
+    }
+
+    if (findPortalDerivedRoles(updates.roles).length > 0) {
+      throw new ValidationError(PORTAL_DERIVED_ROLE_MESSAGE, { roles: updates.roles });
     }
 
     const updatedUser = await this.userRepo.updateUser(userId, organizationId, updates, updatedBy);
@@ -534,8 +593,39 @@ export class OrganizationService implements IOrganizationService {
       });
     }
 
-    // Extend invitation expiration (URL generation flow — no email sent)
+    // Extend invitation expiration in database
     await this.userRepo.resendInviteToken(invitationId, organizationId, resendBy);
+
+    // Fetch organization details for email context
+    const organization = await this.organizationRepo.getOrganizationById(organizationId);
+    const organizationName = organization?.name ?? 'MHC Portal';
+
+    // Fetch the user who is resending for inviter name
+    const resender = await this.userRepo.getUserById(resendBy);
+    const inviterParts = [resender?.firstName, resender?.lastName].filter(
+      (part): part is string => part != null && part.trim().length > 0
+    );
+    const inviterName = inviterParts.length > 0 ? inviterParts.join(' ') : 'An administrator';
+
+    // Build recipient name if available
+    const recipientParts = [invite.firstName, invite.lastName].filter(
+      (part): part is string => part != null && part.trim().length > 0
+    );
+    const recipientName = recipientParts.length > 0 ? recipientParts.join(' ') : undefined;
+
+    // New expiry matches the 7-day extension applied by resendInviteToken
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    // Dispatch invitation email via email service
+    const emailService = createEmailService();
+    await emailService.sendInvitation({
+      recipientEmail: invite.email,
+      ...(recipientName != null ? { recipientName } : {}),
+      inviterName,
+      organizationName,
+      invitationToken: invite.token,
+      expiresAt,
+    });
   }
 
   async revokeInvitationById(invitationId: UUID, organizationId: UUID, revokedBy: UUID): Promise<void> {

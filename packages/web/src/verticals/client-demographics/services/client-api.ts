@@ -1,6 +1,15 @@
 import type { ApiClient } from '@/core/services';
 import type { PaginatedResult, SearchParams } from '@/core/types';
-import type { Client, CreateClientInput, UpdateClientInput, ClientSearchFilters, FamilyPortalAccessRow } from '../types';
+import type {
+  Client,
+  CreateClientInput,
+  UpdateClientInput,
+  ClientSearchFilters,
+  FamilyPortalAccessRow,
+  ClientPortalAccess,
+  CreateFamilyMemberInput,
+  UpdateFamilyMemberInput,
+} from '../types';
 
 export interface DashboardClient {
   id: string;
@@ -30,21 +39,79 @@ export interface DashboardClient {
   outstandingTasks: number;
 }
 
+export interface ClientVisitHistoryEntry {
+  id: string;
+  visitNumber: string;
+  visitType: string;
+  serviceTypeName: string;
+  scheduledDate: string;
+  scheduledStartTime: string;
+  scheduledEndTime: string;
+  scheduledDuration: number;
+  actualStartTime?: string;
+  actualEndTime?: string;
+  actualDuration?: number;
+  status: string;
+  statusHistory: Array<{
+    id: string;
+    fromStatus: string | null;
+    toStatus: string;
+    timestamp: string;
+    automatic: boolean;
+  }>;
+  caregiverFirstName?: string;
+  caregiverLastName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClientVisitHistoryPage {
+  items: ClientVisitHistoryEntry[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
 export interface ClientApiService {
+  getClientVisitHistory(clientId: string, params?: { page?: number; limit?: number }): Promise<ClientVisitHistoryPage>;
   getClients(filters?: ClientSearchFilters & SearchParams): Promise<PaginatedResult<Client>>;
   getClientsDashboard(filters?: ClientSearchFilters & SearchParams): Promise<PaginatedResult<DashboardClient>>;
   getClientById(id: string): Promise<Client>;
   createClient(input: CreateClientInput): Promise<Client>;
   updateClient(id: string, input: UpdateClientInput): Promise<Client>;
+  updateClientStatus(id: string, input: import('../types').UpdateClientStatusInput): Promise<Client>;
   deleteClient(id: string): Promise<void>;
   getBranches(): Promise<Array<{ id: string; name: string; code?: string; status?: string }>>;
   getFamilyPortalAccess(clientId: string): Promise<FamilyPortalAccessRow[]>;
-  inviteFamilyPortal(familyMemberId: string): Promise<FamilyPortalAccessRow>;
+  createFamilyMember(clientId: string, input: CreateFamilyMemberInput): Promise<FamilyPortalAccessRow>;
+  updateFamilyMember(familyMemberId: string, input: UpdateFamilyMemberInput): Promise<FamilyPortalAccessRow>;
+  deleteFamilyMember(familyMemberId: string): Promise<void>;
+  inviteFamilyPortal(
+    familyMemberId: string,
+    options?: { sendEmail?: boolean }
+  ): Promise<FamilyPortalAccessRow & { inviteUrl?: string }>;
   revokeFamilyPortal(familyMemberId: string, reason: string): Promise<FamilyPortalAccessRow>;
+  getClientPortalAccess(clientId: string): Promise<ClientPortalAccess>;
+  updateClientPortalSelfAccess(clientId: string, portalSelfAccessAllowed: boolean): Promise<ClientPortalAccess>;
+  getClientPortalInviteLink(clientId: string): Promise<{ inviteUrl: string; inviteExpiresAt: string }>;
+  inviteClientPortal(clientId: string): Promise<void>;
+  revokeClientPortal(clientId: string, reason: string): Promise<void>;
+  suspendClientPortal(clientId: string, reason: string): Promise<void>;
 }
 
 export const createClientApiService = (apiClient: ApiClient): ClientApiService => {
   return {
+    async getClientVisitHistory(clientId: string, params?: { page?: number; limit?: number }): Promise<ClientVisitHistoryPage> {
+      const qs = new URLSearchParams();
+      qs.append('page', String(params?.page ?? 1));
+      qs.append('limit', String(params?.limit ?? 10));
+      const response = await apiClient.get<{ success: boolean; data: ClientVisitHistoryPage }>(
+        `/api/clients/${clientId}/visit-history?${qs.toString()}`
+      );
+      return response.data;
+    },
+
     async getClients(filters?: ClientSearchFilters & SearchParams): Promise<PaginatedResult<Client>> {
       const params = new URLSearchParams();
       if (filters?.query) params.append('query', filters.query);
@@ -109,6 +176,20 @@ export const createClientApiService = (apiClient: ApiClient): ClientApiService =
       return response as Client;
     },
 
+    async updateClientStatus(
+      id: string,
+      input: import('../types').UpdateClientStatusInput
+    ): Promise<Client> {
+      const response = await apiClient.patch<{ success?: boolean; data?: Client } | Client>(
+        `/api/clients/${id}/status`,
+        input
+      );
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as Client;
+    },
+
     async deleteClient(id: string): Promise<void> {
       return apiClient.delete<void>(`/api/clients/${id}`);
     },
@@ -137,14 +218,47 @@ export const createClientApiService = (apiClient: ApiClient): ClientApiService =
       return [];
     },
 
-    async inviteFamilyPortal(familyMemberId: string): Promise<FamilyPortalAccessRow> {
+    async createFamilyMember(clientId: string, input: CreateFamilyMemberInput): Promise<FamilyPortalAccessRow> {
       const response = await apiClient.post<{ success?: boolean; data?: FamilyPortalAccessRow } | FamilyPortalAccessRow>(
-        `/api/family-members/${familyMemberId}/portal-invite`
+        `/api/clients/${clientId}/family-members`,
+        input
       );
       if ('data' in response && response.data) {
         return response.data;
       }
       return response as FamilyPortalAccessRow;
+    },
+
+    async updateFamilyMember(familyMemberId: string, input: UpdateFamilyMemberInput): Promise<FamilyPortalAccessRow> {
+      const response = await apiClient.patch<{ success?: boolean; data?: FamilyPortalAccessRow } | FamilyPortalAccessRow>(
+        `/api/family-members/${familyMemberId}`,
+        input
+      );
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as FamilyPortalAccessRow;
+    },
+
+    async deleteFamilyMember(familyMemberId: string): Promise<void> {
+      await apiClient.delete(`/api/family-members/${familyMemberId}`);
+    },
+
+    async inviteFamilyPortal(
+      familyMemberId: string,
+      options?: { sendEmail?: boolean }
+    ): Promise<FamilyPortalAccessRow & { inviteUrl?: string }> {
+      const response = options
+        ? await apiClient.post<
+            { success?: boolean; data?: FamilyPortalAccessRow & { inviteUrl?: string } } | (FamilyPortalAccessRow & { inviteUrl?: string })
+          >(`/api/family-members/${familyMemberId}/portal-invite`, options)
+        : await apiClient.post<
+            { success?: boolean; data?: FamilyPortalAccessRow & { inviteUrl?: string } } | (FamilyPortalAccessRow & { inviteUrl?: string })
+          >(`/api/family-members/${familyMemberId}/portal-invite`);
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as FamilyPortalAccessRow & { inviteUrl?: string };
     },
 
     async revokeFamilyPortal(familyMemberId: string, reason: string): Promise<FamilyPortalAccessRow> {
@@ -156,6 +270,54 @@ export const createClientApiService = (apiClient: ApiClient): ClientApiService =
         return response.data;
       }
       return response as FamilyPortalAccessRow;
+    },
+
+    async getClientPortalAccess(clientId: string): Promise<ClientPortalAccess> {
+      const response = await apiClient.get<{ success?: boolean; data?: ClientPortalAccess } | ClientPortalAccess>(
+        `/api/clients/${clientId}/portal-access`
+      );
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as ClientPortalAccess;
+    },
+
+    async updateClientPortalSelfAccess(
+      clientId: string,
+      portalSelfAccessAllowed: boolean
+    ): Promise<ClientPortalAccess> {
+      const response = await apiClient.patch<
+        { success?: boolean; data?: ClientPortalAccess } | ClientPortalAccess
+      >(`/api/clients/${clientId}/portal-access`, { portalSelfAccessAllowed });
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as ClientPortalAccess;
+    },
+
+    async getClientPortalInviteLink(
+      clientId: string
+    ): Promise<{ inviteUrl: string; inviteExpiresAt: string }> {
+      const response = await apiClient.get<
+        | { success?: boolean; data?: { inviteUrl: string; inviteExpiresAt: string } }
+        | { inviteUrl: string; inviteExpiresAt: string }
+      >(`/api/clients/${clientId}/portal-invite-link`);
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as { inviteUrl: string; inviteExpiresAt: string };
+    },
+
+    async inviteClientPortal(clientId: string): Promise<void> {
+      await apiClient.post(`/api/clients/${clientId}/portal-invite`);
+    },
+
+    async revokeClientPortal(clientId: string, reason: string): Promise<void> {
+      await apiClient.post(`/api/clients/${clientId}/portal-revoke`, { reason });
+    },
+
+    async suspendClientPortal(clientId: string, reason: string): Promise<void> {
+      await apiClient.post(`/api/clients/${clientId}/portal-suspend`, { reason });
     },
   };
 };

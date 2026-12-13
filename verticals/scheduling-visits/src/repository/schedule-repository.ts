@@ -474,10 +474,42 @@ export class ScheduleRepository {
         c.last_name as client_last_name,
         c.primary_phone as client_phone,
         cg.first_name as caregiver_first_name,
-        cg.last_name as caregiver_last_name
+        cg.last_name as caregiver_last_name,
+        last_cg.last_caregiver_id,
+        last_cg.last_caregiver_first_name,
+        last_cg.last_caregiver_last_name
       FROM visits v
       LEFT JOIN clients c ON v.client_id = c.id
       LEFT JOIN caregivers cg ON v.assigned_caregiver_id = cg.id
+      LEFT JOIN LATERAL (
+        SELECT
+          lcg.id AS last_caregiver_id,
+          lcg.first_name AS last_caregiver_first_name,
+          lcg.last_name AS last_caregiver_last_name
+        FROM (
+          SELECT pv.assigned_caregiver_id AS caregiver_id, 1 AS priority, pv.scheduled_date AS sort_date
+          FROM visits pv
+          WHERE pv.client_id = v.client_id
+            AND pv.organization_id = v.organization_id
+            AND pv.assigned_caregiver_id IS NOT NULL
+            AND pv.deleted_at IS NULL
+            AND pv.status NOT IN ('CANCELLED', 'NO_SHOW_CAREGIVER')
+            AND pv.id <> v.id
+          UNION ALL
+          SELECT (sp.preferred_caregivers->>0)::uuid AS caregiver_id, 2 AS priority, sp.updated_at::date AS sort_date
+          FROM service_patterns sp
+          WHERE sp.client_id = v.client_id
+            AND sp.organization_id = v.organization_id
+            AND sp.deleted_at IS NULL
+            AND jsonb_typeof(sp.preferred_caregivers) = 'array'
+            AND jsonb_array_length(sp.preferred_caregivers) > 0
+            AND (sp.preferred_caregivers->>0) ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+        ) hist
+        JOIN caregivers lcg ON lcg.id = hist.caregiver_id AND lcg.deleted_at IS NULL
+        WHERE v.assigned_caregiver_id IS NULL
+        ORDER BY hist.priority ASC, hist.sort_date DESC
+        LIMIT 1
+      ) last_cg ON true
       WHERE v.organization_id = $1
         AND v.scheduled_date >= $2
         AND v.scheduled_date <= $3
@@ -493,12 +525,22 @@ export class ScheduleRepository {
     query += ` ORDER BY v.scheduled_date ASC, v.scheduled_start_time ASC`;
 
     const result = await this.pool.query(query, values);
-    return result.rows.map(row => ({
-      ...this.mapRowToVisit(row),
-      clientFirstName: row.client_first_name,
-      clientLastName: row.client_last_name,
-      clientPhone: row.client_phone, // Already parsed by PostgreSQL JSONB type
-    }));
+    return result.rows.map(row => {
+      const lastFirst = typeof row.last_caregiver_first_name === 'string' ? row.last_caregiver_first_name.trim() : '';
+      const lastLast = typeof row.last_caregiver_last_name === 'string' ? row.last_caregiver_last_name.trim() : '';
+      let lastCaregiverName: string | undefined;
+      if (lastFirst) {
+        lastCaregiverName = lastLast ? `${lastFirst} ${lastLast.charAt(0)}.` : lastFirst;
+      }
+      return {
+        ...this.mapRowToVisit(row),
+        clientFirstName: row.client_first_name,
+        clientLastName: row.client_last_name,
+        clientPhone: row.client_phone, // Already parsed by PostgreSQL JSONB type
+        ...(row.last_caregiver_id ? { lastCaregiverId: row.last_caregiver_id as string } : {}),
+        ...(lastCaregiverName ? { lastCaregiverName } : {}),
+      };
+    });
   }
 
   async getUnassignedVisits(
@@ -569,6 +611,140 @@ export class ScheduleRepository {
   }
 
   /**
+   * Get visit history for a specific client (paginated, no date range limit)
+   * 
+   * Used for client profile visit history card - returns minimum necessary fields
+   * for billing reference and audit trail, sorted by most recent first.
+   * 
+   * @param clientId - ID of the client
+   * @param organizationId - Organization ID for security scoping
+   * @param branchIds - Optional branch IDs for branch-level scoping
+   * @param pagination - Pagination parameters
+   * @param status - Optional exact visit status filter
+   * @returns Paginated result with visit history
+   */
+  async getClientVisitHistory(
+    clientId: UUID,
+    organizationId: UUID,
+    branchIds?: UUID[],
+    pagination?: PaginationParams,
+    status?: string
+  ): Promise<PaginatedResult<VisitWithClient>> {
+    const limit = pagination?.limit ?? 20;
+    const page = pagination?.page ?? 1;
+    const offset = (page - 1) * limit;
+
+    // Build WHERE conditions
+    const conditions: string[] = [
+      'v.client_id = $1',
+      'v.organization_id = $2',
+      'v.deleted_at IS NULL',
+    ];
+    const values: unknown[] = [clientId, organizationId];
+    let paramCount = 3;
+
+    if (branchIds && branchIds.length > 0) {
+      conditions.push(`v.branch_id = ANY($${paramCount})`);
+      values.push(branchIds);
+      paramCount++;
+    }
+
+    if (status) {
+      conditions.push(`v.status = $${paramCount}`);
+      values.push(status);
+      paramCount++;
+    }
+
+    const whereClause = conditions.join(' AND ');
+
+    // Count total matching visits
+    const countQuery = `SELECT COUNT(*) FROM visits v WHERE ${whereClause}`;
+    const countResult = await this.pool.query(countQuery, values);
+    const total = parseInt(countResult.rows[0].count, 10);
+
+    // Fetch paginated results with caregiver info
+    // Return minimum necessary fields: no internal_notes, risk_flags, or caregiver_instructions
+    const dataQuery = `
+      SELECT 
+        v.id,
+        v.organization_id,
+        v.branch_id,
+        v.client_id,
+        v.visit_number,
+        v.visit_type,
+        v.service_type_id,
+        v.service_type_name,
+        to_char(v.scheduled_date, 'YYYY-MM-DD') AS scheduled_date,
+        to_char(v.scheduled_start_time, 'HH24:MI:SS') AS scheduled_start_time,
+        to_char(v.scheduled_end_time, 'HH24:MI:SS') AS scheduled_end_time,
+        v.scheduled_duration,
+        v.timezone,
+        v.actual_start_time,
+        v.actual_end_time,
+        v.actual_duration,
+        v.assigned_caregiver_id,
+        v.status,
+        v.status_history,
+        v.created_at,
+        v.updated_at,
+        cg.first_name as caregiver_first_name,
+        cg.last_name as caregiver_last_name
+      FROM visits v
+      LEFT JOIN caregivers cg ON v.assigned_caregiver_id = cg.id
+      WHERE ${whereClause}
+      ORDER BY v.scheduled_date DESC, v.scheduled_start_time DESC
+      LIMIT $${paramCount} OFFSET $${paramCount + 1}
+    `;
+    values.push(limit, offset);
+
+    const result = await this.pool.query(dataQuery, values);
+    
+    // Map to VisitWithClient but only include the fields we selected
+    const items = result.rows.map(row => ({
+      id: row.id,
+      organizationId: row.organization_id,
+      branchId: row.branch_id,
+      clientId: row.client_id,
+      visitNumber: row.visit_number,
+      visitType: row.visit_type,
+      serviceTypeId: row.service_type_id,
+      serviceTypeName: row.service_type_name,
+      scheduledDate: row.scheduled_date,
+      scheduledStartTime: row.scheduled_start_time,
+      scheduledEndTime: row.scheduled_end_time,
+      scheduledDuration: row.scheduled_duration,
+      timezone: row.timezone,
+      actualStartTime: row.actual_start_time,
+      actualEndTime: row.actual_end_time,
+      actualDuration: row.actual_duration,
+      assignedCaregiverId: row.assigned_caregiver_id,
+      status: row.status,
+      // Minimum necessary: drop changedBy (user id), reason and notes (free text)
+      statusHistory: (Array.isArray(row.status_history) ? row.status_history : []).map(
+        (h: { id?: string; fromStatus?: string | null; toStatus?: string; timestamp?: string; automatic?: boolean }) => ({
+          id: h.id,
+          fromStatus: h.fromStatus ?? null,
+          toStatus: h.toStatus,
+          timestamp: h.timestamp,
+          automatic: h.automatic ?? false,
+        })
+      ),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      caregiverFirstName: row.caregiver_first_name,
+      caregiverLastName: row.caregiver_last_name,
+    } as VisitWithClient));
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  /**
    * Helper methods
    */
 
@@ -590,6 +766,12 @@ export class ScheduleRepository {
     return row as ServicePattern;
   }
 
+  private toDateOnlyString(val: unknown): string {
+    if (typeof val === 'string') return val.slice(0, 10);
+    if (val instanceof Date && !Number.isNaN(val.getTime())) return val.toISOString().slice(0, 10);
+    return String(val ?? '').slice(0, 10);
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private mapRowToVisit(row: any): Visit {
     return {
@@ -603,7 +785,7 @@ export class ScheduleRepository {
       visitType: row.visit_type,
       serviceTypeId: row.service_type_id,
       serviceTypeName: row.service_type_name,
-      scheduledDate: row.scheduled_date,
+      scheduledDate: this.toDateOnlyString(row.scheduled_date),
       scheduledStartTime: row.scheduled_start_time,
       scheduledEndTime: row.scheduled_end_time,
       scheduledDuration: row.scheduled_duration,

@@ -11,11 +11,18 @@ import {
   PaginatedResult,
   GeocodingService,
   ClientStatus as CoreClientStatus,
+  ADMIN_ROLES,
 } from '@folkcare/core';
 import { getPermissionService } from '@folkcare/core';
 import { getCacheService } from '@folkcare/core/service/cache.service';
 import { CacheKeys, CacheTTL } from '@folkcare/core/constants/cache-keys';
-import { Client, CreateClientInput, UpdateClientInput, ClientSearchFilters } from '../types/client';
+import {
+  Client,
+  CreateClientInput,
+  UpdateClientInput,
+  ClientSearchFilters,
+  MANUALLY_SELECTABLE_CLIENT_STATUSES,
+} from '../types/client';
 import { ClientRepository } from '../repository/client-repository';
 import { ClientValidator } from '../validation/client-validator';
 import type { ClientAuditService, AuditQuery, AuditReport } from './client-audit-service';
@@ -115,7 +122,7 @@ export class ClientService {
             geocodingFailed: false
           };
         } else {
-          console.warn(`Failed to geocode address for new client: ${input.primaryAddress.line1}`);
+          console.warn('Failed to geocode address for new client');
           geocodingData = {
             geocodingFailed: true
           };
@@ -160,9 +167,45 @@ export class ClientService {
     if (input.primaryPhone !== undefined) client.primaryPhone = input.primaryPhone;
     if (input.email !== undefined) client.email = input.email;
     if (input.referralSource !== undefined) client.referralSource = input.referralSource;
+    if (input.primaryPhysician !== undefined) client.primaryPhysician = input.primaryPhysician;
+    if (input.insurance !== undefined) client.insurance = input.insurance;
+    if (input.authorizationInfo !== undefined) client.authorizationInfo = input.authorizationInfo;
+    if (input.assessmentData !== undefined) client.assessmentData = input.assessmentData;
+    if (input.carePlanSummary !== undefined) client.carePlanSummary = input.carePlanSummary;
+    if (input.visitSchedule !== undefined) client.visitSchedule = input.visitSchedule;
+    if (input.noKnownAllergies === true) {
+      client.noKnownAllergies = true;
+      client.allergies = [];
+    } else {
+      if (input.allergies !== undefined) client.allergies = input.allergies;
+      if (input.noKnownAllergies !== undefined) client.noKnownAllergies = input.noKnownAllergies;
+    }
 
     // Create in database
     const created = await this.repository.create(client, context);
+
+    // Persist consents & signature if provided (Lane B1 compliance)
+    if (input.consents !== undefined && created.id) {
+      created.consents = await this.repository.upsertConsents(
+        created.id,
+        created.organizationId,
+        input.consents,
+        context.userId
+      );
+      if (this.auditService) {
+        try {
+          await this.auditService.logAccess({
+            clientId: created.id,
+            accessedBy: context.userId,
+            accessType: 'UPDATE',
+            accessTimestamp: new Date(),
+            accessReason: 'Client intake consents recorded',
+          });
+        } catch (error) {
+          console.error('Failed to write consent audit log:', error);
+        }
+      }
+    }
 
     // Invalidate organization's client list cache
     if (created.id) {
@@ -187,6 +230,7 @@ export class ClientService {
    */
   async getClientById(id: string, context: UserContext, skipAuditLog = false): Promise<Client> {
     this.permissionService.requirePermission(context, 'clients:read');
+    this.enforceClientSelfScope(id, context);
 
     const cache = getCacheService();
     const client = await cache.getOrSet(
@@ -196,6 +240,7 @@ export class ClientService {
         if (!result) {
           throw new NotFoundError(`Client not found: ${id}`);
         }
+        result.consents = await this.repository.getConsentsByClientId?.(id);
         return result;
       },
       CacheTTL.MEDIUM
@@ -231,6 +276,14 @@ export class ClientService {
     context: UserContext
   ): Promise<Client> {
     this.permissionService.requirePermission(context, 'clients:read');
+    if (this.isClientSelfScoped(context)) {
+      // Lookup by client number can't be proven in-scope before the read; resolve then compare.
+      const own = await this.getClientById(context.directClientId ?? '', context);
+      if (own.clientNumber !== clientNumber) {
+        throw new NotFoundError(`Client not found: ${clientNumber}`);
+      }
+      return own;
+    }
 
     const effectiveOrgId =
       !context.roles.includes('SUPER_ADMIN') && context.organizationId
@@ -272,6 +325,17 @@ export class ClientService {
     // Verify client exists (internal existence check, not a PHI read — skip audit log)
     const existing = await this.getClientById(id, context, true);
 
+    // Defense-in-depth: only administrators can manually change client status.
+    // Non-admins (e.g. COORDINATOR) may only trigger the intake auto-promotion (PENDING_INTAKE -> ACTIVE).
+    if (updates.status !== undefined && updates.status !== existing.status) {
+      const isAdmin = context.roles.some((r) => (ADMIN_ROLES as readonly string[]).includes(r));
+      const isIntakeAutoPromotion =
+        existing.status === 'PENDING_INTAKE' && updates.status === 'ACTIVE';
+      if (!isAdmin && !isIntakeAutoPromotion) {
+        throw new PermissionError('Only administrators can manually update client status');
+      }
+    }
+
     // Validate updates
     const validation = this.validator.validateUpdate(updates);
     if (!validation.success) {
@@ -294,7 +358,7 @@ export class ClientService {
           (updates as Partial<Client>).geocodedAt = new Date();
           (updates as Partial<Client>).geocodingFailed = false;
         } else {
-          console.warn(`Failed to geocode updated address for client ${id}: ${updates.primaryAddress.line1}`);
+          console.warn(`Failed to geocode updated address for client ${id}`);
           (updates as Partial<Client>).geocodingFailed = true;
         }
       } catch (error) {
@@ -303,8 +367,49 @@ export class ClientService {
       }
     }
 
-    // Apply updates
-    const updated = await this.repository.update(id, updates, context);
+    // Apply updates (consents are stored in client_consents, not clients table)
+    const { consents, ...rawClientUpdates } = updates;
+    const clientUpdates: Partial<Client> = { ...rawClientUpdates };
+    if (rawClientUpdates.noKnownAllergies === true) {
+      clientUpdates.allergies = [];
+    } else if (
+      rawClientUpdates.allergies &&
+      rawClientUpdates.allergies.length > 0 &&
+      rawClientUpdates.noKnownAllergies === undefined
+    ) {
+      clientUpdates.noKnownAllergies = false;
+    }
+    if (clientUpdates.noKnownAllergies !== undefined) {
+      clientUpdates.customFields = {
+        ...existing.customFields,
+        noKnownAllergies: clientUpdates.noKnownAllergies,
+      };
+    }
+    const updated = await this.repository.update(id, clientUpdates, context);
+
+    if (consents !== undefined) {
+      updated.consents = await this.repository.upsertConsents(
+        id,
+        existing.organizationId,
+        consents,
+        context.userId
+      );
+      if (this.auditService) {
+        try {
+          await this.auditService.logAccess({
+            clientId: id,
+            accessedBy: context.userId,
+            accessType: 'UPDATE',
+            accessTimestamp: new Date(),
+            accessReason: 'Client intake consents recorded',
+          });
+        } catch (error) {
+          console.error('Failed to write consent audit log:', error);
+        }
+      }
+    } else {
+      updated.consents = await this.repository.getConsentsByClientId?.(id);
+    }
 
     if (
       updates.status &&
@@ -322,6 +427,7 @@ export class ClientService {
     // Invalidate cache
     const cache = getCacheService();
     await cache.delPattern(CacheKeys.patterns.client(id));
+    await cache.del(CacheKeys.clientsByOrganization(existing.organizationId));
 
     return updated;
   }
@@ -364,6 +470,18 @@ export class ClientService {
   ): Promise<PaginatedResult<Client>> {
     this.permissionService.requirePermission(context, 'clients:read');
 
+    if (this.isClientSelfScoped(context)) {
+      // CLIENT users never run org-wide searches: return only their own record.
+      const own = await this.getClientById(context.directClientId ?? '', context);
+      return {
+        items: [own],
+        total: 1,
+        page: pagination.page,
+        limit: pagination.limit,
+        totalPages: 1,
+      };
+    }
+
     // Apply organizational scope to filters
     if (!context.roles.includes('SUPER_ADMIN')) {
       // Only apply organizationId filter if the user has an organization assigned
@@ -403,6 +521,9 @@ export class ClientService {
     activeOnly: boolean = true
   ): Promise<Client[]> {
     this.permissionService.requirePermission(context, 'clients:read');
+    if (this.isClientSelfScoped(context)) {
+      throw new PermissionError('Client portal users cannot list clients by branch');
+    }
 
     // Check branch access
     if (
@@ -537,16 +658,43 @@ export class ClientService {
     context: UserContext,
     reason?: string
   ): Promise<Client> {
+    const isAdmin = context.roles.some((r) => (ADMIN_ROLES as readonly string[]).includes(r));
+    if (!isAdmin) {
+      throw new PermissionError('Only administrators can manually update client status');
+    }
+
+    if (
+      typeof status !== 'string' ||
+      !(MANUALLY_SELECTABLE_CLIENT_STATUSES as readonly string[]).includes(status)
+    ) {
+      throw new ValidationError(
+        `Invalid client status. Allowed values: ${MANUALLY_SELECTABLE_CLIENT_STATUSES.join(', ')}`
+      );
+    }
+
+    let trimmedReason: string | undefined;
+    if (reason !== undefined) {
+      if (typeof reason !== 'string') {
+        throw new ValidationError('Reason must be a string');
+      }
+      trimmedReason = reason.trim();
+      if (trimmedReason.length > 500) {
+        throw new ValidationError('Reason must be 500 characters or fewer');
+      }
+    }
+
     // Internal existence check feeding a mutation, not a standalone PHI read — skip audit log
     const client = await this.getClientById(clientId, context, true);
 
     const updates: UpdateClientInput = { status };
 
     if (status === 'DISCHARGED') {
-      if (reason !== undefined) {
-        updates.notes = `${client.notes || ''}\n\nDischarged: ${reason}`;
-      } else if (client.notes !== undefined) {
-        updates.notes = client.notes;
+      updates.dischargeDate = new Date();
+      if (trimmedReason) {
+        updates.dischargeReason = trimmedReason;
+        updates.notes = client.notes
+          ? `${client.notes}\n\nDischarged: ${trimmedReason}`
+          : `Discharged: ${trimmedReason}`;
       }
     }
 
@@ -648,6 +796,27 @@ export class ClientService {
   /**
    * Check organizational access
    */
+  /**
+   * A user whose ONLY role is CLIENT is a self-service portal user and may see
+   * nothing but the client record linked to them (HIPAA minimum necessary).
+   */
+  private isClientSelfScoped(context: UserContext): boolean {
+    return context.roles.includes('CLIENT') && context.roles.every((r) => r === 'CLIENT');
+  }
+
+  /**
+   * Fail closed: a self-scoped user without a directClientId, or asking for any
+   * other client id, gets 404 (indistinguishable from a nonexistent record).
+   */
+  private enforceClientSelfScope(clientId: string, context: UserContext): void {
+    if (!this.isClientSelfScoped(context)) {
+      return;
+    }
+    if (context.directClientId === undefined || context.directClientId === '' || context.directClientId !== clientId) {
+      throw new NotFoundError(`Client not found: ${clientId}`);
+    }
+  }
+
   private checkOrganizationalAccess(
     client: Client,
     context: UserContext

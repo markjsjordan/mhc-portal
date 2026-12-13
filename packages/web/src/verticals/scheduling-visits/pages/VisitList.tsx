@@ -1,5 +1,6 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { toDateKey } from '@/core/utils';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
   Grid,
@@ -17,7 +18,7 @@ import {
   Zap,
   Plus,
   ChevronDown,
-  Repeat,
+  UserX,
 } from 'lucide-react';
 import { LoadingSpinner, EmptyState, ErrorMessage } from '@/core/components';
 import { Button } from '@/components/ui/button.js';
@@ -35,12 +36,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select.js';
-import { CreateVisitModal } from '@/core/components/forms/CreateVisitModal';
-import { useVisits } from '../hooks/useVisits';
-import { VisitCard, SummaryCard, VisitFilters } from '../components';
+
+import { useVisits, useCaregiverAvailability } from '../hooks/useVisits';
+import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
+import {
+  VisitCard,
+  SummaryCard,
+  VisitFilters,
+  AssignCaregiverDrawer,
+  MatchAssignCaregiverModal,
+  type AssignableCaregiver,
+} from '../components';
 import { VISIT_TYPES } from '../config/visitTypeConfig';
 import type { VisitSearchFilters, Visit, VisitType } from '../types';
-import { VISIT_STATUS_LABELS, VISIT_TYPE_LABELS } from '../types';
+import { VISIT_STATUS_LABELS, VISIT_TYPE_LABELS, isVisitUnassigned } from '../types';
 
 const getDefaultFilters = (): VisitSearchFilters => ({
   dateFrom: new Date(),
@@ -67,7 +76,7 @@ const matchesSummaryFilter = (
     );
   }
   if (activeSummaryFilter === 'unassigned') {
-    return v.status === 'UNASSIGNED' || !v.assignedCaregiverId;
+    return isVisitUnassigned(v);
   }
   if (activeSummaryFilter === 'completed') {
     return v.status === 'COMPLETED';
@@ -96,14 +105,41 @@ export const VisitList: React.FC = () => {
   const [pageSize, setPageSize] = useState(25);
 
   // Visit creation modal state
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [selectedVisitType, setSelectedVisitType] = useState<VisitType>('REGULAR');
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [assignDrawerVisit, setAssignDrawerVisit] = useState<Visit | null>(null);
+
+  const { data: caregiversResult } = useCaregivers({}, 1, 100);
+  const assignDate = useMemo(
+    () => (assignDrawerVisit ? new Date(assignDrawerVisit.scheduledDate) : new Date()),
+    [assignDrawerVisit]
+  );
+  const { data: caregiverAvailability } = useCaregiverAvailability(assignDate);
+  const assignableCaregivers: AssignableCaregiver[] = useMemo(() => {
+    const availIds =
+      caregiverAvailability && caregiverAvailability.length > 0
+        ? new Set(caregiverAvailability.map((c) => c.caregiver_id))
+        : null;
+    return (caregiversResult?.items ?? []).map((cg) => ({
+      id: cg.id,
+      name: `${cg.firstName} ${cg.lastName}`,
+      role: cg.role,
+      availableToday: availIds === null || availIds.has(cg.id),
+    }));
+  }, [caregiversResult, caregiverAvailability]);
+
+  // Assign caregiver modal state (opened from continuity hint chip)
+  const [assigningVisit, setAssigningVisit] = useState<{
+    visit: Visit;
+    caregiverId?: string;
+  } | null>(null);
+
+  const location = useLocation();
+  const navigate = useNavigate();
   const handleOpenCreateModal = (type: VisitType = 'REGULAR') => {
-    setSelectedVisitType(type);
-    setIsCreateModalOpen(true);
     setIsDropdownOpen(false);
+    const returnTo = location.pathname.startsWith('/scheduling') ? '/scheduling' : '/visits';
+    Promise.resolve(navigate(`/visits/new?visitType=${encodeURIComponent(type)}&returnTo=${encodeURIComponent(returnTo)}`)).catch(() => {});
   };
 
   // Search state with 300ms debounce
@@ -120,8 +156,44 @@ export const VisitList: React.FC = () => {
   // Advanced dropdown filters
   const [advancedFilters, setAdvancedFilters] = useState<VisitSearchFilters>({});
 
-  // Summary card active filter
-  const [activeSummaryFilter, setActiveSummaryFilter] = useState<SummaryFilterType | null>(null);
+  // Summary card active filter (synced with URL query params ?filter=unassigned or ?unassigned=true)
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeSummaryFilter, setActiveSummaryFilterState] = useState<SummaryFilterType | null>(
+    () => {
+      const filterParam = searchParams.get('filter');
+      if (filterParam === 'unassigned' || searchParams.get('unassigned') === 'true') {
+        return 'unassigned';
+      }
+      if (filterParam === 'today' || filterParam === 'upcoming' || filterParam === 'completed') {
+        return filterParam;
+      }
+      return null;
+    }
+  );
+
+  const setActiveSummaryFilter = useCallback(
+    (next: SummaryFilterType | null) => {
+      setActiveSummaryFilterState(next);
+      setSearchParams(
+        (prev) => {
+          const updated = new URLSearchParams(prev);
+          if (next === 'unassigned') {
+            updated.set('filter', 'unassigned');
+            updated.delete('unassigned');
+          } else if (next) {
+            updated.set('filter', next);
+            updated.delete('unassigned');
+          } else {
+            updated.delete('filter');
+            updated.delete('unassigned');
+          }
+          return updated;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
 
   // Backend query (gets default 30-day window)
   const [queryFilters] = useState<VisitSearchFilters>(getDefaultFilters);
@@ -130,8 +202,11 @@ export const VisitList: React.FC = () => {
   const visitList: Visit[] = useMemo(() => visits ?? [], [visits]);
   const totalVisits = visitList.length;
 
-  // Compute today's date string YYYY-MM-DD
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0]!, []);
+  // Compute today's date string YYYY-MM-DD in local calendar time
+  const todayStr = useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }, []);
 
   // Compute summary metrics across all visits
   const metrics = useMemo(() => {
@@ -140,28 +215,20 @@ export const VisitList: React.FC = () => {
     let unassignedCount = 0;
     let completedCount = 0;
 
-    const now = new Date();
-
     for (const v of visitList) {
-      const scheduledDateStr =
-        v.scheduledDate instanceof Date
-          ? v.scheduledDate.toISOString().split('T')[0]!
-          : String(v.scheduledDate).split('T')[0]!;
-
-      const scheduledDateObj =
-        v.scheduledDate instanceof Date ? v.scheduledDate : new Date(v.scheduledDate);
+      const scheduledDateStr = toDateKey(v.scheduledDate);
 
       if (scheduledDateStr === todayStr) {
         todayCount++;
       }
       if (
-        scheduledDateObj >= now &&
+        scheduledDateStr >= todayStr &&
         v.status !== 'COMPLETED' &&
         v.status !== 'CANCELLED'
       ) {
         upcomingCount++;
       }
-      if (v.status === 'UNASSIGNED' || !v.assignedCaregiverId) {
+      if (isVisitUnassigned(v)) {
         unassignedCount++;
       }
       if (v.status === 'COMPLETED') {
@@ -193,7 +260,14 @@ export const VisitList: React.FC = () => {
 
       // 3. Status Filter
       if (advancedFilters.status && advancedFilters.status.length > 0) {
-        if (!advancedFilters.status.includes(v.status)) return false;
+        const matchesStatus = advancedFilters.status.some((st) =>
+          st === 'UNASSIGNED' ? isVisitUnassigned(v) : v.status === st
+        );
+        if (!matchesStatus) return false;
+      }
+
+      if (advancedFilters.isUnassigned) {
+        if (!isVisitUnassigned(v)) return false;
       }
 
       // 4. Visit Type Filter
@@ -364,24 +438,6 @@ export const VisitList: React.FC = () => {
             </PopoverContent>
           </Popover>
 
-          <Link to="/scheduling/patterns">
-            <Button
-              variant="outline"
-              size="sm"
-            >
-              <Repeat className="h-4 w-4 mr-2 text-gray-600" />
-              Recurring Patterns
-            </Button>
-          </Link>
-          <Link to="/scheduling/builder">
-            <Button
-              variant="outline"
-              size="sm"
-            >
-              <Calendar className="h-4 w-4 mr-2 text-gray-600" />
-              Schedule Builder
-            </Button>
-          </Link>
           <div className="flex border border-input rounded-md overflow-hidden">
             <Button
               variant={viewMode === 'grid' ? 'secondary' : 'ghost'}
@@ -436,6 +492,7 @@ export const VisitList: React.FC = () => {
             icon={<AlertCircle className="h-5 w-5" />}
             color="yellow"
             subtitle="Needs caregiver"
+            dataTestId="summary-card-unassigned"
             isActive={activeSummaryFilter === 'unassigned'}
             onClick={() =>
               setActiveSummaryFilter(activeSummaryFilter === 'unassigned' ? null : 'unassigned')
@@ -482,6 +539,24 @@ export const VisitList: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 self-end sm:self-auto">
+            <Button
+              type="button"
+              variant={activeSummaryFilter === 'unassigned' ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() =>
+                setActiveSummaryFilter(activeSummaryFilter === 'unassigned' ? null : 'unassigned')
+              }
+              aria-pressed={activeSummaryFilter === 'unassigned'}
+              data-testid="unassigned-visits-filter-toggle"
+              className="gap-1.5"
+            >
+              <UserX className="w-4 h-4 text-amber-600" />
+              <span>Unassigned</span>
+              <span className="ml-0.5 px-1.5 py-0.2 text-xs rounded-full bg-amber-100 text-amber-800 font-semibold">
+                {metrics.unassignedCount}
+              </span>
+            </Button>
+
             <VisitFilters
               filters={advancedFilters}
               onFiltersChange={setAdvancedFilters}
@@ -661,6 +736,10 @@ export const VisitList: React.FC = () => {
                 key={visit.id}
                 visit={visit}
                 compact={viewMode === 'list'}
+                onAssignCaregiver={setAssignDrawerVisit}
+                onLastCaregiverClick={(v, caregiverId) =>
+                  setAssigningVisit({ visit: v, caregiverId })
+                }
               />
             ))}
           </div>
@@ -758,14 +837,49 @@ export const VisitList: React.FC = () => {
         </>
       )}
 
-      <CreateVisitModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        initialVisitType={selectedVisitType}
-        onSuccess={() => {
+      <AssignCaregiverDrawer
+        open={assignDrawerVisit !== null}
+        visit={
+          assignDrawerVisit
+            ? {
+                id: assignDrawerVisit.id,
+                clientName:
+                  assignDrawerVisit.clientFirstName && assignDrawerVisit.clientLastName
+                    ? `${assignDrawerVisit.clientFirstName} ${assignDrawerVisit.clientLastName}`
+                    : 'Client',
+                scheduledDate:
+                  typeof assignDrawerVisit.scheduledDate === 'string'
+                    ? assignDrawerVisit.scheduledDate.split('T')[0]
+                    : assignDrawerVisit.scheduledDate.toISOString().split('T')[0],
+                startTime: assignDrawerVisit.scheduledStartTime,
+                endTime: assignDrawerVisit.scheduledEndTime,
+              }
+            : null
+        }
+        caregivers={assignableCaregivers}
+        onClose={() => setAssignDrawerVisit(null)}
+        onAssigned={() => {
           void refetch();
         }}
       />
+
+      {assigningVisit && (
+        <MatchAssignCaregiverModal
+          visit={assigningVisit.visit}
+          clientName={
+            assigningVisit.visit.clientFirstName && assigningVisit.visit.clientLastName
+              ? `${assigningVisit.visit.clientFirstName} ${assigningVisit.visit.clientLastName}`
+              : undefined
+          }
+          isOpen={true}
+          preselectedCaregiverId={assigningVisit.caregiverId}
+          onClose={() => setAssigningVisit(null)}
+          onAssigned={() => {
+            setAssigningVisit(null);
+            void refetch();
+          }}
+        />
+      )}
     </div>
   );
 };

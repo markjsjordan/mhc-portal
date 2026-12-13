@@ -3,7 +3,14 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import { toast } from 'sonner';
 import { useApiClient } from '@/core/hooks';
 import { createClientApiService } from '../services/client-api';
-import type { ClientSearchFilters, CreateClientInput, UpdateClientInput } from '../types';
+import type {
+  ClientSearchFilters,
+  CreateClientInput,
+  UpdateClientInput,
+  ManualClientStatus,
+  CreateFamilyMemberInput,
+  UpdateFamilyMemberInput,
+} from '../types';
 import type { SearchParams } from '@/core/types';
 
 export const useClientApi = () => {
@@ -65,6 +72,55 @@ export const useUpdateClient = () => {
   });
 };
 
+const MANUAL_STATUS_LABELS: Record<ManualClientStatus, string> = {
+  ACTIVE: 'Active',
+  INACTIVE: 'Inactive',
+  ON_HOLD: 'On Hold',
+  DISCHARGED: 'Discharged',
+  DECEASED: 'Deceased',
+};
+
+export const useUpdateClientStatus = () => {
+  const clientApi = useClientApi();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      status,
+      reason,
+    }: {
+      id: string;
+      status: ManualClientStatus;
+      reason?: string;
+    }) => {
+      const trimmedReason = reason?.trim();
+      return clientApi.updateClientStatus(id, {
+        status,
+        ...(trimmedReason ? { reason: trimmedReason } : {}),
+      });
+    },
+    onSuccess: (data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['clients'] });
+      void queryClient.invalidateQueries({ queryKey: ['clients', data.id] });
+
+      const statusLabel = MANUAL_STATUS_LABELS[variables.status];
+      if (variables.status === 'DISCHARGED' || variables.status === 'DECEASED') {
+        void queryClient.invalidateQueries({ queryKey: ['client-portal-access', data.id] });
+        void queryClient.invalidateQueries({ queryKey: ['family-portal-access', data.id] });
+        toast.success(
+          `Client status updated to ${statusLabel}. Client and family portal access has been revoked.`
+        );
+      } else {
+        toast.success(`Client status updated to ${statusLabel}.`);
+      }
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to update client status');
+    },
+  });
+};
+
 export const useDeleteClient = () => {
   const clientApi = useClientApi();
   const queryClient = useQueryClient();
@@ -115,10 +171,17 @@ export const useInviteFamilyPortal = (clientId: string | undefined) => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (familyMemberId: string) => clientApi.inviteFamilyPortal(familyMemberId),
-    onSuccess: () => {
+    mutationFn: (input: string | { familyMemberId: string; sendEmail?: boolean }) => {
+      const familyMemberId = typeof input === 'string' ? input : input.familyMemberId;
+      const options = typeof input === 'string' ? undefined : { sendEmail: input.sendEmail };
+      return clientApi.inviteFamilyPortal(familyMemberId, options);
+    },
+    onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['family-portal-access', clientId] });
-      toast.success('Invitation sent successfully');
+      const sendEmail = typeof variables === 'string' ? true : variables.sendEmail !== false;
+      if (sendEmail) {
+        toast.success('Invitation sent successfully');
+      }
     },
     onError: (error: Error) => {
       toast.error(error.message || 'Failed to send invitation');
@@ -139,6 +202,136 @@ export const useRevokeFamilyPortal = (clientId: string | undefined) => {
     },
     onError: (error: Error) => {
       toast.error(error.message || 'Failed to revoke portal access');
+    },
+  });
+};
+
+export const useCreateFamilyMember = (clientId: string | undefined) => {
+  const clientApi = useClientApi();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: CreateFamilyMemberInput) => clientApi.createFamilyMember(clientId!, input),
+    onSuccess: (data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['family-portal-access', clientId] });
+      if (variables.inviteNow) {
+        if (data.emailSent === false) {
+          toast.warning(
+            data.emailError
+              ? `Family member added, but invitation email failed: ${data.emailError}`
+              : 'Family member added, but invitation email could not be sent'
+          );
+        } else {
+          toast.success('Family member added and portal invitation sent');
+        }
+      } else {
+        toast.success('Family member added');
+      }
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to add family member');
+    },
+  });
+};
+
+export const useUpdateFamilyMember = (clientId: string | undefined) => {
+  const clientApi = useClientApi();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ familyMemberId, input }: { familyMemberId: string; input: UpdateFamilyMemberInput }) =>
+      clientApi.updateFamilyMember(familyMemberId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['family-portal-access', clientId] });
+      toast.success('Family member updated');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to update family member');
+    },
+  });
+};
+
+export const useDeleteFamilyMember = (clientId: string | undefined) => {
+  const clientApi = useClientApi();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (familyMemberId: string) => clientApi.deleteFamilyMember(familyMemberId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['family-portal-access', clientId] });
+      toast.success('Family member removed');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to remove family member');
+    },
+  });
+};
+
+export const useClientPortalAccess = (clientId: string | undefined, enabled = true) => {
+  const clientApi = useClientApi();
+
+  return useQuery({
+    queryKey: ['client-portal-access', clientId],
+    queryFn: () => clientApi.getClientPortalAccess(clientId!),
+    enabled: !!clientId && enabled,
+  });
+};
+
+export const useUpdateClientPortalSelfAccess = (clientId: string | undefined) => {
+  const clientApi = useClientApi();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (portalSelfAccessAllowed: boolean) =>
+      clientApi.updateClientPortalSelfAccess(clientId!, portalSelfAccessAllowed),
+    onSuccess: (_data, allowed) => {
+      void queryClient.invalidateQueries({ queryKey: ['client-portal-access', clientId] });
+      toast.success(
+        allowed ? 'Client self-portal access enabled' : 'Client self-portal access disabled'
+      );
+    },
+  });
+};
+
+export const useGetClientPortalInviteLink = (clientId: string | undefined) => {
+  const clientApi = useClientApi();
+
+  return useMutation({
+    mutationFn: () => clientApi.getClientPortalInviteLink(clientId!),
+  });
+};
+
+export const useInviteClientPortal = (clientId: string | undefined) => {
+  const clientApi = useClientApi();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => clientApi.inviteClientPortal(clientId!),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['client-portal-access', clientId] });
+      toast.success('Invitation sent successfully');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to send invitation');
+    },
+  });
+};
+
+export const useRevokeClientPortal = (clientId: string | undefined) => {
+  const clientApi = useClientApi();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ reason, suspend }: { reason: string; suspend?: boolean }) =>
+      suspend === true
+        ? clientApi.suspendClientPortal(clientId!, reason)
+        : clientApi.revokeClientPortal(clientId!, reason),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['client-portal-access', clientId] });
+      toast.success(variables.suspend === true ? 'Portal access suspended' : 'Portal access revoked');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to update portal access');
     },
   });
 };

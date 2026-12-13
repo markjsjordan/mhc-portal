@@ -13,6 +13,7 @@ vi.mock('@/core/hooks', () => ({
       branchIds: ['branch-1'],
     },
   }),
+  useApiClient: () => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }),
 }));
 
 // Mock hooks from client-demographics
@@ -55,9 +56,9 @@ describe('ClientIntakeWorkflow - Mobile and Responsive Layout', () => {
     expect(mobileStepper).toBeInTheDocument();
 
     // Mobile stepper displays current step and percentage
-    expect(mobileStepper?.textContent).toContain('Step 1 of 7');
+    expect(mobileStepper?.textContent).toContain('Step 1 of 5');
     expect(mobileStepper?.textContent).toContain('Demographics');
-    expect(mobileStepper?.textContent).toContain('14% Complete');
+    expect(mobileStepper?.textContent).toContain('20% Complete');
   });
 
   it('uses responsive layout for form rows to stack on mobile and row on desktop', () => {
@@ -85,7 +86,7 @@ describe('ClientIntakeWorkflow - Mobile and Responsive Layout', () => {
     expect(screen.getByText('Demographics & Contact Information')).toBeInTheDocument();
   });
 
-  it('allows navigation through wizard to Step 7 (Review & Submit)', () => {
+  it('allows navigation through wizard to Step 5 (Review & Submit) without Initial Schedule step', () => {
     const initialData = {
       firstName: 'Jane',
       lastName: 'Doe',
@@ -102,12 +103,10 @@ describe('ClientIntakeWorkflow - Mobile and Responsive Layout', () => {
       visitFrequency: '3xweek' as const,
       visitDuration: 60,
       tasks: ['Bathing assistance', 'Meal preparation'],
-      primaryCaregiver: 'cg-1',
       consents: {
         careAgreement: true,
         hipaa: true,
         financialResponsibility: true,
-        evv: true,
       },
       signature: 'Jane Doe',
     };
@@ -121,23 +120,16 @@ describe('ClientIntakeWorkflow - Mobile and Responsive Layout', () => {
     expect(screen.getByText('Care Assessment')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Next →/i }));
 
-    // Step 3: Care Plan -> Next
+    // Step 3: Care Plan -> Next (directly to Consent, no Initial Schedule step)
     expect(screen.getByText('Care Plan Creation')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Next →/i }));
 
-    // Step 4: Caregivers -> Next
-    expect(screen.getByText('Caregiver Assignment')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Next →/i }));
-
-    // Step 5: Schedule -> Next
-    expect(screen.getByText('Initial Schedule')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Next →/i }));
-
-    // Step 6: Consent -> Next
+    // Step 4: Consent -> Next
+    expect(screen.queryByText('Initial Schedule')).not.toBeInTheDocument();
     expect(screen.getByText('Consent & Signatures')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Next →/i }));
 
-    // Step 7: Review & Submit
+    // Step 5: Review & Submit
     expect(screen.getByText('Review & Submit')).toBeInTheDocument();
 
     // Verify Review summary cards have responsive stacking layout
@@ -157,8 +149,8 @@ describe('ClientIntakeWorkflow - Mobile and Responsive Layout', () => {
     // Verify consent status displays signed badge
     expect(screen.getByText('✓ All Signed')).toBeInTheDocument();
 
-    // Verify primary caregiver displays name
-    expect(screen.getByText('Maria Garcia')).toBeInTheDocument();
+    // Verify Assigned Caregivers section is absent
+    expect(screen.queryByText('Assigned Caregivers')).not.toBeInTheDocument();
 
     // Verify Submit & Create Client button is present and full-width on mobile
     const submitBtn = screen.getByRole('button', { name: /Submit & Create Client/i });
@@ -182,5 +174,53 @@ describe('ClientIntakeWorkflow - Mobile and Responsive Layout', () => {
     // Next button has min height 48px
     const nextBtn = screen.getByRole('button', { name: /Next →/i });
     expect(nextBtn.className).toContain('min-h-[48px]');
+  });
+
+  it('renders Visit Frequency and Visit Duration as free-text inputs and shows entered text on Step 7', () => {
+    const initialData = {
+      firstName: 'Jane',
+      lastName: 'Doe',
+      dateOfBirth: '1980-05-15',
+      address: {
+        line1: '123 Main Street',
+        city: 'Austin',
+        state: 'TX',
+        postalCode: '78701',
+      },
+      consents: {
+        careAgreement: true,
+        hipaa: true,
+        financialResponsibility: true,
+      },
+      signature: 'Jane Doe',
+    };
+
+    renderWorkflow({ initialData });
+
+    // Advance Step 1 -> Step 2 -> Step 3
+    fireEvent.click(screen.getByRole('button', { name: /Next →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next →/i }));
+    expect(screen.getByText('Care Plan Creation')).toBeInTheDocument();
+
+    const freqInput = document.getElementById('visit-frequency') as HTMLInputElement | null;
+    const durInput = document.getElementById('visit-duration') as HTMLInputElement | null;
+    expect(freqInput).not.toBeNull();
+    expect(durInput).not.toBeNull();
+    expect(freqInput!.tagName).toBe('INPUT');
+    expect(freqInput!.type).toBe('text');
+    expect(durInput!.tagName).toBe('INPUT');
+    expect(durInput!.type).toBe('text');
+
+    fireEvent.change(freqInput!, { target: { value: '3x per week' } });
+    fireEvent.change(durInput!, { target: { value: '45-60 min' } });
+
+    // Advance Step 3 -> Step 4 -> Step 5 (Review & Submit)
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: /Next →/i }));
+    }
+
+    expect(screen.getByText('Review & Submit')).toBeInTheDocument();
+    expect(screen.getByText('3x per week')).toBeInTheDocument();
+    expect(screen.getByText('45-60 min')).toBeInTheDocument();
   });
 });

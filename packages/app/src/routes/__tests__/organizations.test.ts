@@ -16,7 +16,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import { AuditService, type Database } from '@folkcare/core';
+import { AuditService, OrganizationService, PermissionError, ValidationError, type Database } from '@folkcare/core';
 import type { Router } from 'express';
 
 // Type for Express Router stack layer (Express internals aren't fully typed)
@@ -305,7 +305,8 @@ describe('Organization Routes', () => {
       // POST /portal-invitations/accept
       // GET /organizations/:id/users/:userId/section-access
       // PUT /organizations/:id/users/:userId/section-access
-      expect(routes.length).toBe(21);
+      // GET /organizations/:id/staff-options
+      expect(routes.length).toBe(22);
     });
   });
 
@@ -528,6 +529,10 @@ describe('Organization Routes', () => {
           oid: 0,
           fields: [],
         })
+        // resolvePortalLinks runs three queries: caregiver link, family links, direct client link (none)
+        .mockResolvedValueOnce({ rows: [] } as never)
+        .mockResolvedValueOnce({ rows: [] } as never)
+        .mockResolvedValueOnce({ rows: [] } as never)
         .mockResolvedValueOnce({
           rows: [{ section: 'clients', access: 'READ' }],
           command: 'SELECT',
@@ -544,7 +549,7 @@ describe('Organization Routes', () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.roleDefaults.clients).toEqual({ read: true, write: true });
-      expect(res.body.data.overrides).toEqual({ clients: 'READ' });
+      expect(res.body.data.overrides).toEqual([{ section: 'clients', access: 'READ' }]);
       expect(res.body.data.effective.clients).toEqual({ read: true, write: false });
     });
 
@@ -573,6 +578,10 @@ describe('Organization Routes', () => {
           oid: 0,
           fields: [],
         })
+        // resolvePortalLinks runs three queries: caregiver link, family links, direct client link (none)
+        .mockResolvedValueOnce({ rows: [] } as never)
+        .mockResolvedValueOnce({ rows: [] } as never)
+        .mockResolvedValueOnce({ rows: [] } as never)
         // 2. SectionAccessService.setOverride target user check
         .mockResolvedValueOnce({
           rows: [{ id: targetUserId, organization_id: orgId, deleted_at: null }],
@@ -633,6 +642,196 @@ describe('Organization Routes', () => {
 
       expect(res.status).toBe(400);
       expect(res.body.code).toBe('VALIDATION_ERROR');
+    });
+
+    const isReadable = (p: unknown): boolean => {
+      const perm = p as { read: boolean; write: boolean };
+      return perm.read || perm.write;
+    };
+
+    describe('derived roles in section-access defaults (wdvf3acxk6)', () => {
+      const targetRow = {
+        rows: [{ id: targetUserId, roles: ['CAREGIVER'], permissions: [], branch_ids: [] }],
+      };
+
+      it('GET returns the CAREGIVER role defaults when the user has an ACTIVE caregiver link', async () => {
+        vi.mocked(mockDb.query)
+          .mockResolvedValueOnce(targetRow as never)
+          .mockResolvedValueOnce({ rows: [{ id: 'cg-1' }] } as never) // caregiver link
+          .mockResolvedValueOnce({ rows: [] } as never) // family links
+          .mockResolvedValueOnce({ rows: [] } as never); // overrides
+        const res = await request(buildOrgTestApp(['ORG_ADMIN'], orgId)).get(
+          `/api/organizations/${orgId}/users/${targetUserId}/section-access`
+        );
+        expect(res.status).toBe(200);
+        const anyReadable = Object.values(res.body.data.roleDefaults).some(isReadable);
+        expect(anyReadable).toBe(true);
+      });
+
+      it('GET returns CAREGIVER role defaults for a team-assigned CAREGIVER without a portal link (wdvf3ae20c)', async () => {
+        vi.mocked(mockDb.query)
+          .mockResolvedValueOnce(targetRow as never)
+          .mockResolvedValueOnce({ rows: [] } as never) // caregiver link
+          .mockResolvedValueOnce({ rows: [] } as never) // family links
+          .mockResolvedValueOnce({ rows: [] } as never) // client link
+          .mockResolvedValueOnce({ rows: [] } as never); // overrides
+        const res = await request(buildOrgTestApp(['ORG_ADMIN'], orgId)).get(
+          `/api/organizations/${orgId}/users/${targetUserId}/section-access`
+        );
+        expect(res.status).toBe(200);
+        const anyReadable = Object.values(res.body.data.roleDefaults).some(isReadable);
+        expect(anyReadable).toBe(true);
+        expect(res.body.data.roleDefaults.visits).toEqual({ read: true, write: true });
+        expect(res.body.data.roleDefaults.clients).toEqual({ read: true, write: false });
+      });
+
+      it('GET returns NONE everywhere for a FAMILY-role user without an ACTIVE link', async () => {
+        const familyRow = {
+          rows: [{ id: targetUserId, roles: ['FAMILY'], permissions: [], branch_ids: [] }],
+        };
+        vi.mocked(mockDb.query)
+          .mockResolvedValueOnce(familyRow as never)
+          .mockResolvedValueOnce({ rows: [] } as never)
+          .mockResolvedValueOnce({ rows: [] } as never)
+          .mockResolvedValueOnce({ rows: [] } as never)
+          .mockResolvedValueOnce({ rows: [] } as never);
+        const res = await request(buildOrgTestApp(['ORG_ADMIN'], orgId)).get(
+          `/api/organizations/${orgId}/users/${targetUserId}/section-access`
+        );
+        expect(res.status).toBe(200);
+        const anyReadable = Object.values(res.body.data.roleDefaults).some(isReadable);
+        expect(anyReadable).toBe(false);
+      });
+    });
+  });
+
+  describe('PUT /organizations/:id/users/:userId role write (wdvf3acxk6)', () => {
+    const orgId = '223e4567-e89b-12d3-a456-426614174000';
+    const userId = '333e4567-e89b-12d3-a456-426614174000';
+
+    it('returns 400 naming the portal invite flow when the service rejects CAREGIVER', async () => {
+      const results = vi.mocked(OrganizationService).mock.results;
+      const svc = results[results.length - 1]?.value as { updateOrganizationUser: ReturnType<typeof vi.fn> };
+      svc.updateOrganizationUser = vi
+        .fn()
+        .mockRejectedValue(new ValidationError('Use "Caregivers > Invite to portal" instead'));
+      const app = express();
+      app.use(express.json());
+      app.use('/api', router);
+      const res = await request(app)
+        .put(`/api/organizations/${orgId}/users/${userId}`)
+        .send({ roles: ['CAREGIVER'] });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/Invite to portal/);
+    });
+  });
+
+function buildOrgTestApp(user: { userId: string; organizationId: string; roles: string[] } | null): express.Express {
+  const mockDb = {
+    query: vi.fn().mockResolvedValue({ rows: [] }),
+  } as unknown as Database;
+  const r = createOrganizationRouter(mockDb);
+  const app = express();
+  app.use(express.json());
+  app.use((req: any, res: any, next: any) => {
+    if (!user) {
+      res.status(401).json({ success: false, error: 'Authentication required' });
+      return;
+    }
+    req.user = user;
+    req.userContext = { ...user, permissions: [] };
+    next();
+  });
+  app.use('/api', r);
+  return app;
+}
+
+  describe('Team Roster & Invitations Read RBAC (wdvf3ad5fr)', () => {
+    const orgId = '223e4567-e89b-12d3-a456-426614174000';
+    const otherOrgId = '999e4567-e89b-12d3-a456-426614174999';
+
+    it.each(['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_ADMIN', 'ADMIN'])(
+      'allows admin role %s to read /users and /invitations (200)',
+      async (role) => {
+        const app = buildOrgTestApp({ userId: 'u-1', organizationId: orgId, roles: [role] });
+        const results = vi.mocked(OrganizationService).mock.results;
+        const svc = results[results.length - 1]?.value as any;
+        svc.getOrganizationUsers = vi.fn().mockResolvedValue([]);
+        svc.getOrganizationInvitations = vi.fn().mockResolvedValue([]);
+
+        const usersRes = await request(app).get(`/api/organizations/${orgId}/users`);
+        expect(usersRes.status).toBe(200);
+        const invRes = await request(app).get(`/api/organizations/${orgId}/invitations`);
+        expect(invRes.status).toBe(200);
+      }
+    );
+
+    it.each(['COORDINATOR', 'NURSE_RN', 'NURSE', 'SCHEDULER', 'BILLING', 'CAREGIVER', 'FAMILY'])(
+      'denies non-admin role %s on /users and /invitations with 403',
+      async (role) => {
+        const app = buildOrgTestApp({ userId: 'u-2', organizationId: orgId, roles: [role] });
+        const usersRes = await request(app).get(`/api/organizations/${orgId}/users`);
+        expect(usersRes.status).toBe(403);
+        const invRes = await request(app).get(`/api/organizations/${orgId}/invitations`);
+        expect(invRes.status).toBe(403);
+      }
+    );
+
+    it('denies cross-organization admin with 403', async () => {
+      const app = buildOrgTestApp({ userId: 'u-1', organizationId: otherOrgId, roles: ['ORG_ADMIN'] });
+      const usersRes = await request(app).get(`/api/organizations/${orgId}/users`);
+      expect(usersRes.status).toBe(403);
+      const invRes = await request(app).get(`/api/organizations/${orgId}/invitations`);
+      expect(invRes.status).toBe(403);
+    });
+
+    it('denies unauthenticated requests with 401', async () => {
+      const app = buildOrgTestApp(null);
+      const usersRes = await request(app).get(`/api/organizations/${orgId}/users`);
+      expect(usersRes.status).toBe(401);
+      const invRes = await request(app).get(`/api/organizations/${orgId}/invitations`);
+      expect(invRes.status).toBe(401);
+    });
+  });
+
+  describe('GET /organizations/:id/staff-options (wdvf3ad5fr)', () => {
+    const orgId = '223e4567-e89b-12d3-a456-426614174000';
+    const otherOrgId = '999e4567-e89b-12d3-a456-426614174999';
+
+    it('returns 200 with narrow { id, firstName, lastName }[] when authorized', async () => {
+      const app = buildOrgTestApp({ userId: 'u-1', organizationId: orgId, roles: ['COORDINATOR'] });
+      const results = vi.mocked(OrganizationService).mock.results;
+      const svc = results[results.length - 1]?.value as any;
+      svc.getStaffOptions = vi.fn().mockResolvedValue([
+        { id: 'staff-1', firstName: 'Sarah', lastName: 'Miller' },
+      ]);
+
+      const res = await request(app).get(`/api/organizations/${orgId}/staff-options`);
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual([{ id: 'staff-1', firstName: 'Sarah', lastName: 'Miller' }]);
+      expect(res.body.data[0].email).toBeUndefined();
+      expect(res.body.data[0].roles).toBeUndefined();
+      expect(res.body.data[0].status).toBeUndefined();
+    });
+
+    it('returns 403 when OrganizationService.getStaffOptions throws PermissionError', async () => {
+      const app = buildOrgTestApp({ userId: 'u-2', organizationId: orgId, roles: ['BILLING'] });
+      const results = vi.mocked(OrganizationService).mock.results;
+      const svc = results[results.length - 1]?.value as any;
+      svc.getStaffOptions = vi.fn().mockRejectedValue(new PermissionError('Permission denied'));
+
+      const res = await request(app).get(`/api/organizations/${orgId}/staff-options`);
+      expect(res.status).toBe(403);
+    });
+
+    it('returns 403 for cross-org requests and 401 when unauthenticated', async () => {
+      const crossApp = buildOrgTestApp({ userId: 'u-1', organizationId: otherOrgId, roles: ['COORDINATOR'] });
+      const crossRes = await request(crossApp).get(`/api/organizations/${orgId}/staff-options`);
+      expect(crossRes.status).toBe(403);
+
+      const unauthApp = buildOrgTestApp(null);
+      const unauthRes = await request(unauthApp).get(`/api/organizations/${orgId}/staff-options`);
+      expect(unauthRes.status).toBe(401);
     });
   });
 });

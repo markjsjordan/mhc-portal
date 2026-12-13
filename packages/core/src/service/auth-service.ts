@@ -194,7 +194,8 @@ export class AuthService {
       tokenVersion: user.token_version,
       ...(links.caregiverId !== undefined && links.caregiverId !== '' ? { caregiverId: links.caregiverId } : {}),
       familyMemberIds: links.familyMemberIds,
-      familyClientIds: links.familyClientIds
+      familyClientIds: links.familyClientIds,
+      ...(links.directClientId !== undefined && links.directClientId !== '' ? { directClientId: links.directClientId } : {}),
     };
 
     const tokens = JWTUtils.generateTokenPair(tokenPayload);
@@ -310,7 +311,8 @@ export class AuthService {
       tokenVersion: user.token_version,
       ...(links.caregiverId !== undefined && links.caregiverId !== '' ? { caregiverId: links.caregiverId } : {}),
       familyMemberIds: links.familyMemberIds,
-      familyClientIds: links.familyClientIds
+      familyClientIds: links.familyClientIds,
+      ...(links.directClientId !== undefined && links.directClientId !== '' ? { directClientId: links.directClientId } : {}),
     };
 
     const tokens = JWTUtils.generateTokenPair(tokenPayload);
@@ -387,7 +389,8 @@ export class AuthService {
       tokenVersion: user.token_version,
       ...(links.caregiverId !== undefined && links.caregiverId !== '' ? { caregiverId: links.caregiverId } : {}),
       familyMemberIds: links.familyMemberIds,
-      familyClientIds: links.familyClientIds
+      familyClientIds: links.familyClientIds,
+      ...(links.directClientId !== undefined && links.directClientId !== '' ? { directClientId: links.directClientId } : {}),
     };
 
     // Generate new token pair (rotation)
@@ -485,7 +488,7 @@ export class AuthService {
       async () => {
         const result = await this.db.query(
           `SELECT id, organization_id, email, password_hash, first_name, last_name,
-                  roles, permissions, status, token_version, failed_login_attempts,
+                  roles, permissions, branch_ids, status, token_version, failed_login_attempts,
                   locked_until, oauth_provider, oauth_provider_id
            FROM users
            WHERE email = $1 AND deleted_at IS NULL`,

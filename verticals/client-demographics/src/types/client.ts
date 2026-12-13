@@ -269,9 +269,17 @@ export interface Client extends Entity, SoftDeletable {
   serviceEligibility: ServiceEligibility;
   fundingSources?: FundingSource[];
 
+  // Intake Part B fields
+  consents?: ClientConsents;
+  authorizationInfo?: ClientAuthorizationInfo;
+  assessmentData?: ClientAssessmentData;
+  carePlanSummary?: ClientCarePlanSummary;
+  visitSchedule?: ClientVisitSchedule;
+
   // Risk and safety
   riskFlags: RiskFlag[];
   allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   specialInstructions?: string;
   accessInstructions?: string;
 
@@ -311,6 +319,16 @@ export type ClientStatus =
   | 'ON_HOLD'
   | 'DISCHARGED'
   | 'DECEASED';
+
+export const MANUALLY_SELECTABLE_CLIENT_STATUSES = [
+  'ACTIVE',
+  'INACTIVE',
+  'ON_HOLD',
+  'DISCHARGED',
+  'DECEASED',
+] as const;
+
+export type ManualClientStatus = (typeof MANUALLY_SELECTABLE_CLIENT_STATUSES)[number];
 
 export interface Phone {
   number: string;
@@ -498,6 +516,80 @@ export interface Allergy {
   notes?: string;
 }
 
+export type CodeStatus =
+  | 'full_code'
+  | 'dnr'
+  | 'dni'
+  | 'dnr_dni'
+  | 'comfort_care'
+  | 'unknown';
+
+export interface MedicalDiagnosis {
+  code?: string; // Optional ICD-10-CM code (e.g., "I10", "E11.9")
+  description: string;
+  isPrimary?: boolean;
+  notes?: string;
+}
+
+export interface ClientConsents {
+  careAgreement: boolean;
+  hipaa: boolean;
+  financialResponsibility: boolean;
+  evv: boolean;
+  signature: string;
+  signedDate: string;
+  recordedAt?: Date;
+  recordedBy?: UUID;
+}
+
+export interface ClientAuthorizationInfo {
+  number?: string;
+  approvedHours?: number;
+  validFrom?: string;
+  validTo?: string;
+}
+
+export interface ClientAssessmentData {
+  adls?: {
+    bathing?: 'independent' | 'assistance' | 'dependent';
+    dressing?: 'independent' | 'assistance' | 'dependent';
+    toileting?: 'independent' | 'assistance' | 'dependent';
+    transferring?: 'independent' | 'assistance' | 'dependent';
+    feeding?: 'independent' | 'assistance' | 'dependent';
+  };
+  iadls?: {
+    housekeeping?: 'independent' | 'assistance' | 'dependent';
+    laundry?: 'independent' | 'assistance' | 'dependent';
+    mealPrep?: 'independent' | 'assistance' | 'dependent';
+    medication?: 'independent' | 'assistance' | 'dependent';
+    transportation?: 'independent' | 'assistance' | 'dependent';
+  };
+  mobility?: 'ambulatory' | 'walker' | 'wheelchair' | 'bedbound';
+  cognitive?: 'normal' | 'mild' | 'moderate' | 'severe';
+  conditions?: string[];
+  medicalDiagnoses?: MedicalDiagnosis[];
+  medications?: Array<{ name: string; dosage: string; frequency: string }>;
+  allergies?: string[];
+  noKnownAllergies?: boolean;
+  dietaryNeeds?: string;
+  codeStatus?: CodeStatus;
+  codeStatusNotes?: string;
+}
+
+export interface ClientCarePlanSummary {
+  serviceTypes?: string[];
+  visitFrequency?: string;
+  visitDuration?: string | number;
+  preferredTimes?: string[];
+  tasks?: string[];
+  goals?: string;
+}
+
+export interface ClientVisitSchedule {
+  scheduleStartDate?: string;
+  visitSchedule?: Array<{ dayOfWeek: number; time: string; duration: number }>;
+}
+
 /**
  * Client creation input (subset of full Client)
  */
@@ -514,9 +606,18 @@ export interface CreateClientInput {
   email?: string;
   primaryAddress?: Address;
   emergencyContacts?: EmergencyContact[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   referralSource?: string;
   intakeDate?: Date;
   status?: ClientStatus;
+  primaryPhysician?: HealthcareProvider;
+  insurance?: Insurance[];
+  consents?: ClientConsents;
+  authorizationInfo?: ClientAuthorizationInfo;
+  assessmentData?: ClientAssessmentData;
+  carePlanSummary?: ClientCarePlanSummary;
+  visitSchedule?: ClientVisitSchedule;
 }
 
 /**
@@ -536,8 +637,19 @@ export interface UpdateClientInput {
   emergencyContacts?: EmergencyContact[];
   authorizedContacts?: AuthorizedContact[];
   riskFlags?: RiskFlag[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   status?: ClientStatus;
+  dischargeDate?: Date;
+  dischargeReason?: string;
   notes?: string;
+  primaryPhysician?: HealthcareProvider;
+  insurance?: Insurance[];
+  consents?: ClientConsents;
+  authorizationInfo?: ClientAuthorizationInfo;
+  assessmentData?: ClientAssessmentData;
+  carePlanSummary?: ClientCarePlanSummary;
+  visitSchedule?: ClientVisitSchedule;
 }
 
 /**
@@ -556,7 +668,6 @@ export interface ClientSearchFilters {
   status?: ClientStatus[];
   programId?: UUID;
   serviceTypeId?: UUID; // Filter by service type from service_patterns
-  assignedCaregiver?: UUID;
   coordinatorId?: UUID; // Filter by assigned care coordinator
   riskType?: RiskType[];
   minAge?: number;

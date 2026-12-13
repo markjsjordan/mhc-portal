@@ -1,7 +1,12 @@
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '@/core/hooks';
-import { createVisitApiService, type UpdateVisitPayload } from '../services/visit-api';
+import {
+  createVisitApiService,
+  type UpdateVisitPayload,
+  type UpdatePatternPayload,
+  type CreateVisitNotePayload,
+} from '../services/visit-api';
 import type { VisitSearchFilters } from '../types';
 
 export const useVisitApi = () => {
@@ -107,6 +112,30 @@ export const useCaregiverAvailability = (date: Date, branchIds?: string[]) => {
   });
 };
 
+/**
+ * Hook to fetch caregiver availability over a date range
+ * (GET /api/visits/caregivers/availability/range?startDate=...&endDate=...)
+ * Gracefully falls back to an empty array if the endpoint returns 404 or fails.
+ */
+export const useCaregiverAvailabilityRange = (
+  startDate: string,
+  endDate: string,
+  branchIds?: string[]
+) => {
+  const visitApi = useVisitApi();
+
+  return useQuery({
+    queryKey: ['visits', 'caregiver-availability-range', startDate, endDate, branchIds],
+    queryFn: () => visitApi.getCaregiverAvailabilityRange(startDate, endDate, branchIds),
+    enabled: Boolean(startDate && endDate),
+    staleTime: 60 * 1000,
+    gcTime: 5 * 60 * 1000,
+    retry: false,
+    placeholderData: (previousData) => previousData,
+    refetchOnWindowFocus: false,
+  });
+};
+
 
 
 /**
@@ -160,6 +189,112 @@ export const useUpdateVisit = () => {
   return useMutation({
     mutationFn: ({ visitId, data }: { visitId: string; data: UpdateVisitPayload }) =>
       visitApi.updateVisit(visitId, data),
+    onSuccess: async (_, { visitId }) => {
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'detail', visitId] });
+      await queryClient.invalidateQueries({ queryKey: ['visits'] });
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'calendar'] });
+    },
+  });
+};
+
+/**
+ * Hook to cancel a scheduled visit (sets status to CANCELLED, preserves record)
+ */
+export interface CancelVisitVariables {
+  visitId: string;
+  options?: {
+    reason?: string;
+    notes?: string;
+    updateMode?: UpdatePatternPayload['updateMode'];
+  };
+}
+
+export const useCancelVisit = () => {
+  const queryClient = useQueryClient();
+  const visitApi = useVisitApi();
+
+  return useMutation({
+    mutationFn: ({ visitId, options }: CancelVisitVariables) =>
+      visitApi.updateVisitStatus(visitId, 'CANCELLED', options),
+    onSuccess: async (_, { visitId }) => {
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'detail', visitId] });
+      await queryClient.invalidateQueries({ queryKey: ['visits'] });
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'calendar'] });
+    },
+  });
+};
+
+/**
+ * Hook to assign a caregiver to a scheduled visit
+ */
+export const useAssignCaregiver = () => {
+  const queryClient = useQueryClient();
+  const visitApi = useVisitApi();
+
+  return useMutation({
+    mutationFn: ({
+      visitId,
+      caregiverId,
+      checkConflicts = true,
+    }: {
+      visitId: string;
+      caregiverId: string;
+      checkConflicts?: boolean;
+    }) => visitApi.assignCaregiver(visitId, caregiverId, checkConflicts),
+    onSuccess: async (_, { visitId }) => {
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'detail', visitId] });
+      await queryClient.invalidateQueries({ queryKey: ['visits'] });
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'calendar'] });
+    },
+  });
+};
+
+/**
+ * Hook to fetch notes/comments for a visit
+ */
+export const useVisitNotes = (visitId: string | undefined) => {
+  const visitApi = useVisitApi();
+
+  return useQuery({
+    queryKey: ['visits', 'notes', visitId],
+    queryFn: () => (visitId ? visitApi.getVisitNotes(visitId) : []),
+    enabled: Boolean(visitId),
+    staleTime: 30 * 1000,
+  });
+};
+
+/**
+ * Hook to create a new note/comment on a visit
+ */
+export const useCreateVisitNote = () => {
+  const queryClient = useQueryClient();
+  const visitApi = useVisitApi();
+
+  return useMutation({
+    mutationFn: ({ visitId, payload }: { visitId: string; payload: CreateVisitNotePayload }) =>
+      visitApi.createVisitNote(visitId, payload),
+    onSuccess: async (_, { visitId }) => {
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'notes', visitId] });
+    },
+  });
+};
+
+/**
+ * Hook to soft-delete a visit (Coordinator/Admin only).
+ * On success, invalidates visit detail, list, and calendar queries.
+ */
+export const useDeleteVisit = () => {
+  const queryClient = useQueryClient();
+  const visitApi = useVisitApi();
+
+  return useMutation({
+    mutationFn: ({
+      visitId,
+      updateMode,
+    }: {
+      visitId: string;
+      updateMode?: 'THIS_VISIT' | 'ALL_FUTURE';
+    }) => visitApi.deleteVisit(visitId, { updateMode }),
     onSuccess: async (_, { visitId }) => {
       await queryClient.invalidateQueries({ queryKey: ['visits', 'detail', visitId] });
       await queryClient.invalidateQueries({ queryKey: ['visits'] });

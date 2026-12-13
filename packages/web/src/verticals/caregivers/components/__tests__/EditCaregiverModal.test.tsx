@@ -424,4 +424,27 @@ describe('EditCaregiverModal', () => {
       expect(screen.getByDisplayValue('Jennifer')).toBeInTheDocument();
     });
   });
+
+  test('constrains modal height to viewport and enables scrolling in modal body (wdvf3ae20b)', () => {
+    render(
+      <EditCaregiverModal
+        isOpen={true}
+        caregiver={mockCaregiver}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />
+    );
+
+    const dialogContent = document.querySelector('[data-slot="dialog-content"]');
+    expect(dialogContent).not.toBeNull();
+    expect(dialogContent?.className).toMatch(/max-h-\[90d?vh\]/);
+    expect(dialogContent?.className).toContain('flex');
+    expect(dialogContent?.className).toContain('flex-col');
+
+    const modalBody = dialogContent?.querySelector('.modal-body');
+    expect(modalBody).not.toBeNull();
+    expect(modalBody?.className).toContain('overflow-y-auto');
+    expect(modalBody?.className).toContain('min-h-0');
+    expect(modalBody?.className).toContain('overscroll-contain');
+  });
 });

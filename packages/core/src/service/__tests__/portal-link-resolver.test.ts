@@ -44,13 +44,21 @@ describe('portal-link-resolver', () => {
       expect(deriveRoles([], links)).toEqual(['FAMILY']);
     });
 
-    it('drops stale CAREGIVER and FAMILY from users.roles when no ACTIVE link exists', () => {
+    it('drops stale FAMILY and CLIENT from users.roles when no ACTIVE link exists, while preserving CAREGIVER', () => {
       const links: ResolvedPortalLinks = {
         familyMemberIds: [],
         familyClientIds: [],
       };
-      const roles = ['COORDINATOR', 'CAREGIVER', 'FAMILY'];
-      expect(deriveRoles(roles, links)).toEqual(['COORDINATOR']);
+      const roles = ['COORDINATOR', 'CAREGIVER', 'FAMILY', 'CLIENT'];
+      expect(deriveRoles(roles, links)).toEqual(['COORDINATOR', 'CAREGIVER']);
+    });
+
+    it('preserves team-assigned CAREGIVER role when no ACTIVE caregiver portal link exists (wdvf3ae20c)', () => {
+      const links: ResolvedPortalLinks = {
+        familyMemberIds: [],
+        familyClientIds: [],
+      };
+      expect(deriveRoles(['CAREGIVER'], links)).toEqual(['CAREGIVER']);
     });
   });
 
@@ -80,7 +88,7 @@ describe('portal-link-resolver', () => {
         familyMemberIds: ['fm-1', 'fm-2'],
         familyClientIds: ['client-1', 'client-2'],
       });
-      expect(mockDb.query).toHaveBeenCalledTimes(2);
+      expect(mockDb.query).toHaveBeenCalledTimes(3);
     });
 
     it('returns empty lists when no records match', async () => {

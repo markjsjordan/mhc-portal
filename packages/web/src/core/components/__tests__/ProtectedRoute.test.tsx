@@ -100,6 +100,87 @@ describe('ProtectedRoute', () => {
     expect(screen.getByText('Protected Content')).toBeInTheDocument();
   });
 
+  it('should render children when user email is in allowedEmails (case-insensitive)', () => {
+    vi.mocked(hooks.useAuth).mockReturnValue({
+      isAuthenticated: true,
+      isInitializing: false,
+      user: { ...mockUser, email: 'MarkJSJordan@gmail.com', roles: ['SUPER_ADMIN'] },
+      token: 'token',
+      login: vi.fn(),
+      logout: vi.fn(),
+      setInitializing: vi.fn(),
+    });
+
+    vi.mocked(hooks.usePermissions).mockReturnValue({
+      can: vi.fn(() => true),
+      canAny: vi.fn(() => true),
+      canAll: vi.fn(() => true),
+      hasRole: vi.fn(() => true),
+      hasAnyRole: vi.fn(() => true),
+      canSection: vi.fn(() => true),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/care-plans']}>
+        <Routes>
+          <Route
+            path="/care-plans"
+            element={
+              <ProtectedRoute allowedEmails={['markjsjordan@gmail.com']}>
+                <div>Care Plans Area</div>
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/admin" element={<div>Admin Dashboard</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Care Plans Area')).toBeInTheDocument();
+  });
+
+  it('should redirect when user email is not in allowedEmails', async () => {
+    vi.mocked(hooks.useAuth).mockReturnValue({
+      isAuthenticated: true,
+      isInitializing: false,
+      user: { ...mockUser, email: 'other@example.com', roles: ['SUPER_ADMIN'] },
+      token: 'token',
+      login: vi.fn(),
+      logout: vi.fn(),
+      setInitializing: vi.fn(),
+    });
+
+    vi.mocked(hooks.usePermissions).mockReturnValue({
+      can: vi.fn(() => true),
+      canAny: vi.fn(() => true),
+      canAll: vi.fn(() => true),
+      hasRole: vi.fn(() => true),
+      hasAnyRole: vi.fn(() => true),
+      canSection: vi.fn(() => true),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/care-plans']}>
+        <Routes>
+          <Route
+            path="/care-plans"
+            element={
+              <ProtectedRoute allowedEmails={['markjsjordan@gmail.com']}>
+                <div>Care Plans Area</div>
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/admin" element={<div>Admin Dashboard</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Admin Dashboard')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Care Plans Area')).not.toBeInTheDocument();
+  });
+
   it('should render children if authenticated and has required permission', () => {
     const canMock = vi.fn((permission: string) => permission === 'clients:read');
 
@@ -287,5 +368,86 @@ describe('PublicRoute', () => {
 
     expect(screen.queryByText('Login Page')).not.toBeInTheDocument();
     expect(screen.queryByText('Protected Content')).not.toBeInTheDocument();
+  });
+
+  describe('no effective roles (wdvf3acxk6)', () => {
+    const authFor = (roles: User['roles']) =>
+      vi.mocked(hooks.useAuth).mockReturnValue({
+        isAuthenticated: true,
+        isInitializing: false,
+        user: {
+          id: '1',
+          organizationId: 'org-1',
+          email: 'test@example.com',
+          name: 'Test User',
+          roles,
+          permissions: [],
+        },
+        token: 't',
+        login: vi.fn(),
+        logout: vi.fn(),
+        setInitializing: vi.fn(),
+      });
+
+    it('renders NoAccess instead of redirecting to itself when the dashboard target is the current path', () => {
+      authFor([]);
+      vi.mocked(hooks.usePermissions).mockReturnValue({
+        can: vi.fn(() => false),
+        canAny: vi.fn(() => false),
+        canAll: vi.fn(() => false),
+        hasRole: vi.fn(() => false),
+        hasAnyRole: vi.fn(() => false),
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute permission="clients:read">
+                  <div>Protected Content</div>
+                </ProtectedRoute>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Your account does not have portal access yet. Contact your administrator.'
+      );
+      expect(screen.getByText('Logout')).toBeInTheDocument();
+      expect(screen.queryByText('Protected Content')).not.toBeInTheDocument();
+    });
+
+    it('still redirects to the dashboard when that is a different path', async () => {
+      authFor(['COORDINATOR']);
+      vi.mocked(hooks.usePermissions).mockReturnValue({
+        can: vi.fn(() => false),
+        canAny: vi.fn(() => false),
+        canAll: vi.fn(() => false),
+        hasRole: vi.fn(() => false),
+        hasAnyRole: vi.fn(() => false),
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/protected']}>
+          <Routes>
+            <Route
+              path="/protected"
+              element={
+                <ProtectedRoute permission="clients:read">
+                  <div>Protected Content</div>
+                </ProtectedRoute>
+              }
+            />
+            <Route path="/analytics/coordinator" element={<div>Coordinator Dashboard</div>} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      await waitFor(() => expect(screen.getByText('Coordinator Dashboard')).toBeInTheDocument());
+    });
   });
 });

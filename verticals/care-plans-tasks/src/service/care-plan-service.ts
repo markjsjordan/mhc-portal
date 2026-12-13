@@ -26,6 +26,7 @@ import {
   CreateCarePlanGoalInput,
   CarePlanGoal,
   CarePlanGoalDto,
+  DayOfWeek,
 } from '../types/care-plan';
 import { CarePlanRepository } from '../repository/care-plan-repository';
 import { CarePlanValidator } from '../validation/care-plan-validator';
@@ -39,6 +40,30 @@ import {
   ClinicalReviewInput,
   Queryable,
 } from '../types/care-plan-versioning.js';
+
+/**
+ * Resolve the uppercase English weekday name (e.g. 'MONDAY') for a Date
+ * in an explicit IANA timezone, avoiding server-local timezone drift.
+ * Falls back safely to 'UTC' if the timezone is omitted or invalid.
+ */
+export function resolveWeekdayInTimeZone(date: Date, timeZone = 'UTC'): DayOfWeek {
+  const candidate = timeZone?.trim() || 'UTC';
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      weekday: 'long',
+      timeZone: candidate,
+    })
+      .format(date)
+      .toUpperCase() as DayOfWeek;
+  } catch {
+    return new Intl.DateTimeFormat('en-US', {
+      weekday: 'long',
+      timeZone: 'UTC',
+    })
+      .format(date)
+      .toUpperCase() as DayOfWeek;
+  }
+}
 
 export class CarePlanService {
   private repository: CarePlanRepository;
@@ -186,7 +211,26 @@ export class CarePlanService {
       throw new PermissionError('Cannot access care plan from another organization');
     }
 
+    this.enforceClientSelfScope(carePlan.clientId, context);
+
     return carePlan;
+  }
+
+  private isClientSelfScoped(context: UserContext): boolean {
+    return context.roles.includes('CLIENT') && context.roles.every((r) => r === 'CLIENT');
+  }
+
+  private enforceClientSelfScope(clientId: string, context: UserContext): void {
+    if (!this.isClientSelfScoped(context)) {
+      return;
+    }
+    if (
+      context.directClientId === undefined ||
+      context.directClientId === '' ||
+      context.directClientId !== clientId
+    ) {
+      throw new NotFoundError('Care plan not found', { clientId });
+    }
   }
 
   /**
@@ -327,6 +371,13 @@ export class CarePlanService {
       organizationId: context.organizationId!,
     };
 
+    if (this.isClientSelfScoped(context)) {
+      if (context.directClientId === undefined || context.directClientId === '') {
+        throw new PermissionError('Client portal user has no linked client record');
+      }
+      orgFilters.clientId = context.directClientId;
+    }
+
     return await this.repository.searchCarePlans(orgFilters, pagination);
   }
 
@@ -341,6 +392,8 @@ export class CarePlanService {
     if (!this.permissions.hasPermission(context, 'care-plans:read')) {
       throw new PermissionError('Insufficient permissions to read care plans');
     }
+
+    this.enforceClientSelfScope(clientId, context);
 
     const plans = await this.repository.getCarePlansByClientId(clientId);
 
@@ -359,6 +412,8 @@ export class CarePlanService {
     if (!this.permissions.hasPermission(context, 'care-plans:read')) {
       throw new PermissionError('Insufficient permissions to read care plans');
     }
+
+    this.enforceClientSelfScope(clientId, context);
 
     const plan = await this.repository.getActiveCarePlanForClient(clientId);
 
@@ -380,6 +435,10 @@ export class CarePlanService {
     // Validate permissions
     if (!this.permissions.hasPermission(context, 'care-plans:read')) {
       throw new PermissionError('Insufficient permissions to read care plans');
+    }
+
+    if (this.isClientSelfScoped(context)) {
+      throw new PermissionError('Clients cannot list expiring care plans');
     }
 
     return await this.repository.getExpiringCarePlans(
@@ -554,7 +613,8 @@ export class CarePlanService {
     carePlanId: UUID,
     visitId: UUID,
     visitDate: Date,
-    context: UserContext
+    context: UserContext,
+    timeZone?: string
   ): Promise<TaskInstance[]> {
     // Validate permissions
     if (!this.permissions.hasPermission(context, 'tasks:create')) {
@@ -571,7 +631,7 @@ export class CarePlanService {
       }
 
       // Check if task should be created based on frequency
-      if (this.shouldCreateTaskForDate(template, visitDate)) {
+      if (this.shouldCreateTaskForDate(template, visitDate, timeZone)) {
         const task = await this.createTaskInstance({
           carePlanId,
           templateId: template.id,
@@ -1053,8 +1113,12 @@ export class CarePlanService {
   /**
    * Helper: Determine if task should be created for a date based on frequency
    */
-  private shouldCreateTaskForDate(template: TaskTemplate, date: Date): boolean {
-    const dayOfWeek = date.toLocaleDateString('en-US', { weekday: 'long' }).toUpperCase();
+  public shouldCreateTaskForDate(
+    template: TaskTemplate,
+    date: Date,
+    timeZone?: string
+  ): boolean {
+    const dayOfWeek = resolveWeekdayInTimeZone(date, timeZone);
     const frequency = template.frequency;
 
     if (frequency.pattern === 'DAILY') {
@@ -1062,8 +1126,7 @@ export class CarePlanService {
     }
 
     if (frequency.pattern === 'WEEKLY' && frequency.specificDays) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return frequency.specificDays.includes(dayOfWeek as any);
+      return frequency.specificDays.includes(dayOfWeek);
     }
 
     if (frequency.pattern === 'AS_NEEDED') {

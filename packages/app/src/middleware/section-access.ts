@@ -45,6 +45,7 @@ export const EXEMPT_PREFIXES: readonly string[] = [
   'users/password',
   'users/preferences',
   'users/me',
+  'caregivers/me',
   'health',
   'csrf-token',
   'invitations',
@@ -79,15 +80,20 @@ const SPECIFIC_RULES: ReadonlyArray<{ pattern: RegExp; section: Section }> = [
 
 export const SECTION_PREFIX_TABLE: readonly PrefixRule[] = [
   { prefix: 'clients', section: 'clients' },
+  { prefix: 'family-members', section: 'clients' },
   { prefix: 'branches', section: 'clients' },
   { prefix: 'medications', section: 'clients' },
   { prefix: 'caregivers', section: 'caregivers' },
   { prefix: 'burnout', section: 'caregivers' },
   { prefix: 'staff', section: 'staff' },
+  { prefix: 'schedule', section: 'scheduling' },
   { prefix: 'schedules', section: 'scheduling' },
+  { prefix: 'schedule-snapshots', section: 'scheduling' },
+  { prefix: 'assignments', section: 'scheduling' },
   { prefix: 'scheduling', section: 'scheduling' },
   { prefix: 'shift-matching', section: 'scheduling' },
   { prefix: 'visits', section: 'visits' },
+  { prefix: 'evv-visits', section: 'visits' },
   { prefix: 'evv', section: 'visits' },
   { prefix: 'time-tracking', section: 'visits' },
   { prefix: 'care-plans', section: 'care-plans' },
@@ -113,6 +119,8 @@ export const SECTION_PREFIX_TABLE: readonly PrefixRule[] = [
   { prefix: 'audits', section: 'compliance' },
   { prefix: 'qa-audits', section: 'compliance' },
   { prefix: 'audit-logs', section: 'audit-logs' },
+  { prefix: 'audit-events', section: 'audit-logs' },
+  { prefix: 'audit', section: 'audit-logs' },
   { prefix: 'admin', section: 'admin-settings' },
   { prefix: 'settings', section: 'admin-settings' },
   { prefix: 'organizations', section: 'admin-settings' },
@@ -239,6 +247,12 @@ export function resolveRequest(
   }
 
   if (EXEMPT_PREFIXES.some((p) => matchesPrefix(path, p))) {
+    return { kind: 'exempt' };
+  }
+
+  // Narrow staff-picker endpoint is permission-checked in OrganizationService.getStaffOptions
+  // for care-plans & messaging consumers (not an admin-settings route).
+  if (/^organizations\/[^/]+\/staff-options$/.test(path)) {
     return { kind: 'exempt' };
   }
 

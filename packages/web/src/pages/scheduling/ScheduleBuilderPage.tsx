@@ -1,28 +1,40 @@
-import { useState, useMemo, useCallback } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useIsMobile } from '@/core/hooks';
 import { useTimezone } from '@/core/hooks/useTimezone.js';
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
-import { useCalendarVisits, useVisitApi, useCaregiverAvailability } from '@/verticals/scheduling-visits/hooks/useVisits';
+import { useCalendarVisits, useVisitApi, useCaregiverAvailability, useCaregiverAvailabilityRange } from '@/verticals/scheduling-visits/hooks/useVisits';
+import {
+  buildAvailabilityRangeMap,
+  getDayAvailability,
+  getHourAvailabilityStatus,
+  isDayAvailable,
+  isTimeRangeAvailable,
+  type HourAvailabilityStatus,
+} from '@/verticals/scheduling-visits/utils/availability-overlay.js';
 import type { Visit as ApiVisit } from '@/verticals/scheduling-visits/types';
 import { useClients } from '@/verticals/client-demographics/hooks/useClients';
 import { calculateSupervisoryCadence } from '@/verticals/scheduling-visits/utils/supervisory-cadence';
 import { SupervisionAlertBanner } from '@/verticals/scheduling-visits/components/SupervisionAlertBanner';
 import {
+  AssignCaregiverDrawer,
+  type AssignableCaregiver,
+} from '@/verticals/scheduling-visits/components/AssignCaregiverDrawer';
+import {
   getWeekRange,
   computeCaregiverWeekLoad,
   getTodayDateString,
   addDaysToDateString,
+  parseISODateParts,
   DEFAULT_WEEK_START,
 } from '@/verticals/scheduling-visits/utils/week-load.js';
 import { CaregiverWeekGrid } from '@/verticals/scheduling-visits/components/calendar/CaregiverWeekGrid.js';
 import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
-import { Checkbox } from '@/components/ui/checkbox.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import {
   Select,
@@ -62,10 +74,31 @@ interface TimeSlot {
 
 const CAREGIVER_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'];
 
-function getSlotBgColor(isOccupied: boolean, isAvailable: boolean, caregiverColor: string): string {
-  if (isOccupied) return `${caregiverColor}20`;
-  if (isAvailable) return '#ffffff';
-  return '#f9fafb';
+function getSlotStyleForAvailability(
+  isOccupied: boolean,
+  hourStatus: HourAvailabilityStatus,
+  caregiverColor: string
+): React.CSSProperties {
+  if (isOccupied) {
+    return { backgroundColor: `${caregiverColor}20` };
+  }
+  if (hourStatus === 'blackout') {
+    return {
+      backgroundColor: '#FFE3E3',
+      border: '2px solid #E03131',
+      backgroundImage:
+        'repeating-linear-gradient(-45deg, rgba(255,227,227,0.7), rgba(255,227,227,0.7) 6px, rgba(254,242,242,0.9) 6px, rgba(254,242,242,0.9) 12px)',
+    };
+  }
+  if (hourStatus === 'outside') {
+    return {
+      backgroundColor: '#F8F9FA',
+      border: '2px solid #ADB5BD',
+      backgroundImage:
+        'repeating-linear-gradient(-45deg, rgba(229,231,235,0.65), rgba(229,231,235,0.65) 6px, rgba(248,249,250,0.85) 6px, rgba(248,249,250,0.85) 12px)',
+    };
+  }
+  return { backgroundColor: '#ffffff' };
 }
 
 const TIME_SLOTS: TimeSlot[] = Array.from({ length: 14 }, (_, i) => ({
@@ -118,6 +151,28 @@ function toDisplayVisit(v: ApiVisit, caregiverNameById: Map<string, string>): Vi
   };
 }
 
+function formatDateSelectLabel(dateStr: string): string {
+  const parts = parseISODateParts(dateStr);
+  const dateObj = parts ? new Date(parts.year, parts.month, parts.day) : new Date(dateStr);
+  return dateObj.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+interface ServiceTypeOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
+const DEFAULT_SERVICE_TYPES: ServiceTypeOption[] = [
+  { id: '00000000-0000-4000-8000-00000005ec01', code: 'PC', name: 'Personal Care' },
+  { id: '00000000-0000-4000-8000-00000005ec02', code: 'HHA', name: 'Home Health Aide' },
+  { id: '00000000-0000-4000-8000-00000005ec03', code: 'SN', name: 'Skilled Nursing' },
+];
+
 export default function ScheduleBuilderPage() {
   const isMobile = useIsMobile();
   const { timezone } = useTimezone();
@@ -126,8 +181,10 @@ export default function ScheduleBuilderPage() {
   const [weekAnchor, setWeekAnchor] = useState<string>(todayStr);
   const [focusCaregiverId, setFocusCaregiverId] = useState<string | null>(null);
   const [draggedVisit, setDraggedVisit] = useState<Visit | null>(null);
+  const [allUnavailableBannerDismissed, setAllUnavailableBannerDismissed] = useState(false);
   const [viewMode, setViewMode] = useState<'week' | 'day'>('day');
-  const [showPatternModal, setShowPatternModal] = useState(false);
+  const [unassignedScope, setUnassignedScope] = useState<'day' | 'week'>('day');
+  const [assignDrawerVisit, setAssignDrawerVisit] = useState<Visit | null>(null);
 
   const [searchParams] = useSearchParams();
   const initialClientId = searchParams.get('clientId') ?? '';
@@ -212,23 +269,36 @@ export default function ScheduleBuilderPage() {
     setViewMode('day');
   }, []);
 
-  const handleWeekPrev = useCallback(() => {
-    setWeekAnchor(prev => addDaysToDateString(prev, -7));
-  }, []);
+  const handleNavPrev = useCallback(() => {
+    const step = viewMode === 'day' ? -1 : -7;
+    const nextDate = addDaysToDateString(selectedDate, step);
+    setSelectedDate(nextDate);
+    setWeekAnchor(nextDate);
+  }, [viewMode, selectedDate]);
 
-  const handleWeekNext = useCallback(() => {
-    setWeekAnchor(prev => addDaysToDateString(prev, 7));
-  }, []);
+  const handleNavNext = useCallback(() => {
+    const step = viewMode === 'day' ? 1 : 7;
+    const nextDate = addDaysToDateString(selectedDate, step);
+    setSelectedDate(nextDate);
+    setWeekAnchor(nextDate);
+  }, [viewMode, selectedDate]);
 
   const handleWeekToday = useCallback(() => {
     setWeekAnchor(todayStr);
     setSelectedDate(todayStr);
   }, [todayStr]);
 
-  const unassignedVisits = useMemo(
+  const unassignedDayVisits = useMemo(
     () => visits.filter(v => v.status === 'unassigned' && v.date === selectedDate),
     [visits, selectedDate]
   );
+
+  const unassignedWeekVisits = useMemo(
+    () => visits.filter(v => v.status === 'unassigned'),
+    [visits]
+  );
+
+  const unassignedVisits = unassignedScope === 'week' ? unassignedWeekVisits : unassignedDayVisits;
 
   const handleDragStart = (visit: Visit) => {
     setDraggedVisit(visit);
@@ -238,8 +308,71 @@ export default function ScheduleBuilderPage() {
     e.preventDefault();
   };
 
-  const handleDrop = useCallback(async (caregiverId: string) => {
+  // Real availability range data via /api/visits/caregivers/availability/range (graceful fallback if 404/empty)
+  const rangeStartStr = weekDates[0] ?? selectedDate;
+  const rangeEndStr = weekDates[weekDates.length - 1] ?? selectedDate;
+  const { data: availabilityRangeData = [] } = useCaregiverAvailabilityRange(
+    rangeStartStr,
+    rangeEndStr
+  );
+  const availabilityRangeMap = useMemo(
+    () => buildAvailabilityRangeMap(availabilityRangeData),
+    [availabilityRangeData]
+  );
+
+  // Canonical caregiver availability lookup via /api/visits/caregivers/availability
+  const { data: caregiverAvailability } = useCaregiverAvailability(new Date(selectedDate));
+  const availableCaregiverIds = useMemo(() => {
+    if (caregiverAvailability == null || caregiverAvailability.length === 0) return null;
+    return new Set(caregiverAvailability.map(c => c.caregiver_id));
+  }, [caregiverAvailability]);
+
+  const getCaregiverAvailability = useCallback(
+    (caregiverId: string) => {
+      const rangeItem = availabilityRangeMap.get(caregiverId);
+      if (rangeItem) {
+        const dayAvail = getDayAvailability(rangeItem, selectedDate);
+        if (dayAvail) {
+          return isDayAvailable(dayAvail);
+        }
+      }
+      return availableCaregiverIds == null || availableCaregiverIds.has(caregiverId);
+    },
+    [availableCaregiverIds, availabilityRangeMap, selectedDate]
+  );
+
+  const visibleCaregivers = useMemo(
+    () => caregivers.filter(cg => !focusCaregiverId || cg.id === focusCaregiverId),
+    [caregivers, focusCaregiverId]
+  );
+
+  const allCaregiversUnavailable = useMemo(() => {
+    if (visibleCaregivers.length === 0) return false;
+    return visibleCaregivers.every(cg => !getCaregiverAvailability(cg.id));
+  }, [visibleCaregivers, getCaregiverAvailability]);
+
+  useEffect(() => {
+    setAllUnavailableBannerDismissed(false);
+  }, [selectedDate]);
+
+  const handleDrop = useCallback(async (caregiverId: string, hour?: number) => {
     if (!draggedVisit) return;
+
+    const isAvailable = getCaregiverAvailability(caregiverId);
+    const rangeItem = availabilityRangeMap.get(caregiverId);
+    const dayAvail = getDayAvailability(rangeItem, selectedDate);
+    const targetHour = hour ?? parseInt(draggedVisit.startTime.split(':')[0] ?? '9', 10);
+    const hourStatus: HourAvailabilityStatus = dayAvail
+      ? getHourAvailabilityStatus(dayAvail, targetHour)
+      : isAvailable
+        ? 'available'
+        : 'outside';
+
+    if (!isAvailable || hourStatus === 'blackout' || hourStatus === 'outside') {
+      toast.error('Cannot assign — caregiver marked Unavailable');
+      setDraggedVisit(null);
+      return;
+    }
 
     try {
       await visitApi.assignCaregiver(draggedVisit.id, caregiverId, false);
@@ -252,7 +385,7 @@ export default function ScheduleBuilderPage() {
     } finally {
       setDraggedVisit(null);
     }
-  }, [draggedVisit, visitApi, queryClient, refetchVisits]);
+  }, [draggedVisit, visitApi, queryClient, refetchVisits, availabilityRangeMap, selectedDate, getCaregiverAvailability]);
 
   // INCOMPLETE: visitApi has no dedicated "unassign" endpoint and
   // assignCaregiver requires a non-null caregiverId (see
@@ -281,13 +414,16 @@ export default function ScheduleBuilderPage() {
 
   const handleCreateVisit = useCallback(async () => {
     if (!createModalData) return;
-    const endHour = String(parseInt(createModalData.startTime.split(':')[0] ?? '9') + createModalData.duration).padStart(2, '0');
-    const endTime = `${endHour}:00`;
+    const [startH, startM] = createModalData.startTime.split(':').map(Number);
+    const totalEndMinutes = Math.min((startH ?? 9) * 60 + (startM ?? 0) + createModalData.duration * 60, 23 * 60 + 59);
+    const endHour = String(Math.floor(totalEndMinutes / 60)).padStart(2, '0');
+    const endMin = String(totalEndMinutes % 60).padStart(2, '0');
+    const endTime = `${endHour}:${endMin}`;
     try {
       await visitApi.createVisit({
         clientId: createModalData.clientId,
-        caregiverId: createModalData.caregiverId,
-        serviceTypeId: '00000000-0000-0000-0000-000000000002',
+        caregiverId: createModalData.caregiverId && createModalData.caregiverId.length > 0 ? createModalData.caregiverId : undefined,
+        serviceTypeId: DEFAULT_SERVICE_TYPES[0]!.id,
         visitType: createModalData.visitType as import('@/verticals/scheduling-visits/types').VisitType,
         scheduledDate: createModalData.date,
         scheduledStartTime: createModalData.startTime,
@@ -313,16 +449,33 @@ export default function ScheduleBuilderPage() {
     });
   };
 
-  // Canonical caregiver availability lookup via /api/visits/caregivers/availability
-  const { data: caregiverAvailability } = useCaregiverAvailability(new Date(selectedDate));
-  const availableCaregiverIds = useMemo(() => {
-    if (caregiverAvailability == null || caregiverAvailability.length === 0) return null;
-    return new Set(caregiverAvailability.map(c => c.caregiver_id));
-  }, [caregiverAvailability]);
-
-  const getCaregiverAvailability = useCallback(
-    (caregiverId: string) => availableCaregiverIds == null || availableCaregiverIds.has(caregiverId),
-    [availableCaregiverIds]
+  const assignableCaregivers: AssignableCaregiver[] = useMemo(
+    () =>
+      caregivers.map((cg) => {
+        const targetDate = assignDrawerVisit?.date ?? selectedDate;
+        const rangeItem = availabilityRangeMap.get(cg.id);
+        const dayAvail = getDayAvailability(rangeItem, targetDate);
+        const availableForSlot = dayAvail
+          ? isTimeRangeAvailable(
+              dayAvail,
+              assignDrawerVisit?.startTime,
+              assignDrawerVisit?.endTime
+            )
+          : Boolean(getCaregiverAvailability(cg.id));
+        return {
+          id: cg.id,
+          name: cg.name,
+          role: cg.skills[0],
+          availableToday: availableForSlot,
+        };
+      }),
+    [
+      caregivers,
+      assignDrawerVisit,
+      selectedDate,
+      availabilityRangeMap,
+      getCaregiverAvailability,
+    ]
   );
 
   return (
@@ -331,6 +484,16 @@ export default function ScheduleBuilderPage() {
       style={isMobile ? styles.containerMobile : styles.container}
     >
       <style>{`
+        .schedule-builder-container button:focus-visible,
+        .schedule-builder-container a:focus-visible,
+        .schedule-builder-container input:focus-visible,
+        .schedule-builder-container select:focus-visible,
+        .schedule-builder-container textarea:focus-visible,
+        .schedule-builder-container [role="button"]:focus-visible,
+        .schedule-builder-container [tabindex="0"]:focus-visible {
+          outline: 2px solid #3B5BDB !important;
+          outline-offset: 2px !important;
+        }
         @media (max-width: 767px) {
           .schedule-builder-container {
             padding: 16px 12px !important;
@@ -445,6 +608,7 @@ export default function ScheduleBuilderPage() {
                 Select Date
               </Label>
               <Select value={selectedDate} onValueChange={(val) => {
+                if (!val) return;
                 setSelectedDate(val);
                 setWeekAnchor(val);
               }}>
@@ -458,11 +622,7 @@ export default function ScheduleBuilderPage() {
                 <SelectContent>
                   {weekDates.map(date => (
                     <SelectItem key={date} value={date}>
-                      {new Date(date).toLocaleDateString('en-US', {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric',
-                      })}
+                      {formatDateSelectLabel(date)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -490,6 +650,7 @@ export default function ScheduleBuilderPage() {
                 Select Date
               </Label>
               <Select value={selectedDate} onValueChange={(val) => {
+                if (!val) return;
                 setSelectedDate(val);
                 setWeekAnchor(val);
               }}>
@@ -503,25 +664,21 @@ export default function ScheduleBuilderPage() {
                 <SelectContent>
                   {weekDates.map(date => (
                     <SelectItem key={date} value={date}>
-                      {new Date(date).toLocaleDateString('en-US', {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric',
-                      })}
+                      {formatDateSelectLabel(date)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </>
           )}
-          {/* Week Navigation Controls */}
+          {/* Day/Week Navigation Controls */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
             <Button
               variant="outline"
               size="sm"
-              onClick={handleWeekPrev}
-              aria-label="Previous week"
-              title="Previous week"
+              onClick={handleNavPrev}
+              aria-label={viewMode === 'day' ? 'Previous day' : 'Previous week'}
+              title={viewMode === 'day' ? 'Previous day' : 'Previous week'}
               style={{ padding: '0 8px', height: '36px' }}
             >
               <ChevronLeft size={16} aria-hidden="true" />
@@ -537,56 +694,14 @@ export default function ScheduleBuilderPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={handleWeekNext}
-              aria-label="Next week"
-              title="Next week"
+              onClick={handleNavNext}
+              aria-label={viewMode === 'day' ? 'Next day' : 'Next week'}
+              title={viewMode === 'day' ? 'Next day' : 'Next week'}
               style={{ padding: '0 8px', height: '36px' }}
             >
               <ChevronRight size={16} aria-hidden="true" />
             </Button>
           </div>
-
-          <Link to="/scheduling/patterns">
-            <Button
-              variant="outline"
-              className="schedule-builder-action-btn"
-              style={isMobile ? styles.patternButtonMobile : styles.patternButton}
-            >
-              Manage patterns
-            </Button>
-          </Link>
-          <Button
-            className="schedule-builder-action-btn"
-            style={isMobile ? styles.patternButtonMobile : styles.patternButton}
-            onClick={() => setShowPatternModal(true)}
-          >
-            + Recurring Schedule
-          </Button>
-          <Button
-            variant="secondary"
-            className="schedule-builder-action-btn"
-            style={isMobile ? styles.patternButtonMobile : styles.patternButton}
-            onClick={() => {
-              setCreateModalData({
-                clientId: '',
-                date: selectedDate,
-                startTime: '09:00',
-                duration: 1,
-                visitType: 'REGULAR',
-              });
-              setShowCreateModal(true);
-            }}
-          >
-            + New Visit
-          </Button>
-          <Button
-            variant="outline"
-            className="schedule-builder-action-btn"
-            style={isMobile ? styles.patternButtonMobile : styles.patternButton}
-            onClick={() => setShowSupervisionModal(true)}
-          >
-            Schedule Supervision Visit
-          </Button>
         </div>
       </div>
 
@@ -608,9 +723,36 @@ export default function ScheduleBuilderPage() {
           className="schedule-builder-sidebar"
           style={isMobile ? styles.sidebarMobile : styles.sidebar}
         >
-          <h3 style={styles.sidebarTitle}>
-            Unassigned Visits ({unassignedVisits.length})
-          </h3>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' }}>
+            <h3 style={{ ...styles.sidebarTitle, marginBottom: 0 }}>
+              Unassigned Visits ({unassignedVisits.length})
+            </h3>
+            <div
+              data-testid="unassigned-scope-toggle"
+              style={{ display: 'inline-flex', border: '1px solid #d1d5db', borderRadius: '6px', overflow: 'hidden', fontSize: '11px' }}
+            >
+              <Button
+                type="button"
+                variant={unassignedScope === 'day' ? 'default' : 'ghost'}
+                size="xs"
+                aria-pressed={unassignedScope === 'day'}
+                onClick={() => setUnassignedScope('day')}
+                className="rounded-none h-6 px-2 text-[11px]"
+              >
+                Day ({unassignedDayVisits.length})
+              </Button>
+              <Button
+                type="button"
+                variant={unassignedScope === 'week' ? 'default' : 'ghost'}
+                size="xs"
+                aria-pressed={unassignedScope === 'week'}
+                onClick={() => setUnassignedScope('week')}
+                className="rounded-none border-l border-gray-300 h-6 px-2 text-[11px]"
+              >
+                Week ({unassignedWeekVisits.length})
+              </Button>
+            </div>
+          </div>
           <div style={styles.unassignedList}>
             {unassignedVisits.length === 0 ? (
               <p style={styles.emptyMessage}>All visits assigned! 🎉</p>
@@ -618,8 +760,24 @@ export default function ScheduleBuilderPage() {
               unassignedVisits.map(visit => (
                 <div
                   key={visit.id}
+                  role="button"
+                  tabIndex={0}
+                  data-testid="builder-unassigned-visit"
                   draggable
                   onDragStart={() => handleDragStart(visit)}
+                  onClick={() => {
+                    if (visit.date !== selectedDate) {
+                      setSelectedDate(visit.date);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (visit.date !== selectedDate) {
+                        setSelectedDate(visit.date);
+                      }
+                    }
+                  }}
                   style={styles.unassignedVisit}
                 >
                   <div style={styles.visitHeader}>
@@ -628,6 +786,11 @@ export default function ScheduleBuilderPage() {
                       {visit.startTime} - {visit.endTime}
                     </span>
                   </div>
+                  {unassignedScope === 'week' && (
+                    <div style={{ fontSize: '11px', color: '#6b7280', marginBottom: '4px' }}>
+                      {visit.date}
+                    </div>
+                  )}
                   {visit.patternId && (
                     <div style={{ marginBottom: '6px' }}>
                       <span style={styles.recurringBadge}>🔁 Recurring</span>
@@ -639,6 +802,19 @@ export default function ScheduleBuilderPage() {
                         {task}
                       </span>
                     ))}
+                  </div>
+                  <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'flex-end' }}>
+                    <Button
+                      type="button"
+                      size="xs"
+                      data-testid="assign-caregiver-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAssignDrawerVisit(visit);
+                      }}
+                    >
+                      Assign Caregiver
+                    </Button>
                   </div>
                 </div>
               ))
@@ -678,11 +854,45 @@ export default function ScheduleBuilderPage() {
             </div>
           )}
 
+          {viewMode === 'day' && allCaregiversUnavailable && !allUnavailableBannerDismissed && (
+            <div
+              role="alert"
+              data-testid="all-unavailable-banner"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                marginBottom: '12px',
+                backgroundColor: '#fffbeb',
+                border: '1px solid #f59e0b',
+                borderRadius: '6px',
+                fontSize: '13px',
+                fontWeight: 500,
+                color: '#92400e',
+              }}
+            >
+              <span>All caregivers unavailable for this date — review schedule before assigning</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setAllUnavailableBannerDismissed(true)}
+                aria-label="Dismiss all caregivers unavailable banner"
+                data-testid="dismiss-all-unavailable-banner"
+                style={{ height: '24px', padding: '0 6px', fontSize: '12px', color: '#92400e' }}
+              >
+                <X size={14} aria-hidden="true" />
+              </Button>
+            </div>
+          )}
+
           {viewMode === 'week' ? (
             <CaregiverWeekGrid
               weekDays={weekDates}
               rows={caregiverWeekRows}
               onSelectDay={handleSelectDayFromWeek}
+              availabilityByCaregiver={availabilityRangeMap}
             />
           ) : (
             <div style={styles.calendarGrid}>
@@ -699,8 +909,15 @@ export default function ScheduleBuilderPage() {
               {caregivers
                 .filter(cg => !focusCaregiverId || cg.id === focusCaregiverId)
                 .map(caregiver => {
+                const rangeItem = availabilityRangeMap.get(caregiver.id);
+                const dayAvail = getDayAvailability(rangeItem, selectedDate);
+                const isBlackoutDay = Boolean(dayAvail?.isBlackout);
                 const isAvailable = getCaregiverAvailability(caregiver.id);
                 const isFocused = focusCaregiverId === caregiver.id;
+                const weekRow = caregiverWeekRows.find(r => r.caregiverId === caregiver.id);
+                const bookedHours = rangeItem?.bookedHours ?? weekRow?.totalHours ?? 0;
+                const maxHoursPerWeek = rangeItem?.maxHoursPerWeek ?? 40;
+                const overtimeRisk = rangeItem?.overtimeRisk ?? bookedHours > maxHoursPerWeek;
                 return (
                   <div
                     key={caregiver.id}
@@ -713,14 +930,51 @@ export default function ScheduleBuilderPage() {
                       style={{
                         ...styles.caregiverHeader,
                         borderLeft: `4px solid ${caregiver.color}`,
-                        opacity: isAvailable ? 1 : 0.5,
-                        backgroundColor: isFocused ? '#f3e8ff' : undefined,
+                        opacity: isAvailable ? 1 : 0.85,
+                        backgroundColor: isBlackoutDay
+                          ? '#fef2f2'
+                          : isFocused
+                            ? '#f3e8ff'
+                            : undefined,
                       }}
                     >
                       <strong>{caregiver.name}</strong>
-                      {!isAvailable && (
-                        <span style={styles.unavailableBadge}>Unavailable</span>
-                      )}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px', alignItems: 'center' }}>
+                        <span
+                          data-testid={`caregiver-utilization-${caregiver.id}`}
+                          data-overtime-risk={overtimeRisk ? 'true' : 'false'}
+                          style={{
+                            display: 'inline-block',
+                            padding: '1px 6px',
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            backgroundColor: overtimeRisk ? '#fee2e2' : '#f3f4f6',
+                            color: overtimeRisk ? '#b91c1c' : '#374151',
+                          }}
+                        >
+                          {Number.isInteger(bookedHours) ? bookedHours : bookedHours.toFixed(1)}h / {maxHoursPerWeek}h
+                        </span>
+                        {isBlackoutDay && (
+                          <span
+                            data-testid={`caregiver-blackout-banner-${caregiver.id}`}
+                            style={{
+                              display: 'inline-block',
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              backgroundColor: '#fecaca',
+                              color: '#991b1b',
+                            }}
+                          >
+                            {dayAvail?.blackoutReason ? `PTO: ${dayAvail.blackoutReason}` : 'PTO / Unavailable'}
+                          </span>
+                        )}
+                        {!isBlackoutDay && !isAvailable && (
+                          <span style={styles.unavailableBadge}>Unavailable</span>
+                        )}
+                      </div>
                       <div style={styles.skillBadges}>
                         {caregiver.skills.map(skill => (
                           <span key={skill} style={styles.skillBadge}>
@@ -737,32 +991,55 @@ export default function ScheduleBuilderPage() {
                       );
                       const isOccupied = visitsAtTime.length > 0;
                       const visit = visitsAtTime[0];
+                      const hourStatus: HourAvailabilityStatus = dayAvail
+                        ? getHourAvailabilityStatus(dayAvail, slot.hour)
+                        : isAvailable
+                          ? 'available'
+                          : 'outside';
 
                       return (
                         <div
                           key={slot.time}
+                          role={!isOccupied ? 'button' : undefined}
+                          tabIndex={!isOccupied ? 0 : undefined}
+                          aria-label={!isOccupied ? `Schedule visit for ${caregiver.name} at ${slot.time}` : undefined}
+                          data-testid={`slot-${caregiver.id}-${slot.hour}`}
+                          data-availability={hourStatus}
                           style={{
                             ...styles.timeSlotCell,
-                            backgroundColor: getSlotBgColor(isOccupied, isAvailable, caregiver.color),
-                            cursor: isAvailable && !isOccupied ? 'pointer' : 'default',
+                            ...getSlotStyleForAvailability(isOccupied, hourStatus, caregiver.color),
+                            cursor: !isOccupied ? 'pointer' : 'default',
                           }}
-                          onDragOver={isAvailable && !isOccupied ? handleDragOver : undefined}
+                          onDragOver={!isOccupied ? handleDragOver : undefined}
                           onDrop={
-                            isAvailable && !isOccupied
-                              ? () => { void handleDrop(caregiver.id); }
+                            !isOccupied
+                              ? () => { void handleDrop(caregiver.id, slot.hour); }
                               : undefined
                           }
                           onClick={
-                            isAvailable && !isOccupied
+                            !isOccupied
                               ? () => handleTimeSlotClick(caregiver.id, slot.hour)
+                              : undefined
+                          }
+                          onKeyDown={
+                            !isOccupied
+                              ? (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    handleTimeSlotClick(caregiver.id, slot.hour);
+                                  }
+                                }
                               : undefined
                           }
                         >
                           {isOccupied && visit && slot.hour === parseInt(visit.startTime.split(':')[0] ?? '0') && (
                             <div
+                              data-testid="builder-visit-block"
                               style={{
                                 ...styles.visitBlock,
-                                backgroundColor: caregiver.color,
+                                backgroundColor: '#D3F9D8',
+                                border: '2px solid #2F9E44',
+                                color: '#111827',
                                 height: `${visit.duration * 60}px`,
                               }}
                             >
@@ -774,7 +1051,7 @@ export default function ScheduleBuilderPage() {
                                   onClick={() => handleUnassign(visit.id)}
                                   title="Unassign"
                                   aria-label="Unassign visit"
-                                  className="h-5 w-5 p-0 text-white/80 hover:text-white hover:bg-white/20"
+                                  className="h-5 w-5 p-0 text-gray-700 hover:text-gray-900 hover:bg-black/10"
                                 >
                                   ✕
                                 </Button>
@@ -818,22 +1095,6 @@ export default function ScheduleBuilderPage() {
         </div>
       </div>
 
-      {showPatternModal && (
-        <CreateRecurringPatternModal
-          clients={clients}
-          caregivers={caregivers}
-          onClose={() => setShowPatternModal(false)}
-          onSuccess={(count) => {
-            void (async () => {
-              setShowPatternModal(false);
-              toast.success(`Recurring schedule created! Generated ${count} visits.`);
-              await queryClient.invalidateQueries({ queryKey: ['visits'] });
-              await refetchVisits();
-            })();
-          }}
-        />
-      )}
-
       {showSupervisionModal && (
         <ScheduleSupervisionVisitModal
           clients={clients}
@@ -852,6 +1113,7 @@ export default function ScheduleBuilderPage() {
         <CreateAppointmentModal
           data={createModalData}
           clients={clients}
+          caregivers={caregivers}
           onClose={() => {
             setShowCreateModal(false);
             setCreateModalData(null);
@@ -862,6 +1124,27 @@ export default function ScheduleBuilderPage() {
           }}
         />
       )}
+
+      <AssignCaregiverDrawer
+        open={assignDrawerVisit !== null}
+        visit={
+          assignDrawerVisit
+            ? {
+                id: assignDrawerVisit.id,
+                clientName: assignDrawerVisit.clientName,
+                scheduledDate: assignDrawerVisit.date,
+                startTime: assignDrawerVisit.startTime,
+                endTime: assignDrawerVisit.endTime,
+              }
+            : null
+        }
+        caregivers={assignableCaregivers}
+        onClose={() => setAssignDrawerVisit(null)}
+        onAssigned={async () => {
+          await queryClient.invalidateQueries({ queryKey: ['visits'] });
+          await refetchVisits();
+        }}
+      />
     </div>
   );
 }
@@ -993,10 +1276,11 @@ const styles: { [key: string]: React.CSSProperties } = {
   },
   unassignedVisit: {
     padding: '12px',
-    border: '2px dashed #e5e7eb',
+    border: '2px dashed #E67700',
     borderRadius: '8px',
     cursor: 'grab',
-    backgroundColor: 'white',
+    backgroundColor: '#FFF3BF',
+    color: '#111827',
   },
   visitHeader: {
     display: 'flex',
@@ -1142,11 +1426,6 @@ const styles: { [key: string]: React.CSSProperties } = {
     color: '#6b7280',
     marginTop: '4px',
   },
-  patternButton: {},
-  patternButtonMobile: {
-    minHeight: '44px',
-    width: '100%',
-  },
   recurringBadge: {
     fontSize: '11px',
     backgroundColor: '#ecfdf5',
@@ -1164,7 +1443,7 @@ const styles: { [key: string]: React.CSSProperties } = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 1000,
+    zIndex: 50,
     padding: '16px',
   },
   modal: {
@@ -1246,328 +1525,6 @@ const styles: { [key: string]: React.CSSProperties } = {
   },
 };
 
-interface CreateRecurringPatternModalProps {
-  clients: Array<{ id: string; firstName: string; lastName: string }>;
-  caregivers: Caregiver[];
-  onClose: () => void;
-  onSuccess: (count: number) => void;
-}
-
-function CreateRecurringPatternModal({
-  clients,
-  caregivers,
-  onClose,
-  onSuccess,
-}: Readonly<CreateRecurringPatternModalProps>) {
-  const queryClient = useQueryClient();
-  const visitApi = useVisitApi();
-  const [clientId, setClientId] = useState<string>(clients[0]?.id ?? '');
-  const [customClientName, setCustomClientName] = useState<string>('');
-  const [caregiverId, setCaregiverId] = useState<string>('');
-  const [serviceTypeName, setServiceTypeName] = useState<string>('Personal Care');
-  const [frequency, setFrequency] = useState<string>('WEEKLY');
-  const [selectedDays, setSelectedDays] = useState<string[]>(['MONDAY', 'WEDNESDAY', 'FRIDAY']);
-  const [startTime, setStartTime] = useState<string>('09:00');
-  const [duration, setDuration] = useState<number>(240);
-  const [startDate, setStartDate] = useState<string>(() => new Date().toISOString().split('T')[0]!);
-  const [endDate, setEndDate] = useState<string>(() => {
-    const d = new Date();
-    d.setMonth(d.getMonth() + 3);
-    return d.toISOString().split('T')[0]!;
-  });
-  const [skipHolidays, setSkipHolidays] = useState<boolean>(true);
-  const [notes, setNotes] = useState<string>('');
-  const [submitting, setSubmitting] = useState<boolean>(false);
-
-  const toggleDay = (day: string) => {
-    setSelectedDays(prev =>
-      prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day]
-    );
-  };
-
-  const handleSubmit = async (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    if (!clientId && !customClientName) {
-      toast.error('Please select or specify a client');
-      return;
-    }
-    if (frequency === 'WEEKLY' && selectedDays.length === 0) {
-      toast.error('Please select at least one day of the week');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await visitApi.createPattern({
-        clientId: clientId || '00000000-0000-0000-0000-000000000001',
-        caregiverId: caregiverId || undefined,
-        serviceTypeId: '00000000-0000-0000-0000-000000000002',
-        serviceTypeName,
-        frequency,
-        startDate,
-        endDate: endDate || undefined,
-        dayOfWeek: selectedDays,
-        startTime,
-        duration: Number(duration),
-        skipHolidays,
-        notes: notes || undefined,
-        horizonDays: 90,
-      });
-
-      void queryClient.invalidateQueries({ queryKey: ['visit-patterns'] });
-      onSuccess(res.generatedVisitsCount);
-    } catch (err: unknown) {
-      console.error('Error creating pattern:', err);
-      const message = err instanceof Error ? err.message : 'Failed to create recurring pattern';
-      toast.error(message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const DAYS = [
-    { label: 'Mon', value: 'MONDAY' },
-    { label: 'Tue', value: 'TUESDAY' },
-    { label: 'Wed', value: 'WEDNESDAY' },
-    { label: 'Thu', value: 'THURSDAY' },
-    { label: 'Fri', value: 'FRIDAY' },
-    { label: 'Sat', value: 'SATURDAY' },
-    { label: 'Sun', value: 'SUNDAY' },
-  ];
-
-  return (
-    <div style={modalStyles.overlay}>
-      <div style={modalStyles.container} className="modal-container">
-        <div style={modalStyles.header} className="modal-header">
-          <div>
-            <h2 style={modalStyles.title}>Create Recurring Schedule</h2>
-            <p style={modalStyles.subtitle}>
-              Generate concrete visits automatically across a rolling horizon
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            aria-label="Close"
-            className="h-8 w-8 text-muted-foreground hover:text-foreground"
-          >
-            ✕
-          </Button>
-        </div>
-
-        <form onSubmit={(e) => { void handleSubmit(e); }} style={modalStyles.form} className="modal-form">
-          <div style={modalStyles.formGrid} className="modal-form-grid">
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-client">Client *</Label>
-              {clients.length > 0 ? (
-                <Select
-                  value={clientId || undefined}
-                  onValueChange={setClientId}
-                >
-                  <SelectTrigger id="recurring-client">
-                    <SelectValue placeholder="Select a client..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {clients.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Input
-                  id="recurring-client"
-                  type="text"
-                  placeholder="Client name or ID"
-                  value={customClientName}
-                  onChange={(e) => setCustomClientName(e.target.value)}
-                  required
-                />
-              )}
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-caregiver">Caregiver</Label>
-              <Select
-                value={caregiverId || 'unassigned'}
-                onValueChange={(val) => setCaregiverId(val === 'unassigned' ? '' : val)}
-              >
-                <SelectTrigger id="recurring-caregiver">
-                  <SelectValue placeholder="Unassigned (Auto-match)" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="unassigned">Unassigned (Auto-match)</SelectItem>
-                  {caregivers.map((cg) => (
-                    <SelectItem key={cg.id} value={cg.id}>
-                      {cg.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-service-type">Service Type</Label>
-              <Select
-                value={serviceTypeName}
-                onValueChange={setServiceTypeName}
-              >
-                <SelectTrigger id="recurring-service-type">
-                  <SelectValue placeholder="Select service type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Personal Care">Personal Care</SelectItem>
-                  <SelectItem value="Home Health Aide">Home Health Aide</SelectItem>
-                  <SelectItem value="Skilled Nursing">Skilled Nursing</SelectItem>
-                  <SelectItem value="Physical Therapy">Physical Therapy</SelectItem>
-                  <SelectItem value="Companion Care">Companion Care</SelectItem>
-                  <SelectItem value="Respite Care">Respite Care</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-frequency">Frequency</Label>
-              <Select
-                value={frequency}
-                onValueChange={setFrequency}
-              >
-                <SelectTrigger id="recurring-frequency">
-                  <SelectValue placeholder="Select frequency" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="WEEKLY">Weekly</SelectItem>
-                  <SelectItem value="DAILY">Daily</SelectItem>
-                  <SelectItem value="BIWEEKLY">Bi-weekly</SelectItem>
-                  <SelectItem value="MONTHLY">Monthly</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {(frequency === 'WEEKLY' || frequency === 'BIWEEKLY') && (
-            <div style={modalStyles.formGroupFull}>
-              <Label id="recurring-days-label">Days of Week *</Label>
-              <div style={modalStyles.daysRow} role="group" aria-labelledby="recurring-days-label">
-                {DAYS.map((day) => {
-                  const active = selectedDays.includes(day.value);
-                  return (
-                    <Button
-                      key={day.value}
-                      type="button"
-                      variant={active ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => toggleDay(day.value)}
-                    >
-                      {day.label}
-                    </Button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div style={modalStyles.formGrid}>
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-start-time">Start Time *</Label>
-              <Input
-                id="recurring-start-time"
-                type="time"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                required
-              />
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-duration">Duration *</Label>
-              <Select
-                value={String(duration)}
-                onValueChange={(val) => setDuration(Number(val))}
-              >
-                <SelectTrigger id="recurring-duration">
-                  <SelectValue placeholder="Select duration" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="60">1 hour (60 min)</SelectItem>
-                  <SelectItem value="120">2 hours (120 min)</SelectItem>
-                  <SelectItem value="180">3 hours (180 min)</SelectItem>
-                  <SelectItem value="240">4 hours (240 min)</SelectItem>
-                  <SelectItem value="360">6 hours (360 min)</SelectItem>
-                  <SelectItem value="480">8 hours (480 min)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-start-date">Start Date *</Label>
-              <Input
-                id="recurring-start-date"
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                required
-              />
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <Label htmlFor="recurring-end-date">End Date</Label>
-              <Input
-                id="recurring-end-date"
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <Checkbox
-              id="recurring-skip-holidays"
-              checked={skipHolidays}
-              onCheckedChange={(checked) => setSkipHolidays(checked === true)}
-            />
-            <Label htmlFor="recurring-skip-holidays" className="text-sm font-normal cursor-pointer">
-              Skip US Federal Holidays (automated compliance)
-            </Label>
-          </div>
-
-          <div style={modalStyles.formGroupFull}>
-            <Label htmlFor="recurring-notes">Care Notes / Instructions</Label>
-            <Textarea
-              id="recurring-notes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Assist with morning routine, medication reminders, meal preparation"
-              rows={2}
-            />
-          </div>
-
-          <div style={modalStyles.footer}>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={submitting}
-            >
-              {submitting ? 'Generating Schedule...' : 'Generate Recurring Visits'}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
 interface ScheduleSupervisionVisitModalProps {
   clients: Array<{ id: string; firstName: string; lastName: string; primaryAddress?: { state?: string } }>;
   caregivers: Caregiver[];
@@ -1619,7 +1576,7 @@ function ScheduleSupervisionVisitModal({
 
   return (
     <div style={modalStyles.overlay}>
-      <div style={modalStyles.container}>
+      <div style={modalStyles.container} role="dialog" aria-modal="true">
         <div style={modalStyles.header}>
           <div>
             <h2 style={modalStyles.title}>Schedule Supervision Visit</h2>
@@ -1644,7 +1601,7 @@ function ScheduleSupervisionVisitModal({
             <div style={modalStyles.formGroup}>
               <Label htmlFor="supervision-client">Client *</Label>
               <Select
-                value={clientId || undefined}
+                value={clientId}
                 onValueChange={setClientId}
               >
                 <SelectTrigger id="supervision-client">
@@ -1769,7 +1726,7 @@ const modalStyles: { [key: string]: React.CSSProperties } = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 1000,
+    zIndex: 50,
     padding: '16px',
   },
   container: {
@@ -1932,6 +1889,7 @@ interface CreateAppointmentModalProps {
     visitType: string;
   };
   clients: Array<{ id: string; firstName: string; lastName: string }>;
+  caregivers: Caregiver[];
   onClose: () => void;
   onSubmit: () => Promise<void>;
   onChange: (updates: Partial<{
@@ -1947,6 +1905,7 @@ interface CreateAppointmentModalProps {
 function CreateAppointmentModal({
   data,
   clients,
+  caregivers,
   onClose,
   onSubmit,
   onChange,
@@ -1968,7 +1927,7 @@ function CreateAppointmentModal({
 
   return (
     <div style={styles.modalOverlay}>
-      <div style={styles.modal} className="modal-container">
+      <div style={styles.modal} className="modal-container" role="dialog" aria-modal="true">
         <Button
           type="button"
           variant="ghost"
@@ -1984,7 +1943,7 @@ function CreateAppointmentModal({
         <div style={styles.formGroup}>
           <Label htmlFor="appointment-client">Client</Label>
           <Select
-            value={data.clientId || undefined}
+            value={data.clientId}
             onValueChange={(val) => onChange({ clientId: val })}
           >
             <SelectTrigger id="appointment-client">
@@ -1994,6 +1953,26 @@ function CreateAppointmentModal({
               {clients.map(client => (
                 <SelectItem key={client.id} value={client.id}>
                   {client.firstName} {client.lastName}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div style={styles.formGroup}>
+          <Label htmlFor="appointment-caregiver">Caregiver (Optional)</Label>
+          <Select
+            value={data.caregiverId && data.caregiverId.length > 0 ? data.caregiverId : 'unassigned'}
+            onValueChange={(val) => onChange({ caregiverId: val === 'unassigned' ? undefined : val })}
+          >
+            <SelectTrigger id="appointment-caregiver">
+              <SelectValue placeholder="Unassigned" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="unassigned">Unassigned</SelectItem>
+              {caregivers.map(cg => (
+                <SelectItem key={cg.id} value={cg.id}>
+                  {cg.name}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -2012,16 +1991,11 @@ function CreateAppointmentModal({
               <SelectValue placeholder="Select visit type" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="REGULAR">Regular Visit</SelectItem>
-              <SelectItem value="INITIAL">Initial Visit</SelectItem>
-              <SelectItem value="ASSESSMENT">Assessment Visit</SelectItem>
-              <SelectItem value="RESPITE">Respite Care</SelectItem>
-              <SelectItem value="SUPERVISION">Supervisory Nurse Visit</SelectItem>
-              <SelectItem value="EMERGENCY">Emergency Response</SelectItem>
-              <SelectItem value="DISCHARGE">Discharge Visit</SelectItem>
-              <SelectItem value="MAKEUP">Make-up Visit</SelectItem>
+              <SelectItem value="REGULAR">Home Care Visit</SelectItem>
+              <SelectItem value="INITIAL">Med Check</SelectItem>
+              <SelectItem value="SUPERVISION">Nurse Visit</SelectItem>
+              <SelectItem value="ASSESSMENT">Care Management</SelectItem>
               <SelectItem value="CONCIERGE">Concierge Visit</SelectItem>
-              <SelectItem value="ONGOING_SUPPORT">Ongoing Support</SelectItem>
             </SelectContent>
           </Select>
         </div>
