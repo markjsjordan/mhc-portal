@@ -43,6 +43,7 @@ import { useGlobalSearch } from './components/search/index.js';
 const AdministratorDashboard = React.lazy(() => import('./app/pages/AdministratorDashboard').then((m) => ({ default: m.AdministratorDashboard })));
 const BulkDataHub = React.lazy(() => import('./app/pages/admin/BulkDataHub').then((m) => ({ default: m.BulkDataHub })));
 const SystemActivityPage = React.lazy(() => import('./app/pages/admin/SystemActivityPage').then((m) => ({ default: m.SystemActivityPage })));
+const FactoryBoardPage = React.lazy(() => import('./app/pages/admin/FactoryBoardPage').then((m) => ({ default: m.FactoryBoardPage })));
 const AgencyManagement = React.lazy(() => import('./app/pages/AgencyManagement'));
 const BrandingSettings = React.lazy(() => import('./app/pages/BrandingSettings'));
 const ComplianceDashboard = React.lazy(() => import('./app/pages/ComplianceDashboard').then((m) => ({ default: m.ComplianceDashboard })));
@@ -838,6 +839,18 @@ function AppRoutes() {
           >
             <AppShell>
               <SystemActivityPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/factory"
+        element={
+          <ProtectedRoute
+            requiredRoles={['SUPER_ADMIN', 'ORG_ADMIN', 'ADMIN']}
+          >
+            <AppShell>
+              <FactoryBoardPage />
             </AppShell>
           </ProtectedRoute>
         }
