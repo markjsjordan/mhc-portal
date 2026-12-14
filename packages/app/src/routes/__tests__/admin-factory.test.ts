@@ -108,7 +108,8 @@ describe('factory-board.service', () => {
 
   it('aggregates paginated ClickUp tasks, links matching GitHub PRs, and computes summary counts', async () => {
     const fetchMock: FactoryFetchFn = vi.fn(async (url: string) => {
-      if (url.includes('api.clickup.com') && url.includes('page=0')) {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'api.clickup.com' && parsed.searchParams.get('page') === '0') {
         return jsonResponse({
           last_page: false,
           tasks: [
@@ -133,7 +134,7 @@ describe('factory-board.service', () => {
           ],
         });
       }
-      if (url.includes('api.clickup.com') && url.includes('page=1')) {
+      if (parsed.hostname === 'api.clickup.com' && parsed.searchParams.get('page') === '1') {
         return jsonResponse({
           last_page: true,
           tasks: [
@@ -149,7 +150,7 @@ describe('factory-board.service', () => {
           ],
         });
       }
-      if (url.includes('api.github.com')) {
+      if (parsed.hostname === 'api.github.com') {
         return jsonResponse([
           {
             number: 315,
