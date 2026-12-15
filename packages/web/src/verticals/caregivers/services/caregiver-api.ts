@@ -10,6 +10,7 @@ export interface CaregiverApiService {
   getCaregiverById(id: string): Promise<Caregiver>;
   createCaregiver(data: Partial<Caregiver>): Promise<Caregiver>;
   updateCaregiver(id: string, data: Partial<Caregiver>): Promise<Caregiver>;
+  duplicateCaregiver(id: string, data: Record<string, unknown>): Promise<Caregiver>;
   deleteCaregiver(id: string): Promise<void>;
   /**
    * Get the caregiver profile linked to the currently authenticated
@@ -57,6 +58,10 @@ export const createCaregiverApiService = (apiClient: ApiClient): CaregiverApiSer
 
     async updateCaregiver(id: string, data: Partial<Caregiver>): Promise<Caregiver> {
       return apiClient.patch<Caregiver>(`/api/caregivers/${id}`, data);
+    },
+
+    async duplicateCaregiver(id: string, data: Record<string, unknown>): Promise<Caregiver> {
+      return apiClient.post<Caregiver>(`/api/caregivers/${id}/duplicate`, data);
     },
 
     async deleteCaregiver(id: string): Promise<void> {

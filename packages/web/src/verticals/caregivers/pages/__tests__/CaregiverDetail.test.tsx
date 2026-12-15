@@ -1,9 +1,20 @@
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CaregiverDetail } from '../CaregiverDetail.js';
+
+const mockNavigate = vi.fn();
+
+vi.mock('react-router-dom', async () => {
+  const actual = await vi.importActual('react-router-dom');
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+  };
+});
 
 vi.mock('../../hooks/index.js', () => ({
   useCaregiver: () => ({
@@ -46,15 +57,32 @@ vi.mock('../../hooks/index.js', () => ({
 }));
 
 vi.mock('../../components/index.js', () => ({
-  CaregiverActionButtons: () => <div data-testid="caregiver-action-buttons" />,
-  EditCaregiverModal: () => null,
+  CaregiverActionButtons: ({
+    onEdit,
+    onDuplicate,
+  }: {
+    onEdit: () => void;
+    onDuplicate: () => void;
+  }) => (
+    <div data-testid="caregiver-action-buttons">
+      <button type="button" onClick={onEdit}>
+        Edit
+      </button>
+      <button type="button" onClick={onDuplicate}>
+        Duplicate
+      </button>
+    </div>
+  ),
   DeleteCaregiverConfirmation: () => null,
-  DuplicateCaregiverModal: () => null,
   PortalAccessCard: () => <div data-testid="portal-access-card" />,
   CaregiverAvailabilityManager: () => <div data-testid="caregiver-availability-manager" />,
 }));
 
-describe('CaregiverDetail (wdvf3aeeyv)', () => {
+describe('CaregiverDetail (wdvf3aeeyv / wdvf3aehhg)', () => {
+  beforeEach(() => {
+    mockNavigate.mockClear();
+  });
+
   it('hides Training & Compliance button and Compliance Status, Credentials, and Training cards when SHOW_CAREGIVER_CREDENTIALS is false', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -82,5 +110,28 @@ describe('CaregiverDetail (wdvf3aeeyv)', () => {
     expect(screen.queryByText('Training')).not.toBeInTheDocument();
     expect(screen.queryByText('RN License')).not.toBeInTheDocument();
     expect(screen.queryByText('HIPAA Basics')).not.toBeInTheDocument();
+  });
+
+  it('navigates to /caregivers/:id/edit and /caregivers/:id/duplicate from action buttons', async () => {
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/caregivers/cg-1']}>
+          <Routes>
+            <Route path="/caregivers/:id" element={<CaregiverDetail />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/caregivers/cg-1/edit');
+
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/caregivers/cg-1/duplicate');
   });
 });
