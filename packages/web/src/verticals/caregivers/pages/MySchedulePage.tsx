@@ -12,6 +12,7 @@ import {
 } from '../services/caregiver-availability-api.js';
 import type { WeeklyAvailability, DayAvailability } from '../types/index.js';
 import { getMondayOfCurrentWeek, formatCutoffTime } from '../utils/schedule-helpers.js';
+import { getWeekDayOrdinal } from '../utils/week-utils.js';
 
 const DAYS: Array<{ key: keyof WeeklyAvailability; label: string }> = [
   { key: 'monday', label: 'Monday' },
@@ -90,10 +91,20 @@ export const MySchedulePage: React.FC = () => {
     if (!availability || !isEditable) return;
     setStatusNotice(null);
 
+    const sanitizedSchedule: WeeklyAvailability = {
+      monday: localSchedule.monday.available ? localSchedule.monday : { ...localSchedule.monday, timeSlots: [] },
+      tuesday: localSchedule.tuesday.available ? localSchedule.tuesday : { ...localSchedule.tuesday, timeSlots: [] },
+      wednesday: localSchedule.wednesday.available ? localSchedule.wednesday : { ...localSchedule.wednesday, timeSlots: [] },
+      thursday: localSchedule.thursday.available ? localSchedule.thursday : { ...localSchedule.thursday, timeSlots: [] },
+      friday: localSchedule.friday.available ? localSchedule.friday : { ...localSchedule.friday, timeSlots: [] },
+      saturday: localSchedule.saturday.available ? localSchedule.saturday : { ...localSchedule.saturday, timeSlots: [] },
+      sunday: localSchedule.sunday.available ? localSchedule.sunday : { ...localSchedule.sunday, timeSlots: [] },
+    };
+
     try {
       await saveAvailability({
         weekStart,
-        schedule: localSchedule,
+        schedule: sanitizedSchedule,
         expectedVersion: availability.version,
       });
       setConflicts([]);
@@ -215,10 +226,15 @@ export const MySchedulePage: React.FC = () => {
 
         {/* Error loading */}
         {loadError && (
-          <div className="p-4 rounded-md border border-red-300 bg-red-50 text-red-900 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm">
-              <AlertCircle className="h-5 w-5 text-red-600" />
-              <span>Failed to load availability schedule.</span>
+          <div className="p-4 rounded-md border border-red-300 bg-red-50 text-red-900 flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2 text-sm">
+              <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+              <div>
+                <p className="font-medium">Failed to load availability schedule.</p>
+                {loadError instanceof Error && loadError.message && (
+                  <p className="text-xs text-red-800 mt-0.5">{loadError.message}</p>
+                )}
+              </div>
             </div>
             <Button
               variant="outline"
@@ -243,11 +259,12 @@ export const MySchedulePage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {DAYS.map(({ key, label }) => (
+            {DAYS.map(({ key, label }, index) => (
               <DayAvailabilityEditor
                 key={key}
                 dayName={key}
                 dayLabel={label}
+                dateLabel={getWeekDayOrdinal(weekStart, index)}
                 availability={localSchedule[key]}
                 disabled={!isEditable || isLoading || isSaving}
                 onChange={(updated) => handleDayChange(key, updated)}

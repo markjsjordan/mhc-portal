@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   Search,
   UserCheck,
@@ -27,10 +28,18 @@ import { Badge } from '@/components/ui/badge.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
 import { Label } from '@/components/ui/label.js';
 import { formatCalendarDate, toDateKey } from '@/core/utils';
+import { useApiClient } from '@/core/hooks/index.js';
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers.js';
 import type { CaregiverListItem } from '@/verticals/caregivers/types/caregiver.js';
 import { useVisits, useAssignCaregiver } from '../hooks/useVisits.js';
 import type { Visit } from '../types/index.js';
+import {
+  extractAvailabilityRecords,
+  evaluateCaregiverAvailabilityStatus,
+  getAvailabilitySortRank,
+  type CaregiverAvailabilityRecord,
+  type CaregiverAvailabilityStatus,
+} from '../utils/caregiverAvailabilityStatus.js';
 
 export interface MatchAssignCaregiverModalProps {
   visit: Visit;
@@ -38,6 +47,7 @@ export interface MatchAssignCaregiverModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAssigned?: (updatedVisit: Visit) => void;
+  preselectedCaregiverId?: string;
 }
 
 function parseTimeToMinutes(timeStr: string | undefined): number | null {
@@ -78,6 +88,7 @@ interface CaregiverMatchRow {
   caregiver: CaregiverListItem;
   conflictingVisits: Visit[];
   hasConflict: boolean;
+  availabilityStatus: CaregiverAvailabilityStatus | null;
 }
 
 export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps> = ({
@@ -86,11 +97,14 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
   isOpen,
   onClose,
   onAssigned,
+  preselectedCaregiverId,
 }) => {
   const navigate = useNavigate();
+  const apiClient = useApiClient();
   const [searchQuery, setSearchQuery] = useState('');
-  const [availableOnly, setAvailableOnly] = useState(true);
+  const [availableOnly, setAvailableOnly] = useState(!preselectedCaregiverId);
   const [assigningId, setAssigningId] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
 
   const visitDateKey = useMemo(() => {
     if (!visit.scheduledDate) return;
@@ -114,6 +128,27 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
 
   const assignCaregiverMutation = useAssignCaregiver();
 
+  const { data: availabilityMap = new Map<string, CaregiverAvailabilityRecord>() } = useQuery<
+    Map<string, CaregiverAvailabilityRecord>
+  >({
+    queryKey: ['visits', 'caregiver-availability-range', visitDateKey],
+    queryFn: async () => {
+      if (!visitDateKey || !/^\d{4}-\d{2}-\d{2}$/.test(visitDateKey)) {
+        return new Map<string, CaregiverAvailabilityRecord>();
+      }
+      try {
+        const response = await apiClient.get<unknown>(
+          `/api/visits/caregivers/availability/range?startDate=${encodeURIComponent(visitDateKey)}&endDate=${encodeURIComponent(visitDateKey)}`
+        );
+        return extractAvailabilityRecords(response);
+      } catch (err) {
+        console.warn('Could not fetch caregiver availability range', err);
+        return new Map<string, CaregiverAvailabilityRecord>();
+      }
+    },
+    enabled: isOpen && Boolean(visitDateKey),
+  });
+
   const visitStartMinutes = useMemo(
     () => parseTimeToMinutes(visit.scheduledStartTime),
     [visit.scheduledStartTime]
@@ -122,6 +157,17 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
     () => parseTimeToMinutes(visit.scheduledEndTime),
     [visit.scheduledEndTime]
   );
+  const visitDurationMinutes = useMemo(() => {
+    if (visit.scheduledDuration && visit.scheduledDuration > 0) {
+      return visit.scheduledDuration;
+    }
+    if (visitStartMinutes !== null && visitEndMinutes !== null) {
+      let diff = visitEndMinutes - visitStartMinutes;
+      if (diff <= 0) diff += 24 * 60;
+      return diff;
+    }
+    return 60;
+  }, [visit.scheduledDuration, visitStartMinutes, visitEndMinutes]);
 
   const candidates = useMemo<CaregiverMatchRow[]>(() => {
     const caregivers = caregiversData?.items ?? [];
@@ -149,14 +195,30 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
     return caregivers
       .map((caregiver) => {
         const conflictingVisits = conflictsByCaregiver.get(caregiver.id) ?? [];
+        const hasConflict = conflictingVisits.length > 0;
+        const availabilityStatus = evaluateCaregiverAvailabilityStatus({
+          record: availabilityMap.get(caregiver.id),
+          scheduledDate: visitDateKey ?? '',
+          startTime: visit.scheduledStartTime,
+          endTime: visit.scheduledEndTime,
+          durationMinutes: visitDurationMinutes,
+          hasVisitConflict: hasConflict,
+        });
         return {
           caregiver,
           conflictingVisits,
-          hasConflict: conflictingVisits.length > 0,
+          hasConflict,
+          availabilityStatus,
         };
       })
       .filter((row) => {
-        if (availableOnly && row.hasConflict) return false;
+        if (
+          availableOnly &&
+          (row.hasConflict ||
+            (row.availabilityStatus !== null && row.availabilityStatus !== 'Available'))
+        ) {
+          return false;
+        }
         if (!normalizedQuery) return true;
         const fullName = `${row.caregiver.firstName} ${row.caregiver.lastName}`.toLowerCase();
         const preferred = (row.caregiver.preferredName ?? '').toLowerCase();
@@ -172,10 +234,16 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
         );
       })
       .sort((a, b) => {
-        // Available caregivers first, then alphabetical
-        if (a.hasConflict !== b.hasConflict) {
-          return a.hasConflict ? 1 : -1;
+        if (preselectedCaregiverId) {
+          const aMatch = a.caregiver.id === preselectedCaregiverId;
+          const bMatch = b.caregiver.id === preselectedCaregiverId;
+          if (aMatch && !bMatch) return -1;
+          if (!aMatch && bMatch) return 1;
         }
+        const rankDiff =
+          getAvailabilitySortRank(a.availabilityStatus) -
+          getAvailabilitySortRank(b.availabilityStatus);
+        if (rankDiff !== 0) return rankDiff;
         const nameA = `${a.caregiver.firstName} ${a.caregiver.lastName}`;
         const nameB = `${b.caregiver.firstName} ${b.caregiver.lastName}`;
         return nameA.localeCompare(nameB);
@@ -183,15 +251,22 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
   }, [
     caregiversData,
     dayVisitsData,
+    availabilityMap,
     visit.id,
+    visitDateKey,
+    visit.scheduledStartTime,
+    visit.scheduledEndTime,
     visitStartMinutes,
     visitEndMinutes,
+    visitDurationMinutes,
     searchQuery,
     availableOnly,
+    preselectedCaregiverId,
   ]);
 
   const handleAssign = async (row: CaregiverMatchRow) => {
     setAssigningId(row.caregiver.id);
+    setAssignError(null);
     try {
       const updated = await assignCaregiverMutation.mutateAsync({
         visitId: visit.id,
@@ -206,6 +281,7 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Failed to assign caregiver';
+      setAssignError(message);
       toast.error(message);
     } finally {
       setAssigningId(null);
@@ -257,15 +333,56 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
     return (
       <>
         {candidates.map((row) => {
-          const { caregiver, hasConflict, conflictingVisits } = row;
+          const { caregiver, hasConflict, conflictingVisits, availabilityStatus } = row;
           const isAssigning = assigningId === caregiver.id;
           const fullName = `${caregiver.firstName} ${caregiver.lastName}`;
           const buttonLabel = hasConflict ? 'Assign Anyway' : 'Assign';
 
+          let statusBadge: React.ReactNode;
+          if (hasConflict) {
+            statusBadge = (
+              <Badge
+                variant="outline"
+                className="bg-amber-50 text-amber-800 border-amber-200 text-[11px] flex items-center gap-1"
+              >
+                <AlertTriangle className="w-3 h-3" />
+                Schedule Conflict
+              </Badge>
+            );
+          } else if (availabilityStatus && availabilityStatus !== 'Available') {
+            statusBadge = (
+              <Badge
+                variant="outline"
+                className="bg-amber-50 text-amber-800 border-amber-200 text-[11px] flex items-center gap-1"
+              >
+                <AlertTriangle className="w-3 h-3" />
+                {availabilityStatus}
+              </Badge>
+            );
+          } else {
+            statusBadge = (
+              <Badge
+                variant="outline"
+                className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] flex items-center gap-1"
+              >
+                <CheckCircle2 className="w-3 h-3" />
+                Available
+              </Badge>
+            );
+          }
+
+          const isPreselected =
+            Boolean(preselectedCaregiverId) && caregiver.id === preselectedCaregiverId;
+
           return (
             <div
               key={caregiver.id}
-              className="p-3.5 flex items-center justify-between gap-3 hover:bg-gray-50/80 transition-colors"
+              data-preselected={isPreselected ? 'true' : undefined}
+              className={`p-3.5 flex items-center justify-between gap-3 transition-colors ${
+                isPreselected
+                  ? 'bg-primary/5 ring-1 ring-inset ring-primary/30'
+                  : 'hover:bg-gray-50/80'
+              }`}
             >
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -277,23 +394,7 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
                       {caregiver.role}
                     </Badge>
                   )}
-                  {hasConflict ? (
-                    <Badge
-                      variant="outline"
-                      className="bg-amber-50 text-amber-800 border-amber-200 text-[11px] flex items-center gap-1"
-                    >
-                      <AlertTriangle className="w-3 h-3" />
-                      Schedule Conflict
-                    </Badge>
-                  ) : (
-                    <Badge
-                      variant="outline"
-                      className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] flex items-center gap-1"
-                    >
-                      <CheckCircle2 className="w-3 h-3" />
-                      Available
-                    </Badge>
-                  )}
+                  {statusBadge}
                 </div>
                 <div className="flex items-center gap-3 text-xs text-gray-500 flex-wrap">
                   {caregiver.primaryPhone.number && (
@@ -400,6 +501,17 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
             </Label>
           </div>
         </div>
+
+        {/* Inline Assignment Error */}
+        {assignError && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+            <span>{assignError}</span>
+          </div>
+        )}
 
         {/* Caregiver List */}
         <div className="flex-1 overflow-y-auto min-h-[240px] max-h-[400px] border border-gray-200 rounded-lg divide-y divide-gray-100">

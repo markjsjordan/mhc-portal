@@ -173,7 +173,7 @@ export const VisitHistoryCard: React.FC<VisitHistoryCardProps> = ({ clientId }) 
                     <div className="flex items-center gap-2">
                       <Clock className="h-4 w-4 text-green-500" />
                       <div>
-                        <p className="text-gray-500 text-xs">Actual (EVV)</p>
+                        <p className="text-gray-500 text-xs">Actual</p>
                         <p className="text-gray-900">
                           {formatTime(new Date(visit.actualStartTime))} -{' '}
                           {formatTime(new Date(visit.actualEndTime))}

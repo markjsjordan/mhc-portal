@@ -1,6 +1,11 @@
 // Frontend types for client demographics (simplified from backend)
 export type Gender = 'MALE' | 'FEMALE' | 'NON_BINARY' | 'OTHER' | 'PREFER_NOT_TO_SAY';
 export type ClientStatus = 'INQUIRY' | 'PENDING_INTAKE' | 'ACTIVE' | 'INACTIVE' | 'ON_HOLD' | 'DISCHARGED' | 'DECEASED';
+export type ManualClientStatus = 'ACTIVE' | 'INACTIVE' | 'ON_HOLD' | 'DISCHARGED' | 'DECEASED';
+export interface UpdateClientStatusInput {
+  status: ManualClientStatus;
+  reason?: string;
+}
 export type ContactMethod = 'PHONE' | 'EMAIL' | 'SMS' | 'MAIL' | 'IN_PERSON';
 
 export interface Phone {
@@ -66,6 +71,33 @@ export interface ClientAuthorizationInfo {
 
 export type AdlLevel = 'independent' | 'assistance' | 'dependent';
 
+export type CodeStatus =
+  | 'full_code'
+  | 'dnr'
+  | 'dni'
+  | 'dnr_dni'
+  | 'comfort_care'
+  | 'unknown';
+
+export interface MedicalDiagnosis {
+  code?: string;
+  description: string;
+  isPrimary?: boolean;
+  notes?: string;
+}
+
+export type AllergyType = 'MEDICATION' | 'FOOD' | 'ENVIRONMENTAL' | 'OTHER';
+export type AllergySeverity = 'MILD' | 'MODERATE' | 'SEVERE' | 'LIFE_THREATENING';
+
+export interface Allergy {
+  id?: string;
+  allergen: string;
+  type: AllergyType;
+  reaction: string;
+  severity: AllergySeverity;
+  notes?: string;
+}
+
 export interface ClientAssessmentData {
   adls?: {
     bathing?: AdlLevel;
@@ -84,9 +116,13 @@ export interface ClientAssessmentData {
   mobility?: 'ambulatory' | 'walker' | 'wheelchair' | 'bedbound';
   cognitive?: 'normal' | 'mild' | 'moderate' | 'severe';
   conditions?: string[];
+  medicalDiagnoses?: MedicalDiagnosis[];
   medications?: Array<{ name: string; dosage: string; frequency: string }>;
   allergies?: string[];
+  noKnownAllergies?: boolean;
   dietaryNeeds?: string;
+  codeStatus?: CodeStatus;
+  codeStatusNotes?: string;
 }
 
 export interface ClientCarePlanSummary {
@@ -126,6 +162,8 @@ export interface Client {
   isDemoData?: boolean;
   primaryPhysician?: ClientPrimaryPhysician;
   insurance?: ClientInsurance[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   consents?: ClientConsents;
   authorizationInfo?: ClientAuthorizationInfo;
   assessmentData?: ClientAssessmentData;
@@ -151,6 +189,8 @@ export interface CreateClientInput {
   status?: ClientStatus;
   primaryPhysician?: ClientPrimaryPhysician;
   insurance?: ClientInsurance[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   consents?: ClientConsents;
   authorizationInfo?: ClientAuthorizationInfo;
   assessmentData?: ClientAssessmentData;
@@ -173,6 +213,8 @@ export interface UpdateClientInput {
   status?: ClientStatus;
   primaryPhysician?: ClientPrimaryPhysician;
   insurance?: ClientInsurance[];
+  allergies?: Allergy[];
+  noKnownAllergies?: boolean;
   consents?: ClientConsents;
   authorizationInfo?: ClientAuthorizationInfo;
   assessmentData?: ClientAssessmentData;

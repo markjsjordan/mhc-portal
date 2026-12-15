@@ -517,4 +517,75 @@ describe('ScheduleRepository - getVisitsByDateRange', () => {
     expect(result[1]!.clientFirstName).toBe('Jane');
     expect(result[1]!.isUrgent).toBe(true);
   });
+
+  it('maps lastCaregiverId and formatted lastCaregiverName for unassigned visits with history', async () => {
+    const mockVisits = [
+      {
+        id: 'visit-unassigned-1',
+        organization_id: 'org-1',
+        branch_id: 'branch-1',
+        client_id: 'client-1',
+        assigned_caregiver_id: null,
+        visit_number: 'V-101',
+        visit_type: 'REGULAR',
+        service_type_id: 'svc-1',
+        service_type_name: 'Personal Care',
+        scheduled_date: new Date('2025-11-15'),
+        scheduled_start_time: '09:00',
+        scheduled_end_time: '11:00',
+        scheduled_duration: 120,
+        timezone: 'America/Chicago',
+        status: 'UNASSIGNED',
+        is_urgent: false,
+        is_priority: false,
+        requires_supervision: false,
+        address: { line1: '123 Main St', city: 'Austin', state: 'TX', postalCode: '78701', country: 'US' },
+        created_at: new Date('2025-11-01'),
+        updated_at: new Date('2025-11-01'),
+        client_first_name: 'John',
+        client_last_name: 'Doe',
+        last_caregiver_id: 'cg-maria',
+        last_caregiver_first_name: 'Maria',
+        last_caregiver_last_name: 'Garcia',
+      },
+      {
+        id: 'visit-unassigned-2',
+        organization_id: 'org-1',
+        branch_id: 'branch-1',
+        client_id: 'client-2',
+        assigned_caregiver_id: null,
+        visit_number: 'V-102',
+        visit_type: 'REGULAR',
+        service_type_id: 'svc-1',
+        service_type_name: 'Personal Care',
+        scheduled_date: new Date('2025-11-16'),
+        scheduled_start_time: '10:00',
+        scheduled_end_time: '12:00',
+        scheduled_duration: 120,
+        timezone: 'America/Chicago',
+        status: 'UNASSIGNED',
+        is_urgent: false,
+        is_priority: false,
+        requires_supervision: false,
+        address: { line1: '456 Oak St', city: 'Austin', state: 'TX', postalCode: '78701', country: 'US' },
+        created_at: new Date('2025-11-01'),
+        updated_at: new Date('2025-11-01'),
+        client_first_name: 'Jane',
+        client_last_name: 'Smith',
+        last_caregiver_id: null,
+        last_caregiver_first_name: null,
+        last_caregiver_last_name: null,
+      },
+    ];
+
+    mockQuery.mockResolvedValueOnce({ rows: mockVisits });
+
+    const result = await repository.getVisitsByDateRange('org-1', START_DATE, END_DATE);
+
+    expect(result).toHaveLength(2);
+    expect(result[0]!.lastCaregiverId).toBe('cg-maria');
+    expect(result[0]!.lastCaregiverName).toBe('Maria G.');
+    expect(result[1]!.lastCaregiverId).toBeUndefined();
+    expect(result[1]!.lastCaregiverName).toBeUndefined();
+  });
 });

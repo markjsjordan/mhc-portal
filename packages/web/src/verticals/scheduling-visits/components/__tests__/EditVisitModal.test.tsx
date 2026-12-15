@@ -165,7 +165,8 @@ describe('EditVisitModal', () => {
 
     expect(screen.getByTestId('edit-locked-banner')).toBeInTheDocument();
     expect(screen.getByText(/Visit Record Locked/i)).toBeInTheDocument();
-    expect(screen.getByText(/21st Century Cures Act/i)).toBeInTheDocument();
+    expect(screen.getByText(/clinical and audit integrity/i)).toBeInTheDocument();
+    expect(screen.queryByText(/EVV/i)).not.toBeInTheDocument();
 
     const saveButton = screen.getByTestId('save-visit-button');
     expect(saveButton).toBeDisabled();
@@ -228,6 +229,41 @@ describe('EditVisitModal', () => {
     expect(saveBtn.className).toContain('min-h-[44px]');
   });
 
+  it('loads existing visit tasks, preserves read-only completed tasks, and submits trimmed tasks', async () => {
+    const visitWithTasks: Visit = {
+      ...mockVisit,
+      tasks: [
+        { id: 't-1', name: 'Morning vitals', status: 'COMPLETED', sortOrder: 0 },
+        { id: 't-2', name: 'Prepare lunch', status: 'SCHEDULED', sortOrder: 1 },
+      ],
+    };
+
+    mockMutateAsync.mockResolvedValueOnce(visitWithTasks);
+    renderModal({ visit: visitWithTasks });
+
+    expect(screen.getByTestId('visit-task-readonly-0')).toHaveTextContent('Morning vitals');
+    expect(screen.getByDisplayValue('Prepare lunch')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add another/i }));
+    const newTaskInput = screen.getByLabelText('Visit task 3');
+    fireEvent.change(newTaskInput, { target: { value: '  Evening walk  ' } });
+
+    fireEvent.click(screen.getByTestId('save-visit-button'));
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenCalledWith({
+        visitId: 'visit-123',
+        data: expect.objectContaining({
+          tasks: [
+            { id: 't-1', name: 'Morning vitals', status: 'COMPLETED', sortOrder: 0 },
+            { id: 't-2', name: 'Prepare lunch', status: 'SCHEDULED', sortOrder: 1 },
+            { name: 'Evening walk', sortOrder: 2 },
+          ],
+        }),
+      });
+    });
+  });
+
   describe('formatCaregiverOptionLabel', () => {
     it('formats label with camelCase firstName and lastName', () => {
       const label = formatCaregiverOptionLabel({
@@ -269,6 +305,134 @@ describe('EditVisitModal', () => {
     it('falls back to Caregiver with status or id when name fields are missing', () => {
       expect(formatCaregiverOptionLabel({ id: 'cg-12345678-abcd', status: 'ACTIVE' })).toBe('Caregiver (ACTIVE)');
       expect(formatCaregiverOptionLabel({ id: 'cg-12345678-abcd' })).toBe('Caregiver cg-12345');
+    });
+  });
+
+  describe('availability-aware caregiver assignment', () => {
+    it('fetches availability range, annotates options, and sorts Available caregivers to the top', async () => {
+      mockGet.mockImplementation(async (url: string) => {
+        if (url.startsWith('/api/caregivers')) {
+          return [
+            { id: 'cg-789', first_name: 'Sarah', last_name: 'Jenkins', status: 'ACTIVE' },
+            { id: 'cg-999', first_name: 'Alex', last_name: 'Rivera', status: 'ACTIVE' },
+            { id: 'cg-555', first_name: 'Jordan', last_name: 'Lee', status: 'ACTIVE' },
+          ];
+        }
+        if (url.startsWith('/api/visits/caregivers/availability/range')) {
+          return {
+            data: [
+              { caregiverId: 'cg-789', isOnPto: true },
+              {
+                caregiverId: 'cg-999',
+                days: [{ date: '2026-10-25', windows: [{ startTime: '08:00', endTime: '22:00' }] }],
+                remainingWeeklyHours: 12,
+              },
+              {
+                caregiverId: 'cg-555',
+                days: [{ date: '2026-10-25', windows: [{ startTime: '08:00', endTime: '12:00' }] }],
+              },
+            ],
+          };
+        }
+        return [];
+      });
+
+      renderModal();
+
+      await waitFor(() => {
+        expect(mockGet).toHaveBeenCalledWith(
+          '/api/visits/caregivers/availability/range?startDate=2026-10-25&endDate=2026-10-25'
+        );
+      });
+
+      // Sarah (cg-789) is pre-selected and On PTO -> inline warning should show
+      await waitFor(() => {
+        expect(screen.getByTestId('availability-warning')).toBeInTheDocument();
+        expect(screen.getByText(/Caregiver is On PTO/i)).toBeInTheDocument();
+      });
+
+      // Open caregiver dropdown and verify annotations + sort order (Alex Available before Jordan Outside Availability before Sarah On PTO)
+      const caregiverSelect = screen.getByLabelText(/Assigned Caregiver/i);
+      fireEvent.click(caregiverSelect);
+
+      const options = await screen.findAllByRole('option');
+      const labels = options.map((opt) => opt.textContent);
+      expect(labels).toEqual([
+        '-- Unassigned --',
+        'Alex Rivera (ACTIVE) — Available',
+        'Jordan Lee (ACTIVE) — Outside Availability',
+        'Sarah Jenkins (ACTIVE) — On PTO',
+      ]);
+    });
+
+    it('shows inline overtime risk warning while still allowing override save', async () => {
+      mockGet.mockImplementation(async (url: string) => {
+        if (url.startsWith('/api/caregivers')) {
+          return [
+            { id: 'cg-789', first_name: 'Sarah', last_name: 'Jenkins', status: 'ACTIVE' },
+          ];
+        }
+        if (url.startsWith('/api/visits/caregivers/availability/range')) {
+          return {
+            data: [
+              {
+                caregiverId: 'cg-789',
+                days: [{ date: '2026-10-25', windows: [{ startTime: '08:00', endTime: '22:00' }] }],
+                weeklyScheduledHours: 39,
+                maxWeeklyHours: 40,
+              },
+            ],
+          };
+        }
+        return [];
+      });
+
+      mockMutateAsync.mockResolvedValueOnce(mockVisit);
+      renderModal();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('availability-warning')).toBeInTheDocument();
+        expect(screen.getByText(/Overtime Risk Detected/i)).toBeInTheDocument();
+      });
+
+      const saveBtn = screen.getByTestId('save-visit-button');
+      expect(saveBtn).not.toBeDisabled();
+      fireEvent.click(saveBtn);
+
+      await waitFor(() => {
+        expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('falls back gracefully when availability range endpoint fails', async () => {
+      mockGet.mockImplementation(async (url: string) => {
+        if (url.startsWith('/api/caregivers')) {
+          return [
+            { id: 'cg-789', first_name: 'Sarah', last_name: 'Jenkins', status: 'ACTIVE' },
+          ];
+        }
+        if (url.startsWith('/api/visits/caregivers/availability/range')) {
+          throw new Error('Availability service unavailable');
+        }
+        return [];
+      });
+
+      renderModal();
+
+      await waitFor(() => {
+        expect(mockGet).toHaveBeenCalledWith(
+          '/api/visits/caregivers/availability/range?startDate=2026-10-25&endDate=2026-10-25'
+        );
+      });
+
+      // Dropdown still works without crashing and no availability warning is shown
+      expect(screen.queryByTestId('availability-warning')).not.toBeInTheDocument();
+      const caregiverSelect = screen.getByLabelText(/Assigned Caregiver/i);
+      await waitFor(() => {
+        expect(caregiverSelect).not.toBeDisabled();
+      });
+      fireEvent.click(caregiverSelect);
+      expect(await screen.findByRole('option', { name: 'Sarah Jenkins (ACTIVE)' })).toBeInTheDocument();
     });
   });
 });

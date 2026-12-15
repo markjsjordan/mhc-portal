@@ -24,7 +24,7 @@ const PullChangesRequestSchema = z.object({
 const PushChangesRequestSchema = z.object({
   changes: z.array(z.object({
     id: z.string(),
-    entityType: z.enum(['VISIT', 'EVV_RECORD', 'TIME_ENTRY', 'TASK', 'CLIENT', 'CAREGIVER', 'GEOFENCE']),
+    entityType: z.enum(['VISIT', 'EVV_RECORD', 'TIME_ENTRY', 'TASK', 'CLIENT', 'CAREGIVER']),
     entityId: z.string(),
     operationType: z.enum(['CREATE', 'UPDATE', 'DELETE']),
     data: z.record(z.string(), z.unknown()),

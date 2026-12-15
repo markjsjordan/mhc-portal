@@ -117,8 +117,12 @@ describe('CaregiverDashboard', () => {
     expect(screen.getByText('Marcus Cole')).toBeInTheDocument();
     expect(screen.getByText('Check blood pressure')).toBeInTheDocument();
     expect(screen.getByText('500 Live Oak Blvd, Dallas, TX 75201')).toBeInTheDocument();
-    expect(screen.getByText('TX Nurse Aide License')).toBeInTheDocument();
     expect(screen.getByText('3.5 hours scheduled')).toBeInTheDocument();
+
+    // Caregiver credential reminders and Update Credentials quick action are hidden (wdvf3aeeyv)
+    expect(screen.queryByText('Training & Credential Reminders')).not.toBeInTheDocument();
+    expect(screen.queryByText('TX Nurse Aide License')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /update credentials/i })).not.toBeInTheDocument();
 
     // Ensure no hardcoded mock data is rendered
     expect(screen.queryByText('John Smith')).not.toBeInTheDocument();

@@ -659,4 +659,6 @@ export interface VisitWithClient extends Visit {
   };
   caregiverFirstName?: string;
   caregiverLastName?: string;
+  lastCaregiverId?: string;
+  lastCaregiverName?: string;
 }

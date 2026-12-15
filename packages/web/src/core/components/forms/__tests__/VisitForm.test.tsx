@@ -153,11 +153,9 @@ describe('VisitForm (wdvf3add18)', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Jane Doe')).toBeInTheDocument();
-      expect(screen.getByText('Personal Care')).toBeInTheDocument();
     });
 
     fireEvent.change(screen.getByTestId('visit-client'), { target: { value: 'client-1' } });
-    fireEvent.change(screen.getByTestId('visit-service-type'), { target: { value: 'st-1' } });
     fireEvent.click(screen.getByRole('button', { name: /create visit/i }));
 
     await waitFor(() => {
@@ -177,12 +175,10 @@ describe('VisitForm (wdvf3add18)', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Jane Doe')).toBeInTheDocument();
-      expect(screen.getByText('Personal Care')).toBeInTheDocument();
       expect(screen.getByText('Alice Smith (ACTIVE)')).toBeInTheDocument();
     });
 
     fireEvent.change(screen.getByTestId('visit-client'), { target: { value: 'client-1' } });
-    fireEvent.change(screen.getByTestId('visit-service-type'), { target: { value: 'st-1' } });
     fireEvent.change(screen.getByTestId('visit-caregiver'), { target: { value: 'cg-1' } });
     fireEvent.click(screen.getByRole('button', { name: /create visit/i }));
 
@@ -192,6 +188,203 @@ describe('VisitForm (wdvf3add18)', () => {
           clientId: 'client-1',
           serviceTypeId: 'st-1',
           caregiverId: 'cg-1',
+        })
+      );
+    });
+  });
+
+  it('submits trimmed non-blank visit tasks with sortOrder in payload', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderWithQueryClient(<VisitForm initialDate="2026-11-25" onSubmit={onSubmit} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Jane Doe')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId('visit-client'), { target: { value: 'client-1' } });
+
+    const task1 = screen.getByLabelText('Visit task 1');
+    fireEvent.change(task1, { target: { value: '  Prepare breakfast  ' } });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add another/i }));
+
+    const task2 = screen.getByLabelText('Visit task 2');
+    fireEvent.change(task2, { target: { value: '   ' } });
+    fireEvent.keyDown(task2, { key: 'Enter', code: 'Enter' });
+
+    const task3 = screen.getByLabelText('Visit task 3');
+    fireEvent.change(task3, { target: { value: 'Assist with shower' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /create visit/i }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: 'client-1',
+          serviceTypeId: 'st-1',
+          tasks: [
+            { name: 'Prepare breakfast', sortOrder: 0 },
+            { name: 'Assist with shower', sortOrder: 1 },
+          ],
+        })
+      );
+    });
+  });
+
+  it('removes Service Type dropdown from UI and derives serviceTypeId silently', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderWithQueryClient(<VisitForm initialDate="2026-11-25" onSubmit={onSubmit} />);
+
+    expect(screen.queryByTestId('visit-service-type')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/service type/i)).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText('Jane Doe')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId('visit-client'), { target: { value: 'client-1' } });
+    fireEvent.click(screen.getByRole('button', { name: /create visit/i }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: 'client-1',
+          serviceTypeId: 'st-1',
+          serviceTypeName: 'Personal Care',
+          visitType: 'REGULAR',
+        })
+      );
+    });
+  });
+
+  it('renders recurring controls and submits CreatePatternPayload in recurring mode', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderWithQueryClient(
+      <VisitForm
+        mode="recurring"
+        initialDate="2026-11-25"
+        initialStartTime="09:00"
+        initialEndTime="10:30"
+        onSubmit={onSubmit}
+      />
+    );
+
+    expect(screen.getByLabelText(/recurring visit schedule/i)).toBeChecked();
+    expect(screen.getByLabelText(/start date/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/end date/i)).toBeInTheDocument();
+    expect(screen.getByTestId('visit-frequency')).toBeInTheDocument();
+    expect(screen.getByLabelText(/skip us federal holidays/i)).toBeChecked();
+
+    await waitFor(() => {
+      expect(screen.getByText('Jane Doe')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId('visit-client'), { target: { value: 'client-1' } });
+    fireEvent.change(screen.getByTestId('visit-frequency'), { target: { value: 'BIWEEKLY' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tue' }));
+    fireEvent.click(screen.getByRole('button', { name: /create recurring schedule/i }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: 'client-1',
+          serviceTypeId: 'st-1',
+          frequency: 'BIWEEKLY',
+          startDate: '2026-11-25',
+          startTime: '09:00',
+          duration: 90,
+          dayOfWeek: expect.arrayContaining(['MO', 'WE', 'FR', 'TU']),
+          skipHolidays: true,
+          horizonDays: 90,
+        })
+      );
+    });
+  });
+
+  it('toggles recurring section via checkbox in standard mode and submits CreatePatternPayload when checked (wdvf3aeeyx)', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderWithQueryClient(
+      <VisitForm
+        mode="standard"
+        initialDate="2026-11-25"
+        initialStartTime="09:00"
+        initialEndTime="10:30"
+        onSubmit={onSubmit}
+      />
+    );
+
+    const recurringCheckbox = screen.getByLabelText(/recurring visit schedule/i);
+    expect(recurringCheckbox).not.toBeChecked();
+    expect(screen.queryByTestId('visit-frequency')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/end date/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /create visit/i })).toBeInTheDocument();
+
+    // Toggle recurring ON
+    fireEvent.click(recurringCheckbox);
+    expect(recurringCheckbox).toBeChecked();
+    expect(screen.getByLabelText(/start date/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/end date/i)).toBeInTheDocument();
+    expect(screen.getByTestId('visit-frequency')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /create recurring schedule/i })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText('Jane Doe')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId('visit-client'), { target: { value: 'client-1' } });
+    fireEvent.change(screen.getByTestId('visit-frequency'), { target: { value: 'WEEKLY' } });
+    fireEvent.click(screen.getByRole('button', { name: /create recurring schedule/i }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: 'client-1',
+          serviceTypeId: 'st-1',
+          frequency: 'WEEKLY',
+          startDate: '2026-11-25',
+          startTime: '09:00',
+          duration: 90,
+          horizonDays: 90,
+        })
+      );
+    });
+  });
+
+  it('allows unchecking recurring checkbox in recurring mode to submit a single CreateVisitPayload (wdvf3aeeyx)', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderWithQueryClient(
+      <VisitForm
+        mode="recurring"
+        initialDate="2026-11-25"
+        initialStartTime="09:00"
+        initialEndTime="10:00"
+        onSubmit={onSubmit}
+      />
+    );
+
+    const recurringCheckbox = screen.getByLabelText(/recurring visit schedule/i);
+    expect(recurringCheckbox).toBeChecked();
+
+    // Uncheck recurring
+    fireEvent.click(recurringCheckbox);
+    expect(recurringCheckbox).not.toBeChecked();
+    expect(screen.queryByTestId('visit-frequency')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /create visit/i })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText('Jane Doe')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId('visit-client'), { target: { value: 'client-1' } });
+    fireEvent.click(screen.getByRole('button', { name: /create visit/i }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: 'client-1',
+          serviceTypeId: 'st-1',
+          scheduledDate: '2026-11-25',
+          scheduledStartTime: '09:00',
+          scheduledEndTime: '10:00',
         })
       );
     });

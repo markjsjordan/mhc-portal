@@ -8,12 +8,23 @@ import { isVisitUnassigned, type Visit } from '../../types';
 let mockVisitsData: Visit[] = [];
 
 vi.mock('../../hooks/useVisits', () => ({
-  useVisitApi: () => ({}),
+  useVisitApi: () => ({ assignCaregiver: vi.fn() }),
   useVisits: () => ({
     data: mockVisitsData,
     isLoading: false,
     error: null,
     refetch: vi.fn(),
+  }),
+  useCaregiverAvailability: () => ({
+    data: [],
+    isLoading: false,
+  }),
+}));
+
+vi.mock('@/verticals/caregivers/hooks/useCaregivers', () => ({
+  useCaregivers: () => ({
+    data: { items: [], total: 0 },
+    isLoading: false,
   }),
 }));
 
@@ -27,10 +38,6 @@ vi.mock('@/core/components/Toast', () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
-vi.mock('../../components/CreateVisitModal', () => ({
-  CreateVisitModal: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? <div data-testid="create-visit-modal">CreateVisitModal</div> : null,
-}));
 
 describe('VisitList (wdvf3ad4h8)', () => {
   beforeEach(() => {
@@ -38,7 +45,7 @@ describe('VisitList (wdvf3ad4h8)', () => {
     mockVisitsData = [];
   });
 
-  it('renders Schedule Visit split-button popover with mobile viewport clamping and opens CreateVisitModal on selection', async () => {
+  it('renders Schedule Visit split-button popover with mobile viewport clamping', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -63,6 +70,24 @@ describe('VisitList (wdvf3ad4h8)', () => {
     // Escape dismisses the popover
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByText('Schedule by Visit Type')).not.toBeInTheDocument();
+  });
+
+  it('does not render a Recurring Patterns button in the /scheduling header (wdvf3aeeyx)', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/scheduling']}>
+          <VisitList />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.queryByRole('button', { name: /recurring patterns/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /recurring patterns/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/recurring patterns/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /schedule visit/i })).toBeInTheDocument();
   });
 });
 

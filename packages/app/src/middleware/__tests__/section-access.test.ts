@@ -58,6 +58,9 @@ function buildApp(
   app.get('/api/auth/me', ok);
   app.post('/api/medications/check-interactions', ok);
   app.post('/api/medications', ok);
+  app.get('/api/caregivers/me/availability', ok);
+  app.put('/api/caregivers/me/availability', ok);
+  app.get('/api/caregivers', ok);
   app.get('/api/explicit-billing', requireSection('billing', 'WRITE', db), ok);
 
   return app;
@@ -435,6 +438,49 @@ describe('sectionAccessMiddleware & requireSection', () => {
         }),
       })
     );
+  });
+
+  it('exempts self-scoped /api/caregivers/me/availability for CAREGIVER while keeping /api/caregivers guarded', async () => {
+    expect(resolveRequest('GET', '/api/caregivers/me/availability')).toEqual({ kind: 'exempt' });
+    expect(resolveRequest('PUT', '/api/caregivers/me/availability')).toEqual({ kind: 'exempt' });
+    expect(resolveRequest('GET', '/api/caregivers')).toEqual({
+      kind: 'guard',
+      sections: ['caregivers'],
+      level: 'READ',
+    });
+
+    vi.spyOn(db, 'query').mockResolvedValue({
+      rows: [{ section: 'caregivers', access: 'NONE' }],
+      command: 'SELECT',
+      rowCount: 1,
+      oid: 0,
+      fields: [],
+    });
+    vi.spyOn(AuditService.prototype, 'logEvent').mockResolvedValue();
+
+    const caregiverCtx: UserContext = {
+      userId: USER_ID,
+      organizationId: ORG_ID,
+      roles: ['CAREGIVER'],
+      permissions: ['availability:read-own', 'availability:update-own', 'caregivers:read-own'],
+      branchIds: [],
+    };
+    const app = buildApp(db, caregiverCtx);
+
+    const getAvail = await request(app).get('/api/caregivers/me/availability');
+    expect(getAvail.status).toBe(200);
+
+    const putAvail = await request(app).put('/api/caregivers/me/availability').send({});
+    expect(putAvail.status).toBe(200);
+
+    const listCaregivers = await request(app).get('/api/caregivers');
+    expect(listCaregivers.status).toBe(403);
+    expect(listCaregivers.body).toMatchObject({
+      success: false,
+      code: 'SECTION_ACCESS_DENIED',
+      section: 'caregivers',
+      required: 'READ',
+    });
   });
 
   it('enumerates every app.use("/api...") mount in routes/index.ts and asserts each is in SECTION_PREFIX_TABLE or EXEMPT_PREFIXES', () => {

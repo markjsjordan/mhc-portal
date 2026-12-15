@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { AppFooter } from '@/core/components';
@@ -17,22 +18,18 @@ const isDesktopViewport = (): boolean => {
   return window.innerWidth >= 1024;
 };
 
-const getInitialDesktopSidebarState = (): boolean => {
-  if (typeof window === 'undefined') return true;
-  try {
-    const saved = localStorage.getItem('sidebar_desktop_open');
-    if (saved !== null) {
-      return saved === 'true';
-    }
-  } catch {
-    // Ignore localStorage errors (e.g. security sandbox)
-  }
-  return true;
-};
-
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [isDesktopSidebarOpen, setIsDesktopSidebarOpen] = useState<boolean>(getInitialDesktopSidebarState);
+  const [isDesktopSidebarOpen, setIsDesktopSidebarOpen] = useState<boolean>(false);
+  const { pathname } = useLocation();
+
+  // Menu is always closed after navigation: adjust state during render when the path changes
+  const [lastPathname, setLastPathname] = useState(pathname);
+  if (lastPathname !== pathname) {
+    setLastPathname(pathname);
+    setIsDesktopSidebarOpen(false);
+    setIsMobileSidebarOpen(false);
+  }
 
   // Auto-logout authenticated (non-demo) sessions after 30 minutes of
   // inactivity. See useIdleLogout for details.
@@ -57,15 +54,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   const handleToggleSidebar = () => {
     if (isDesktopViewport()) {
-      setIsDesktopSidebarOpen((prev) => {
-        const next = !prev;
-        try {
-          localStorage.setItem('sidebar_desktop_open', String(next));
-        } catch {
-          // Ignore storage errors
-        }
-        return next;
-      });
+      setIsDesktopSidebarOpen((prev) => !prev);
     } else {
       setIsMobileSidebarOpen(true);
     }
@@ -74,11 +63,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const handleCloseSidebar = () => {
     if (isDesktopViewport()) {
       setIsDesktopSidebarOpen(false);
-      try {
-        localStorage.setItem('sidebar_desktop_open', 'false');
-      } catch {
-        // Ignore storage errors
-      }
     } else {
       setIsMobileSidebarOpen(false);
     }

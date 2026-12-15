@@ -77,6 +77,8 @@ import {
 } from '@folkcare/caregiver-staff';
 import type { 
   WeeklyAvailability,
+  BlackoutDateRange,
+  CoordinatorSaveAvailabilityInput,
   CreateCaregiverInput, 
   UpdateCaregiverInput, 
   CaregiverSearchFilters,
@@ -104,7 +106,10 @@ function getUserContext(req: Request): UserContext {
 }
 
 /**
- * Resolve authenticated caregiver ID via context or database (user_id with ACTIVE portal access)
+ * Resolve authenticated caregiver ID via context or database.
+ * Matches linked caregivers (user_id) first, then falls back to an unlinked
+ * same-organization caregiver record with the same email, while always
+ * excluding SUSPENDED and REVOKED portal access statuses.
  */
 async function resolveCurrentCaregiverId(db: Database, context: UserContext): Promise<UUID> {
   if (!context.organizationId) {
@@ -117,11 +122,30 @@ async function resolveCurrentCaregiverId(db: Database, context: UserContext): Pr
     `SELECT id FROM caregivers
      WHERE user_id = $1
        AND organization_id = $2
-       AND portal_access_status = 'ACTIVE'
+       AND portal_access_status NOT IN ('SUSPENDED', 'REVOKED')
        AND deleted_at IS NULL`,
     [context.userId, context.organizationId]
   );
-  const caregiverId = res.rows[0]?.id;
+  let caregiverId = res.rows[0]?.id;
+
+  if (!caregiverId) {
+    const emailFallbackRes = await db.query<{ id: string }>(
+      `SELECT c.id FROM caregivers c
+       JOIN users u
+         ON LOWER(u.email) = LOWER(c.email)
+        AND u.id = $1
+        AND u.organization_id = $2
+        AND u.deleted_at IS NULL
+       WHERE c.organization_id = $2
+         AND c.user_id IS NULL
+         AND c.portal_access_status NOT IN ('SUSPENDED', 'REVOKED')
+         AND c.deleted_at IS NULL
+       LIMIT 1`,
+      [context.userId, context.organizationId]
+    );
+    caregiverId = emailFallbackRes.rows[0]?.id;
+  }
+
   if (!caregiverId) {
     throw new NotFoundError('Caregiver profile not found for user: ' + context.userId);
   }
@@ -225,6 +249,31 @@ export function createCaregiverRouter(db: Database): Router {
     schedule: z.record(z.string(), z.any()),
     expectedVersion: z.number().int(),
   });
+
+  const blackoutDateRangeSchema = z.object({
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'startDate must be YYYY-MM-DD'),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'endDate must be YYYY-MM-DD'),
+    reason: z.string().max(255).optional(),
+  });
+
+  const coordinatorSaveAvailabilitySchema = z.object({
+    weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'weekStart must be YYYY-MM-DD').optional(),
+    schedule: z.record(z.string(), z.any()).optional(),
+    templateSchedule: z.record(z.string(), z.any()).optional(),
+    maxHoursPerWeek: z.number().min(0).max(168).nullable().optional(),
+    blackoutDates: z.array(blackoutDateRangeSchema).optional(),
+    expectedVersion: z.number().int().optional(),
+  });
+
+  const COORDINATOR_ADMIN_ROLES = [
+    'SUPER_ADMIN',
+    'ORG_ADMIN',
+    'BRANCH_ADMIN',
+    'ADMIN',
+    'COORDINATOR',
+    'SCHEDULER',
+    'SUPERVISOR',
+  ];
 
   const requireRoleSafe = (roles: string[]): ((req: Request, res: Response, next: NextFunction) => void) => {
     return typeof authMiddleware.requireRole === 'function'
@@ -509,6 +558,178 @@ export function createCaregiverRouter(db: Database): Router {
     const targetUrl = `/api/visits/caregivers/availability${querySuffix}`;
     res.redirect(307, targetUrl);
   });
+
+  /**
+   * GET /api/caregivers/:id/availability
+   * Coordinator/Admin read of caregiver availability (template, optional week override, maxHoursPerWeek, blackoutDates)
+   */
+  router.get(
+    '/:id/availability',
+    requireRoleSafe(COORDINATOR_ADMIN_ROLES),
+    async (req: Request, res: Response, next: NextFunction) => {
+      const auditService = new AuditService(db);
+      const context = getUserContext(req);
+      try {
+        const permissionService = new PermissionService();
+        const hasAccess =
+          permissionService.hasPermission(context, 'caregivers:read') ||
+          permissionService.hasPermission(context, 'caregivers:update') ||
+          permissionService.hasPermission(context, 'availability:read');
+        if (!hasAccess) {
+          res.status(403).json({
+            success: false,
+            error: 'Permission denied: requires caregivers:read or caregivers:update',
+            code: 'INSUFFICIENT_PERMISSIONS',
+          });
+          return;
+        }
+
+        const caregiverId = req.params['id']!;
+        const weekStart = typeof req.query['weekStart'] === 'string' ? req.query['weekStart'] : undefined;
+
+        const availService = new CaregiverAvailabilityService(db);
+        const resolved = await availService.getCoordinatorAvailability(caregiverId, weekStart, context);
+
+        try {
+          await auditService.logEvent(context, {
+            eventType: 'DATA_ACCESS',
+            resource: 'caregiver_availability',
+            resourceId: caregiverId,
+            action: 'READ',
+            result: 'SUCCESS',
+            metadata: { weekStart: weekStart ?? null, mode: 'coordinator' },
+          });
+        } catch (auditErr) {
+          console.error('Audit write failure on coordinator availability read:', auditErr);
+        }
+
+        res.json({
+          schedule: resolved.schedule,
+          templateSchedule: resolved.templateSchedule,
+          maxHoursPerWeek: resolved.maxHoursPerWeek ?? null,
+          blackoutDates: resolved.blackoutDates ?? [],
+          editable: resolved.editable,
+          cutoffAt: resolved.cutoffAt,
+          conflicts: resolved.conflicts,
+          version: resolved.version,
+          templateVersion: resolved.templateVersion ?? resolved.version,
+          source: resolved.source,
+        });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  /**
+   * PUT /api/caregivers/:id/availability
+   * Coordinator/Admin update of caregiver availability template, per-week override, maxHoursPerWeek, and blackoutDates (PTO).
+   * Bypasses the 24h pre-week caregiver self-service cutoff.
+   */
+  router.put(
+    '/:id/availability',
+    requireRoleSafe(COORDINATOR_ADMIN_ROLES),
+    async (req: Request, res: Response, next: NextFunction) => {
+      const auditService = new AuditService(db);
+      const context = getUserContext(req);
+      try {
+        const permissionService = new PermissionService();
+        const hasUpdate =
+          permissionService.hasPermission(context, 'caregivers:update') ||
+          permissionService.hasPermission(context, 'availability:update');
+        if (!hasUpdate) {
+          res.status(403).json({
+            success: false,
+            error: 'Permission denied: requires caregivers:update',
+            code: 'INSUFFICIENT_PERMISSIONS',
+          });
+          return;
+        }
+
+        const parsed = coordinatorSaveAvailabilitySchema.safeParse(req.body);
+        if (!parsed.success) {
+          res.status(400).json({
+            success: false,
+            error: 'Invalid request body',
+            code: 'VALIDATION_ERROR',
+            details: parsed.error.issues,
+          });
+          return;
+        }
+
+        const caregiverId = req.params['id']!;
+        const availService = new CaregiverAvailabilityService(db);
+        const input: CoordinatorSaveAvailabilityInput = {};
+        if (parsed.data.weekStart !== undefined) input.weekStart = parsed.data.weekStart;
+        if (parsed.data.schedule !== undefined) {
+          if (parsed.data.weekStart === undefined && parsed.data.templateSchedule === undefined) {
+            input.templateSchedule = parsed.data.schedule as WeeklyAvailability;
+          } else {
+            input.schedule = parsed.data.schedule as WeeklyAvailability;
+          }
+        }
+        if (parsed.data.templateSchedule !== undefined) {
+          input.templateSchedule = parsed.data.templateSchedule as WeeklyAvailability;
+        }
+        if (parsed.data.maxHoursPerWeek !== undefined) input.maxHoursPerWeek = parsed.data.maxHoursPerWeek;
+        if (parsed.data.blackoutDates !== undefined) {
+          input.blackoutDates = parsed.data.blackoutDates as BlackoutDateRange[];
+        }
+        if (parsed.data.expectedVersion !== undefined) input.expectedVersion = parsed.data.expectedVersion;
+
+        try {
+          const result = await availService.saveCoordinatorAvailability(caregiverId, input, context);
+
+          try {
+            await auditService.logEvent(context, {
+              eventType: 'DATA_MODIFICATION',
+              resource: 'caregiver_availability',
+              resourceId: caregiverId,
+              action: 'UPDATE',
+              result: 'SUCCESS',
+              metadata: {
+                mode: 'coordinator',
+                weekStart: parsed.data.weekStart ?? null,
+                before: result.before,
+                after: {
+                  schedule: result.schedule,
+                  templateSchedule: result.templateSchedule,
+                  maxHoursPerWeek: result.maxHoursPerWeek,
+                  blackoutDates: result.blackoutDates,
+                },
+                version: result.version,
+                templateVersion: result.templateVersion,
+              },
+            });
+          } catch (auditErr) {
+            console.error('Audit write failure on coordinator availability save:', auditErr);
+          }
+
+          res.json({
+            success: true,
+            schedule: result.schedule,
+            templateSchedule: result.templateSchedule,
+            maxHoursPerWeek: result.maxHoursPerWeek,
+            blackoutDates: result.blackoutDates,
+            version: result.version,
+            templateVersion: result.templateVersion,
+            source: result.source,
+          });
+        } catch (saveError) {
+          await handleSaveAvailabilityError(
+            saveError,
+            caregiverId,
+            parsed.data.weekStart ?? 'template',
+            context,
+            auditService,
+            res
+          );
+        }
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
 
   /**
    * GET /api/caregivers/:id

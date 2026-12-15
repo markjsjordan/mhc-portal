@@ -13,6 +13,13 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/core/hooks';
 import { EmptyState, LoadingSpinner, ErrorMessage } from '@/core/components';
 import { Button } from '@/components/ui/button.js';
+import { SHOW_CAREGIVER_CREDENTIALS } from '@/core/constants/feature-flags.js';
+
+const CAREGIVER_CREDENTIAL_ALERT_TYPES = new Set([
+  'CREDENTIAL_EXPIRING',
+  'TRAINING_EXPIRING',
+  'BACKGROUND_CHECK_EXPIRING',
+]);
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card.js';
 import {
   Users,
@@ -173,6 +180,20 @@ export const AdministratorDashboard: React.FC = () => {
     };
   }, []);
 
+  // Current calendar week (Sunday 00:00:00 through Saturday 23:59:59.999) for "Visits This Week"
+  const weeklyKpiFilters = useMemo(() => {
+    const now = new Date();
+    const startDate = new Date(now);
+    startDate.setDate(now.getDate() - now.getDay());
+    startDate.setHours(0, 0, 0, 0);
+    const endDate = new Date(startDate);
+    endDate.setDate(startDate.getDate() + 6);
+    endDate.setHours(23, 59, 59, 999);
+    return {
+      dateRange: { startDate, endDate },
+    };
+  }, []);
+
   const alertFilters = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -189,13 +210,19 @@ export const AdministratorDashboard: React.FC = () => {
   } = useOperationalKPIs(kpiFilters);
 
   const {
+    data: weeklyKpis,
+    isLoading: weeklyKpisLoading,
+    error: weeklyKpisError,
+  } = useOperationalKPIs(weeklyKpiFilters);
+
+  const {
     data: alerts,
     isLoading: alertsLoading,
     error: alertsError,
   } = useComplianceAlerts(alertFilters);
 
-  const isLoading = kpisLoading || alertsLoading;
-  const error = kpisError ?? alertsError;
+  const isLoading = kpisLoading || weeklyKpisLoading || alertsLoading;
+  const error = kpisError ?? weeklyKpisError ?? alertsError;
 
   if (isLoading) {
     return (
@@ -214,12 +241,23 @@ export const AdministratorDashboard: React.FC = () => {
   }
 
   // Map real data to stat cards
+  const weeklyVisitsTotal =
+    weeklyKpis?.visits.total ??
+    (weeklyKpis?.visits.unassigned ?? 0) +
+      (weeklyKpis?.visits.scheduled ?? 0) +
+      (weeklyKpis?.visits.inProgress ?? 0) +
+      (weeklyKpis?.visits.completed ?? 0);
+
   const stats = [
     {
       label: 'Total Clients',
-      value: kpis?.clientMetrics.activeClients.toString() ?? '0',
+      value: (
+        kpis?.clientMetrics.totalClients ??
+        kpis?.clientMetrics.activeClients ??
+        0
+      ).toString(),
       icon: <Users className="h-6 w-6 text-primary-600" />,
-      change: `${kpis?.clientMetrics.newClients ?? 0} new this month`,
+      change: `${kpis?.clientMetrics.activeClients ?? 0} active · ${kpis?.clientMetrics.newClients ?? 0} new this month`,
       trend: (kpis?.clientMetrics.newClients ?? 0) > 0 ? ('up' as const) : ('neutral' as const),
       onClick: () => navigate('/clients'),
     },
@@ -227,15 +265,15 @@ export const AdministratorDashboard: React.FC = () => {
       label: 'Active Caregivers',
       value: kpis?.staffing.activeCaregivers.toString() ?? '0',
       icon: <Award className="h-6 w-6 text-green-600" />,
-      change: `${Math.round(kpis?.staffing.utilizationRate ?? 0)}% utilization`,
+      change: `${Math.round((kpis?.staffing.utilizationRate ?? 0) * 100)}% utilization`,
       trend: 'neutral' as const,
       onClick: () => navigate('/caregivers'),
     },
     {
       label: 'Visits This Week',
-      value: (kpis?.visits.scheduled ?? 0).toString(),
+      value: weeklyVisitsTotal.toString(),
       icon: <Calendar className="h-6 w-6 text-blue-600" />,
-      change: `${kpis?.visits.completed ?? 0} completed`,
+      change: `${weeklyKpis?.visits.completed ?? 0} completed`,
       trend: 'neutral' as const,
       onClick: () => navigate('/scheduling'),
     },
@@ -277,6 +315,7 @@ export const AdministratorDashboard: React.FC = () => {
 
   // Map real compliance alerts
   const complianceAlerts = (alerts ?? [])
+    .filter((alert) => SHOW_CAREGIVER_CREDENTIALS || !CAREGIVER_CREDENTIAL_ALERT_TYPES.has(alert.type))
     .slice(0, 4) // Show top 4 alerts
     .map((alert) => {
       const severityMap: Record<string, 'critical' | 'warning' | 'info'> = {

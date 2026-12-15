@@ -80,12 +80,12 @@ export async function listAssignments(params?: {
   if (params?.status) qs.set('status', params.status);
   const query = qs.toString() ? `?${qs.toString()}` : '';
   const data = await requestJson<AssignmentRecord[]>(`/api/assignments${query}`);
-  return data ?? [];
+  return Array.isArray(data) ? data : [];
 }
 
 export async function getAssignmentRoster(): Promise<RosterGroup[]> {
   const data = await requestJson<RosterGroup[]>('/api/assignments/roster');
-  return data ?? [];
+  return Array.isArray(data) ? data : [];
 }
 
 export async function createAssignment(payload: {

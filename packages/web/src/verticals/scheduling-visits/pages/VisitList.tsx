@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { toDateKey } from '@/core/utils';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
   Grid,
@@ -18,7 +18,6 @@ import {
   Zap,
   Plus,
   ChevronDown,
-  Repeat,
   UserX,
 } from 'lucide-react';
 import { LoadingSpinner, EmptyState, ErrorMessage } from '@/core/components';
@@ -37,9 +36,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select.js';
-import { CreateVisitModal } from '@/core/components/forms/CreateVisitModal';
-import { useVisits } from '../hooks/useVisits';
-import { VisitCard, SummaryCard, VisitFilters } from '../components';
+
+import { useVisits, useCaregiverAvailability } from '../hooks/useVisits';
+import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
+import {
+  VisitCard,
+  SummaryCard,
+  VisitFilters,
+  AssignCaregiverDrawer,
+  MatchAssignCaregiverModal,
+  type AssignableCaregiver,
+} from '../components';
 import { VISIT_TYPES } from '../config/visitTypeConfig';
 import type { VisitSearchFilters, Visit, VisitType } from '../types';
 import { VISIT_STATUS_LABELS, VISIT_TYPE_LABELS, isVisitUnassigned } from '../types';
@@ -98,14 +105,41 @@ export const VisitList: React.FC = () => {
   const [pageSize, setPageSize] = useState(25);
 
   // Visit creation modal state
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [selectedVisitType, setSelectedVisitType] = useState<VisitType>('REGULAR');
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [assignDrawerVisit, setAssignDrawerVisit] = useState<Visit | null>(null);
+
+  const { data: caregiversResult } = useCaregivers({}, 1, 100);
+  const assignDate = useMemo(
+    () => (assignDrawerVisit ? new Date(assignDrawerVisit.scheduledDate) : new Date()),
+    [assignDrawerVisit]
+  );
+  const { data: caregiverAvailability } = useCaregiverAvailability(assignDate);
+  const assignableCaregivers: AssignableCaregiver[] = useMemo(() => {
+    const availIds =
+      caregiverAvailability && caregiverAvailability.length > 0
+        ? new Set(caregiverAvailability.map((c) => c.caregiver_id))
+        : null;
+    return (caregiversResult?.items ?? []).map((cg) => ({
+      id: cg.id,
+      name: `${cg.firstName} ${cg.lastName}`,
+      role: cg.role,
+      availableToday: availIds === null || availIds.has(cg.id),
+    }));
+  }, [caregiversResult, caregiverAvailability]);
+
+  // Assign caregiver modal state (opened from continuity hint chip)
+  const [assigningVisit, setAssigningVisit] = useState<{
+    visit: Visit;
+    caregiverId?: string;
+  } | null>(null);
+
+  const location = useLocation();
+  const navigate = useNavigate();
   const handleOpenCreateModal = (type: VisitType = 'REGULAR') => {
-    setSelectedVisitType(type);
-    setIsCreateModalOpen(true);
     setIsDropdownOpen(false);
+    const returnTo = location.pathname.startsWith('/scheduling') ? '/scheduling' : '/visits';
+    Promise.resolve(navigate(`/visits/new?visitType=${encodeURIComponent(type)}&returnTo=${encodeURIComponent(returnTo)}`)).catch(() => {});
   };
 
   // Search state with 300ms debounce
@@ -404,24 +438,6 @@ export const VisitList: React.FC = () => {
             </PopoverContent>
           </Popover>
 
-          <Link to="/scheduling/patterns">
-            <Button
-              variant="outline"
-              size="sm"
-            >
-              <Repeat className="h-4 w-4 mr-2 text-gray-600" />
-              Recurring Patterns
-            </Button>
-          </Link>
-          <Link to="/scheduling/builder">
-            <Button
-              variant="outline"
-              size="sm"
-            >
-              <Calendar className="h-4 w-4 mr-2 text-gray-600" />
-              Schedule Builder
-            </Button>
-          </Link>
           <div className="flex border border-input rounded-md overflow-hidden">
             <Button
               variant={viewMode === 'grid' ? 'secondary' : 'ghost'}
@@ -720,6 +736,10 @@ export const VisitList: React.FC = () => {
                 key={visit.id}
                 visit={visit}
                 compact={viewMode === 'list'}
+                onAssignCaregiver={setAssignDrawerVisit}
+                onLastCaregiverClick={(v, caregiverId) =>
+                  setAssigningVisit({ visit: v, caregiverId })
+                }
               />
             ))}
           </div>
@@ -817,14 +837,49 @@ export const VisitList: React.FC = () => {
         </>
       )}
 
-      <CreateVisitModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        initialVisitType={selectedVisitType}
-        onSuccess={() => {
+      <AssignCaregiverDrawer
+        open={assignDrawerVisit !== null}
+        visit={
+          assignDrawerVisit
+            ? {
+                id: assignDrawerVisit.id,
+                clientName:
+                  assignDrawerVisit.clientFirstName && assignDrawerVisit.clientLastName
+                    ? `${assignDrawerVisit.clientFirstName} ${assignDrawerVisit.clientLastName}`
+                    : 'Client',
+                scheduledDate:
+                  typeof assignDrawerVisit.scheduledDate === 'string'
+                    ? assignDrawerVisit.scheduledDate.split('T')[0]
+                    : assignDrawerVisit.scheduledDate.toISOString().split('T')[0],
+                startTime: assignDrawerVisit.scheduledStartTime,
+                endTime: assignDrawerVisit.scheduledEndTime,
+              }
+            : null
+        }
+        caregivers={assignableCaregivers}
+        onClose={() => setAssignDrawerVisit(null)}
+        onAssigned={() => {
           void refetch();
         }}
       />
+
+      {assigningVisit && (
+        <MatchAssignCaregiverModal
+          visit={assigningVisit.visit}
+          clientName={
+            assigningVisit.visit.clientFirstName && assigningVisit.visit.clientLastName
+              ? `${assigningVisit.visit.clientFirstName} ${assigningVisit.visit.clientLastName}`
+              : undefined
+          }
+          isOpen={true}
+          preselectedCaregiverId={assigningVisit.caregiverId}
+          onClose={() => setAssigningVisit(null)}
+          onAssigned={() => {
+            setAssigningVisit(null);
+            void refetch();
+          }}
+        />
+      )}
     </div>
   );
 };

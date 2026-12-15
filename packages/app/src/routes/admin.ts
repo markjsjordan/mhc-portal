@@ -5,6 +5,7 @@
 import { Router, type Router as RouterType, type Request, type Response, type NextFunction } from 'express';
 import { getCacheService } from '@folkcare/core/service/cache.service';
 import { AuthMiddleware, getDatabase } from '@folkcare/core';
+import { getFactoryBoardSnapshot } from '../services/factory-board.service.js';
 
 const router: RouterType = Router();
 
@@ -125,6 +126,28 @@ router.get('/force-update-link', requireAdminRole, (req, res) => {
       url: `${origin}/force-update`,
     },
   });
+});
+
+/**
+ * Get live ClickUp + GitHub Factory Kanban board snapshot
+ *
+ * @route GET /admin/factory
+ * @security Requires admin role
+ */
+router.get('/factory', requireAdminRole, async (_req, res) => {
+  try {
+    const snapshot = await getFactoryBoardSnapshot();
+    res.json({
+      success: true,
+      data: snapshot,
+    });
+  } catch {
+    console.error('Error building factory board snapshot');
+    res.status(500).json({
+      success: false,
+      error: 'Failed to load factory board status',
+    });
+  }
 });
 
 export default router;

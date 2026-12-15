@@ -422,19 +422,20 @@ export const UpdateCarePlanInputSchema = z.object({
 });
 
 export const CreateTaskInstanceInputSchema = z.object({
-  carePlanId: UUIDSchema,
+  carePlanId: UUIDSchema.nullable().optional().default(null),
   templateId: UUIDSchema.optional(),
   visitId: UUIDSchema.optional(),
   clientId: UUIDSchema,
   assignedCaregiverId: UUIDSchema.optional(),
   name: z.string().min(1).max(255),
-  description: z.string().min(1).max(2000),
-  category: TaskCategorySchema,
-  instructions: z.string().min(1).max(5000),
+  description: z.string().max(2000).optional().default(''),
+  category: TaskCategorySchema.optional().default('OTHER'),
+  instructions: z.string().max(5000).optional().default(''),
   scheduledDate: DateSchema,
   scheduledTime: TimeSchema.optional(),
   requiredSignature: z.boolean(),
   requiredNote: z.boolean(),
+  sortOrder: z.number().int().min(0).optional().default(0),
 });
 
 export const CompleteTaskInputSchema = z.object({

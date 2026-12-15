@@ -6,11 +6,12 @@ import {
   HeartHandshake,
   CalendarClock,
   FileCheck,
+  AlertTriangle,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card.js';
 import { Badge } from '@/components/ui/badge.js';
 import { formatDate, formatPhone } from '@/core/utils';
-import type { Client, AdlLevel } from '../types';
+import type { Client, AdlLevel, CodeStatus, AllergySeverity } from '../types';
 
 export interface ClientIntakeDetailsCardsProps {
   client: Client;
@@ -64,6 +65,31 @@ const INSURANCE_TYPE_LABELS: Record<string, string> = {
   OTHER: 'Other',
 };
 
+const CODE_STATUS_LABELS: Record<CodeStatus, string> = {
+  full_code: 'Full Code',
+  dnr: 'DNR (Do Not Resuscitate)',
+  dni: 'DNI (Do Not Intubate)',
+  dnr_dni: 'DNR / DNI',
+  comfort_care: 'Comfort Care Only',
+  unknown: 'Unknown / Not Documented',
+};
+
+const ALERT_CODE_STATUSES = new Set<CodeStatus>(['dnr', 'dni', 'dnr_dni', 'comfort_care']);
+
+const ALLERGY_SEVERITY_STYLES: Record<AllergySeverity, string> = {
+  MILD: 'bg-yellow-50 text-yellow-800 border-yellow-200',
+  MODERATE: 'bg-orange-50 text-orange-800 border-orange-200',
+  SEVERE: 'bg-red-50 text-red-800 border-red-200',
+  LIFE_THREATENING: 'bg-red-100 text-red-900 border-red-300 font-semibold',
+};
+
+const ALLERGY_SEVERITY_LABELS: Record<AllergySeverity, string> = {
+  MILD: 'Mild',
+  MODERATE: 'Moderate',
+  SEVERE: 'Severe',
+  LIFE_THREATENING: 'Life-Threatening',
+};
+
 function hasText(value: string | number | undefined | null): boolean {
   if (value === undefined || value === null) return false;
   return String(value).trim().length > 0;
@@ -90,18 +116,29 @@ export const ClientIntakeDetailsCards: React.FC<ClientIntakeDetailsCardsProps> =
   const adlEntries = Object.entries(assessment?.adls ?? {}).filter(([, v]) => Boolean(v));
   const iadlEntries = Object.entries(assessment?.iadls ?? {}).filter(([, v]) => Boolean(v));
   const conditions = (assessment?.conditions ?? []).filter((c) => hasText(c));
+  const medicalDiagnoses = (assessment?.medicalDiagnoses ?? []).filter((d) =>
+    hasText(d.description)
+  );
   const medications = (assessment?.medications ?? []).filter(
     (m) => hasText(m.name) || hasText(m.dosage) || hasText(m.frequency)
   );
-  const allergies = (assessment?.allergies ?? []).filter((a) => hasText(a));
+  const structuredAllergies = (client.allergies ?? []).filter((a) => hasText(a.allergen));
+  const legacyAllergies = (assessment?.allergies ?? []).filter((a) => hasText(a));
+  const isNkda = Boolean(client.noKnownAllergies ?? assessment?.noKnownAllergies);
+  const codeStatus = assessment?.codeStatus;
+  const hasCodeStatus = Boolean(codeStatus || hasText(assessment?.codeStatusNotes));
   const hasAssessment = Boolean(
     adlEntries.length > 0 ||
       iadlEntries.length > 0 ||
       hasText(assessment?.mobility) ||
       hasText(assessment?.cognitive) ||
       conditions.length > 0 ||
+      medicalDiagnoses.length > 0 ||
       medications.length > 0 ||
-      allergies.length > 0 ||
+      structuredAllergies.length > 0 ||
+      legacyAllergies.length > 0 ||
+      isNkda ||
+      hasCodeStatus ||
       hasText(assessment?.dietaryNeeds)
   );
 
@@ -239,7 +276,7 @@ export const ClientIntakeDetailsCards: React.FC<ClientIntakeDetailsCardsProps> =
         </Card>
       )}
 
-      {hasAssessment && assessment && (
+      {hasAssessment && (
         <Card data-testid="client-assessment-card">
           <CardHeader className="pb-3">
             <CardTitle className="text-lg font-medium flex items-center gap-2">
@@ -248,21 +285,60 @@ export const ClientIntakeDetailsCards: React.FC<ClientIntakeDetailsCardsProps> =
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {(hasText(assessment.mobility) || hasText(assessment.cognitive)) && (
+            {hasCodeStatus && (
+              <div
+                data-testid="client-code-status-section"
+                className={
+                  codeStatus && ALERT_CODE_STATUSES.has(codeStatus)
+                    ? 'rounded-md border border-red-200 bg-red-50 p-3'
+                    : 'rounded-md border border-gray-200 bg-gray-50 p-3'
+                }
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h4
+                    className={
+                      codeStatus && ALERT_CODE_STATUSES.has(codeStatus)
+                        ? 'text-sm font-semibold text-red-900 flex items-center gap-1.5'
+                        : 'text-sm font-semibold text-gray-800'
+                    }
+                  >
+                    {codeStatus && ALERT_CODE_STATUSES.has(codeStatus) && (
+                      <AlertTriangle className="h-4 w-4 text-red-600" />
+                    )}
+                    Code Status &amp; Advance Directives
+                  </h4>
+                  {codeStatus && (
+                    <Badge
+                      variant={ALERT_CODE_STATUSES.has(codeStatus) ? 'destructive' : 'secondary'}
+                      data-testid="client-code-status-badge"
+                    >
+                      {CODE_STATUS_LABELS[codeStatus] ?? codeStatus}
+                    </Badge>
+                  )}
+                </div>
+                {hasText(assessment?.codeStatusNotes) && (
+                  <p className="mt-1.5 text-sm text-gray-700 whitespace-pre-line">
+                    {assessment?.codeStatusNotes}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {(hasText(assessment?.mobility) || hasText(assessment?.cognitive)) && (
               <dl className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {hasText(assessment.mobility) && (
+                {hasText(assessment?.mobility) && (
                   <div>
                     <dt className="text-sm font-medium text-gray-500">Mobility</dt>
                     <dd className="mt-1 text-sm text-gray-900">
-                      {MOBILITY_LABELS[assessment.mobility!] ?? assessment.mobility}
+                      {MOBILITY_LABELS[assessment!.mobility!] ?? assessment!.mobility}
                     </dd>
                   </div>
                 )}
-                {hasText(assessment.cognitive) && (
+                {hasText(assessment?.cognitive) && (
                   <div>
                     <dt className="text-sm font-medium text-gray-500">Cognitive Status</dt>
                     <dd className="mt-1 text-sm text-gray-900">
-                      {COGNITIVE_LABELS[assessment.cognitive!] ?? assessment.cognitive}
+                      {COGNITIVE_LABELS[assessment!.cognitive!] ?? assessment!.cognitive}
                     </dd>
                   </div>
                 )}
@@ -305,6 +381,30 @@ export const ClientIntakeDetailsCards: React.FC<ClientIntakeDetailsCardsProps> =
               </div>
             )}
 
+            {medicalDiagnoses.length > 0 && (
+              <div data-testid="client-medical-diagnoses-section">
+                <h4 className="text-sm font-medium text-gray-500 mb-2">Medical Diagnoses</h4>
+                <ul className="divide-y divide-gray-200 rounded-md border border-gray-200">
+                  {medicalDiagnoses.map((diag, idx) => (
+                    <li key={`${diag.code ?? ''}-${diag.description}-${idx}`} className="px-3 py-2 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {hasText(diag.code) && (
+                          <Badge variant="outline" className="font-mono text-xs">
+                            {diag.code}
+                          </Badge>
+                        )}
+                        <span className="font-medium text-gray-900">{diag.description}</span>
+                        {diag.isPrimary && <Badge variant="secondary">Primary</Badge>}
+                      </div>
+                      {hasText(diag.notes) && (
+                        <p className="mt-1 text-xs text-gray-600">{diag.notes}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {conditions.length > 0 && (
               <div>
                 <h4 className="text-sm font-medium text-gray-500 mb-2">Medical Conditions</h4>
@@ -318,16 +418,50 @@ export const ClientIntakeDetailsCards: React.FC<ClientIntakeDetailsCardsProps> =
               </div>
             )}
 
-            {allergies.length > 0 && (
-              <div>
+            {(isNkda || structuredAllergies.length > 0 || legacyAllergies.length > 0) && (
+              <div data-testid="client-allergies-section">
                 <h4 className="text-sm font-medium text-gray-500 mb-2">Allergies</h4>
-                <div className="flex flex-wrap gap-1.5">
-                  {allergies.map((allergy) => (
-                    <Badge key={allergy} variant="outline">
-                      {allergy}
-                    </Badge>
-                  ))}
-                </div>
+                {isNkda && structuredAllergies.length === 0 ? (
+                  <Badge
+                    variant="secondary"
+                    className="bg-green-50 text-green-800 border-green-200"
+                    data-testid="client-nkda-badge"
+                  >
+                    No Known Allergies (NKDA)
+                  </Badge>
+                ) : structuredAllergies.length > 0 ? (
+                  <ul className="space-y-2">
+                    {structuredAllergies.map((allergy, idx) => (
+                      <li
+                        key={allergy.id ?? `${allergy.allergen}-${idx}`}
+                        className={`rounded-md border px-3 py-2 text-sm ${ALLERGY_SEVERITY_STYLES[allergy.severity] ?? 'border-gray-200 bg-gray-50'}`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium">{allergy.allergen}</span>
+                          <div className="flex items-center gap-1.5">
+                            <Badge variant="outline" className="text-xs">
+                              {allergy.type}
+                            </Badge>
+                            <Badge variant="outline" className="text-xs">
+                              {ALLERGY_SEVERITY_LABELS[allergy.severity] ?? allergy.severity}
+                            </Badge>
+                          </div>
+                        </div>
+                        {hasText(allergy.reaction) && (
+                          <p className="mt-1 text-xs">Reaction: {allergy.reaction}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {legacyAllergies.map((allergy) => (
+                      <Badge key={allergy} variant="outline">
+                        {allergy}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -347,11 +481,11 @@ export const ClientIntakeDetailsCards: React.FC<ClientIntakeDetailsCardsProps> =
               </div>
             )}
 
-            {hasText(assessment.dietaryNeeds) && (
+            {hasText(assessment?.dietaryNeeds) && (
               <div>
                 <h4 className="text-sm font-medium text-gray-500">Dietary Needs</h4>
                 <p className="mt-1 text-sm text-gray-900 whitespace-pre-line">
-                  {assessment.dietaryNeeds}
+                  {assessment?.dietaryNeeds}
                 </p>
               </div>
             )}

@@ -138,8 +138,10 @@ describe('DuplicateCaregiverModal', () => {
 
     // These should be checked by default
     expect(screen.getByRole('checkbox', { name: /skills & competencies/i })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: /certifications & credentials/i })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /work preferences/i })).toBeChecked();
+
+    // Certifications & Credentials checkbox is hidden while SHOW_CAREGIVER_CREDENTIALS is false (wdvf3aeeyv)
+    expect(screen.queryByRole('checkbox', { name: /certifications & credentials/i })).not.toBeInTheDocument();
 
     // These should NOT be checked by default
     expect(screen.getByRole('checkbox', { name: /availability pattern/i })).not.toBeChecked();

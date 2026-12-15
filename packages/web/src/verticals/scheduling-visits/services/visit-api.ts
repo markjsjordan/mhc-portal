@@ -1,4 +1,5 @@
 import type { ApiClient } from '@/core/services';
+import type { VisitTaskItem } from '@/core/components/forms/VisitTasksField.js';
 import type { Visit, VisitSearchFilters, VisitType } from '../types';
 
 export interface VisitApiResponse {
@@ -23,6 +24,40 @@ export interface CaregiverAvailability {
     status: string;
     client_name: string;
   }>;
+}
+
+export interface CaregiverAvailabilityWindow {
+  startTime: string;
+  endTime: string;
+}
+
+export interface CaregiverDayAvailability {
+  date: string;
+  isAvailable?: boolean;
+  available?: boolean;
+  isBlackout?: boolean;
+  blackoutReason?: string;
+  status?: 'available' | 'unavailable' | 'pto' | string;
+  label?: string;
+  windows?: CaregiverAvailabilityWindow[];
+  timeSlots?: CaregiverAvailabilityWindow[];
+  visits?: unknown[];
+  bookedHours?: number;
+}
+
+export interface CaregiverAvailabilityRangeItem {
+  caregiverId?: string;
+  caregiver_id?: string;
+  firstName?: string;
+  first_name?: string;
+  lastName?: string;
+  last_name?: string;
+  maxHoursPerWeek: number;
+  bookedHours: number;
+  remainingHours?: number;
+  overtimeRisk: boolean;
+  complianceStatus?: 'COMPLIANT' | 'EXPIRING_SOON' | 'NON_COMPLIANT' | string;
+  days: Record<string, CaregiverDayAvailability> | CaregiverDayAvailability[];
 }
 
 export interface ConflictCheckResult {
@@ -115,12 +150,21 @@ export interface VisitApiService {
   assignCaregiver(visitId: string, caregiverId: string, checkConflicts?: boolean): Promise<Visit>;
   checkConflicts(visitId: string, caregiverId: string): Promise<ConflictCheckResult>;
   getCaregiverAvailability(date: Date, branchIds?: string[]): Promise<CaregiverAvailability[]>;
+  getCaregiverAvailabilityRange(
+    startDate: string,
+    endDate: string,
+    branchIds?: string[]
+  ): Promise<CaregiverAvailabilityRangeItem[]>;
   getVisitById(visitId: string): Promise<Visit>;
   getVisitNotes(visitId: string): Promise<VisitNoteItem[]>;
   createVisitNote(visitId: string, payload: CreateVisitNotePayload): Promise<VisitNoteItem>;
   createVisit(data: CreateVisitPayload): Promise<Visit>;
   updateVisit(visitId: string, data: UpdateVisitPayload): Promise<Visit>;
-  updateVisitStatus(visitId: string, status: string, options?: { reason?: string; notes?: string }): Promise<Visit>;
+  updateVisitStatus(
+    visitId: string,
+    status: string,
+    options?: { reason?: string; notes?: string; updateMode?: UpdatePatternPayload['updateMode'] }
+  ): Promise<Visit>;
   searchVisits(filters: { clientId?: string; startDate?: string; endDate?: string; status?: string }): Promise<Visit[]>;
   createPattern(data: CreatePatternPayload): Promise<{
     pattern: unknown;
@@ -138,6 +182,10 @@ export interface VisitApiService {
   pausePattern(id: string, reason?: string): Promise<PatternListItem>;
   resumePattern(id: string): Promise<PatternListItem>;
   endPattern(id: string, payload: { reason: string; effectiveDate?: string }): Promise<EndPatternResult>;
+  deleteVisit(
+    visitId: string,
+    options?: { updateMode?: 'THIS_VISIT' | 'ALL_FUTURE' }
+  ): Promise<{ id: string; deletedCount: number; deletedIds: string[]; updateMode: string }>;
 }
 
 export interface CreatePatternPayload {
@@ -155,8 +203,16 @@ export interface CreatePatternPayload {
   duration: number;
   status?: string;
   notes?: string;
+  clientInstructions?: string;
   skipHolidays?: boolean;
   horizonDays?: number;
+  tasks?: VisitTaskItem[];
+}
+
+export function isCreatePatternPayload(
+  payload: CreateVisitPayload | CreatePatternPayload
+): payload is CreatePatternPayload {
+  return 'startDate' in payload && 'startTime' in payload;
 }
 
 export interface CreateVisitPayload {
@@ -173,6 +229,7 @@ export interface CreateVisitPayload {
   notes?: string;
   clientInstructions?: string;
   status?: string;
+  tasks?: VisitTaskItem[];
 }
 
 export interface UpdateVisitPayload {
@@ -189,6 +246,7 @@ export interface UpdateVisitPayload {
   notes?: string;
   internalNotes?: string;
   clientInstructions?: string;
+  tasks?: VisitTaskItem[];
 }
 
 export interface UpdatePatternPayload {
@@ -289,6 +347,32 @@ export const createVisitApiService = (apiClient: ApiClient): VisitApiService => 
       return response.data;
     },
 
+    async getCaregiverAvailabilityRange(
+      startDate: string,
+      endDate: string,
+      branchIds?: string[]
+    ): Promise<CaregiverAvailabilityRangeItem[]> {
+      const params = new URLSearchParams();
+      params.append('startDate', startDate);
+      params.append('endDate', endDate);
+
+      if (branchIds != null && branchIds.length > 0) {
+        params.append('branch_ids', branchIds.join(','));
+      }
+
+      try {
+        const response = await apiClient.get<{
+          success?: boolean;
+          data?: CaregiverAvailabilityRangeItem[];
+        }>(`/api/visits/caregivers/availability/range?${params.toString()}`);
+
+        return Array.isArray(response.data) ? response.data : [];
+      } catch {
+        // Graceful fallback when availability range endpoint returns 404 or is unavailable
+        return [];
+      }
+    },
+
     async getVisitById(visitId: string): Promise<Visit> {
       const response = await apiClient.get<{ success: boolean; data: Visit }>(
         `/api/visits/${visitId}`
@@ -300,7 +384,7 @@ export const createVisitApiService = (apiClient: ApiClient): VisitApiService => 
       const response = await apiClient.get<{ success: boolean; data: VisitNoteItem[] }>(
         `/api/visits/${visitId}/notes`
       );
-      return response.data ?? [];
+      return response.data;
     },
 
     async createVisitNote(visitId: string, payload: CreateVisitNotePayload): Promise<VisitNoteItem> {
@@ -330,7 +414,7 @@ export const createVisitApiService = (apiClient: ApiClient): VisitApiService => 
     async updateVisitStatus(
       visitId: string,
       status: string,
-      options?: { reason?: string; notes?: string }
+      options?: { reason?: string; notes?: string; updateMode?: UpdatePatternPayload['updateMode'] }
     ): Promise<Visit> {
       const response = await apiClient.patch<{ success: boolean; data: Visit }>(
         `/api/visits/${visitId}/status`,
@@ -462,6 +546,20 @@ export const createVisitApiService = (apiClient: ApiClient): VisitApiService => 
         pattern: response.data,
         retainedFutureVisits: response.retainedFutureVisits ?? 0,
       };
+    },
+
+    async deleteVisit(
+      visitId: string,
+      options?: { updateMode?: 'THIS_VISIT' | 'ALL_FUTURE' }
+    ): Promise<{ id: string; deletedCount: number; deletedIds: string[]; updateMode: string }> {
+      const url = options?.updateMode
+        ? `/api/visits/${visitId}?updateMode=${encodeURIComponent(options.updateMode)}`
+        : `/api/visits/${visitId}`;
+      const response = await apiClient.delete<{
+        success: boolean;
+        data: { id: string; deletedCount: number; deletedIds: string[]; updateMode: string };
+      }>(url);
+      return response.data;
     },
   };
 };

@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Key,
-  Compass,
   FileText,
   Printer,
   Calendar,
@@ -19,27 +18,56 @@ import {
   Building,
   Edit3,
   Lock,
+  Ban,
+  Trash2,
 } from 'lucide-react';
-import { useVisit, EditVisitModal, MatchAssignCaregiverModal, VisitNotesSection } from '../../verticals/scheduling-visits';
+import { toast } from 'sonner';
+import {
+  useVisit,
+  useCancelVisit,
+  useDeleteVisit,
+  EditVisitModal,
+  MatchAssignCaregiverModal,
+  VisitNotesSection,
+  VisitSeriesScopeModal,
+} from '../../verticals/scheduling-visits';
+import type {
+  VisitSeriesScopeAction,
+  VisitSeriesUpdateMode,
+} from '../../verticals/scheduling-visits';
 import { VisitCompletionSection } from '../../verticals/scheduling-visits/components/VisitCompletionSection';
 import { useClient } from '../../verticals/client-demographics';
 import { useCaregiver } from '../../verticals/caregivers';
 import { Badge } from '@/components/ui/badge.js';
 import { usePermissions } from '@/core/hooks';
 import { useSectionAccess } from '@/core/hooks/permissions';
+import { ADMIN_ROLES } from '@/core/types/auth';
 import { getVisitTypeConfig } from './visitTypeConfig';
 import type { Visit } from '../../verticals/scheduling-visits/types';
-import { useEVVRecord } from '../../verticals/time-tracking-evv/hooks/useEVVRecords';
 import { useTasks } from '../../verticals/care-plans/hooks/use-care-plans';
 import {
   deriveVisitTasks,
-  formatTimeString,
   type VisitTaskItem,
 } from './visitTaskUtils';
-import { Button } from '@/components/ui/button.js';
+import { Button, buttonVariants } from '@/components/ui/button.js';
+import { cn } from '@/lib/utils.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.js';
+
+const VISIT_CANCEL_DELETE_ROLES = [
+  ...ADMIN_ROLES,
+  'ADMINISTRATOR',
+  'COORDINATOR',
+];
 
 const getStatusSubtitle = (status: string) => {
-  if (status === 'COMPLETED') return 'EVV Verified & Completed';
+  if (status === 'COMPLETED') return 'Visit Completed';
   if (status === 'IN_PROGRESS') return 'Currently Active in Field';
   if (status === 'UNASSIGNED') return 'Caregiver Staffing Needed';
   return 'Scheduled for Care Delivery';
@@ -52,11 +80,20 @@ export const VisitDetailPage: React.FC = () => {
   const { data: apiVisit, isLoading, isError, error, refetch } = useVisit(id);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isMatchModalOpen, setIsMatchModalOpen] = useState(false);
+  // Series scope (wdvf3adqmh): recurring visits pick THIS_VISIT vs ALL_FUTURE before the confirm dialog.
+  const [scopeModalAction, setScopeModalAction] = useState<VisitSeriesScopeAction | null>(null);
+  const [seriesUpdateMode, setSeriesUpdateMode] = useState<VisitSeriesUpdateMode>();
+
+  const cancelVisitMutation = useCancelVisit();
+  const deleteVisitMutation = useDeleteVisit();
 
   const { can, hasAnyRole } = usePermissions();
 
   const { canWrite, readOnly } = useSectionAccess('visits');
+  const { canWrite: canWriteScheduling } = useSectionAccess('scheduling');
   const canEditVisit =
     canWrite &&
     (can('schedules:update') ||
@@ -73,7 +110,32 @@ export const VisitDetailPage: React.FC = () => {
       'SUPERVISOR',
     ]));
 
+  const canCancelOrDeleteVisit =
+    !readOnly &&
+    (canWrite || canWriteScheduling) &&
+    hasAnyRole(VISIT_CANCEL_DELETE_ROLES);
+
   const visit: Visit | null = apiVisit ?? null;
+
+  // null patternId = standalone visit; only a truthy patternId is a series member.
+  const handleInitiateAction = (action: VisitSeriesScopeAction) => {
+    setSeriesUpdateMode(undefined);
+    if (visit?.patternId) {
+      setScopeModalAction(action);
+    } else if (action === 'cancel') {
+      setIsCancelModalOpen(true);
+    } else {
+      setIsDeleteModalOpen(true);
+    }
+  };
+
+  const handleScopeConfirm = (updateMode: VisitSeriesUpdateMode) => {
+    const action = scopeModalAction;
+    setScopeModalAction(null);
+    setSeriesUpdateMode(updateMode);
+    if (action === 'cancel') setIsCancelModalOpen(true);
+    else if (action === 'delete') setIsDeleteModalOpen(true);
+  };
   const { data: client } = useClient(visit?.clientId);
   const { data: caregiver } = useCaregiver(visit?.assignedCaregiverId ?? undefined);
 
@@ -86,22 +148,29 @@ export const VisitDetailPage: React.FC = () => {
     );
   }, [visit]);
 
-  const effectiveEvvRecordId = (visit as { evvRecordId?: string } | undefined)?.evvRecordId;
-  const { data: evvRecord } = useEVVRecord(effectiveEvvRecordId);
-  const evvData = (visit as {
-    evv?: {
-      verificationMethod?: string;
-      clockInTime?: string;
-      clockOutTime?: string;
-      distanceMeters?: number;
-      geofenceStatus?: string;
-    };
-  } | undefined)?.evv;
+  const isCancelDisabled = useMemo(() => {
+    if (!visit) return true;
+    return (
+      visit.status === 'CANCELLED' ||
+      visit.status === 'COMPLETED' ||
+      Boolean(visit.actualStartTime)
+    );
+  }, [visit]);
+
+  const isDeleteDisabled = useMemo(() => {
+    if (!visit) return true;
+    return (
+      visit.status === 'COMPLETED' ||
+      Boolean(visit.actualStartTime)
+    );
+  }, [visit]);
 
   const { data: carePlanTasksResult } = useTasks(
     visit?.id && visit.clientId
       ? { visitId: visit.id, clientId: visit.clientId }
-      : undefined
+      : undefined,
+    false,
+    Boolean(visit?.id && visit.clientId)
   );
 
   // Dynamic task checklist derived from visit care plan / service type / visit tasks
@@ -128,122 +197,6 @@ export const VisitDetailPage: React.FC = () => {
     });
   }, [derivedTasks, taskOverrides, visit?.id]);
 
-  const clockInDisplay = useMemo(() => {
-    if (evvRecord?.clockInTime) return formatTimeString(evvRecord.clockInTime);
-    if (evvData?.clockInTime) return formatTimeString(evvData.clockInTime);
-    if (visit?.actualStartTime) return formatTimeString(visit.actualStartTime);
-    if (visit?.status === 'SCHEDULED' || visit?.status === 'UNASSIGNED') return 'Pending';
-    return 'Not started';
-  }, [evvRecord, evvData, visit]);
-
-  const clockOutDisplay = useMemo(() => {
-    if (evvRecord?.clockOutTime) return formatTimeString(evvRecord.clockOutTime);
-    if (evvData?.clockOutTime) return formatTimeString(evvData.clockOutTime);
-    if (visit?.actualEndTime) return formatTimeString(visit.actualEndTime);
-    if (visit?.status === 'IN_PROGRESS') return 'In progress';
-    if (visit?.status === 'SCHEDULED' || visit?.status === 'UNASSIGNED') return 'Pending';
-    return 'Not completed';
-  }, [evvRecord, evvData, visit]);
-
-  const evvMethodDisplay = useMemo(() => {
-    const clockIn = evvRecord?.clockInVerification as { method?: string; locationCaptured?: boolean } | undefined;
-    if (clockIn?.locationCaptured === false) {
-      return 'Location not captured';
-    }
-    const evvRecordAny = evvRecord as { verificationMethod?: string } | undefined;
-    const method =
-      clockIn?.method ??
-      evvRecordAny?.verificationMethod ??
-      evvData?.verificationMethod ??
-      (evvRecord?.verificationLevel === 'FULL' ? 'GPS' : evvRecord?.verificationLevel);
-    if (method === 'GPS' || method === 'FULL') return 'GPS Mobile App';
-    if (method === 'PHONE' || method === 'TELEPHONY') return 'Telephony (IVR)';
-    if (method === 'MANUAL') return 'Manual Override';
-    if (method === 'BIOMETRIC') return 'Biometric Verification';
-    if (visit?.status === 'SCHEDULED' || visit?.status === 'UNASSIGNED') return 'GPS Mobile App (Planned)';
-    return 'GPS Mobile App';
-  }, [evvRecord, evvData, visit]);
-
-  const geofenceDisplay = useMemo(() => {
-    if (evvRecord?.clockInVerification?.locationCaptured === false) {
-      return {
-        text: 'Location not captured',
-        isCompliant: true,
-      };
-    }
-
-    const distance =
-      evvRecord?.clockInVerification?.distanceFromAddress ??
-      evvData?.distanceMeters;
-
-    if (typeof distance === 'number') {
-      const isWithin =
-        evvRecord?.clockInVerification?.isWithinGeofence ??
-        (distance <= 100);
-      return {
-        text: isWithin
-          ? `Within 100m (${Math.round(distance)}m dist)`
-          : `Outside 100m (${Math.round(distance)}m dist)`,
-        isCompliant: isWithin,
-      };
-    }
-
-    if (evvRecord?.clockInVerification?.isWithinGeofence !== undefined) {
-      return {
-        text: evvRecord.clockInVerification.isWithinGeofence ? 'Within 100m (Verified)' : 'Geofence Exception',
-        isCompliant: evvRecord.clockInVerification.isWithinGeofence,
-      };
-    }
-
-    if (evvData?.geofenceStatus === 'VERIFIED') {
-      return { text: 'Within 100m (Verified)', isCompliant: true };
-    }
-    if (evvData?.geofenceStatus === 'OUT_OF_BOUNDS') {
-      return { text: 'Outside Geofence (Exception)', isCompliant: false };
-    }
-
-    if (visit?.status === 'COMPLETED') {
-      return { text: 'Within 100m (Verified)', isCompliant: true };
-    }
-
-    if (visit?.status === 'SCHEDULED' || visit?.status === 'UNASSIGNED') {
-      return { text: 'Pending arrival', isCompliant: true };
-    }
-
-    return { text: 'Within 100m', isCompliant: true };
-  }, [evvRecord, evvData, visit]);
-
-  const evvBadge = useMemo(() => {
-    if (visit?.status === 'COMPLETED') {
-      return {
-        label: 'VERIFIED',
-        className: 'bg-emerald-600 text-white',
-      };
-    }
-    if (visit?.status === 'IN_PROGRESS') {
-      return {
-        label: 'IN PROGRESS',
-        className: 'bg-indigo-600 text-white',
-      };
-    }
-    if (visit?.status === 'CANCELLED') {
-      return {
-        label: 'CANCELLED',
-        className: 'bg-red-100 text-red-800 border border-red-200',
-      };
-    }
-    if (visit?.status === 'UNASSIGNED') {
-      return {
-        label: 'UNASSIGNED',
-        className: 'bg-amber-100 text-amber-800 border border-amber-200',
-      };
-    }
-    return {
-      label: 'PENDING',
-      className: 'bg-amber-100 text-amber-800 border border-amber-200',
-    };
-  }, [visit]);
-
   const handleToggleTask = (taskId: string) => {
     const currentTask = tasks.find((t) => t.id === taskId);
     if (!currentTask) return;
@@ -258,6 +211,52 @@ export const VisitDetailPage: React.FC = () => {
           : undefined,
       },
     }));
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!visit) return;
+    try {
+      await cancelVisitMutation.mutateAsync({
+        visitId: visit.id,
+        options: visit.patternId && seriesUpdateMode ? { updateMode: seriesUpdateMode } : undefined,
+      });
+      setIsCancelModalOpen(false);
+      toast.success(
+        visit.patternId && seriesUpdateMode === 'ALL_FUTURE'
+          ? 'Visit and all future visits in series cancelled.'
+          : 'Visit cancelled successfully.'
+      );
+      void refetch();
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to cancel visit. Please try again.';
+      toast.error(message);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!visit) return;
+    try {
+      await deleteVisitMutation.mutateAsync({
+        visitId: visit.id,
+        updateMode: visit.patternId ? seriesUpdateMode : undefined,
+      });
+      setIsDeleteModalOpen(false);
+      toast.success(
+        visit.patternId && seriesUpdateMode === 'ALL_FUTURE'
+          ? 'Visit and all future visits in series deleted.'
+          : 'Visit deleted.'
+      );
+      Promise.resolve(navigate('/scheduling')).catch(() => {});
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to delete visit. Please try again.';
+      toast.error(message);
+    }
   };
 
   if (isLoading && !visit) {
@@ -395,22 +394,28 @@ export const VisitDetailPage: React.FC = () => {
           Back to Scheduling
         </Button>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           {caregiverPhone && (
             <a
               href={`tel:${caregiverPhone}`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm transition-colors"
+              className={cn(
+                buttonVariants({ variant: 'default', size: 'sm' }),
+                'min-h-[44px] bg-emerald-600 text-white hover:bg-emerald-700'
+              )}
             >
-              <Phone className="w-4 h-4" />
+              <Phone className="w-4 h-4 mr-1.5" />
               Call Caregiver
             </a>
           )}
           {visit.clientPhone?.number && (
             <a
               href={`tel:${visit.clientPhone.number}`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
+              className={cn(
+                buttonVariants({ variant: 'outline', size: 'sm' }),
+                'min-h-[44px]'
+              )}
             >
-              <Phone className="w-4 h-4" />
+              <Phone className="w-4 h-4 mr-1.5" />
               Call Client
             </a>
           )}
@@ -421,7 +426,7 @@ export const VisitDetailPage: React.FC = () => {
             title="Print Summary"
             className="min-h-[44px]"
           >
-            <Printer className="w-4 h-4 mr-1.5 text-gray-500" />
+            <Printer className="w-4 h-4 sm:mr-1.5 text-gray-500" />
             <span className="hidden sm:inline">Print</span>
           </Button>
           {!isLocked && canEditVisit && (
@@ -436,10 +441,46 @@ export const VisitDetailPage: React.FC = () => {
               <span>Edit Visit</span>
             </Button>
           )}
+          {canCancelOrDeleteVisit && (
+            <>
+              <Button
+                variant="warning"
+                size="sm"
+                onClick={() => handleInitiateAction('cancel')}
+                disabled={isCancelDisabled}
+                title={
+                  isCancelDisabled
+                    ? 'Completed, cancelled, or in-progress visits cannot be cancelled'
+                    : 'Cancel this visit (keeps record for billing and audit)'
+                }
+                className="min-h-[44px]"
+                data-testid="cancel-visit-button"
+              >
+                <Ban className="w-4 h-4 mr-1.5" />
+                <span>Cancel Visit</span>
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => handleInitiateAction('delete')}
+                disabled={isDeleteDisabled}
+                title={
+                  isDeleteDisabled
+                    ? 'Completed or in-progress visits cannot be deleted to preserve audit records'
+                    : 'Delete this visit (soft-deletes accidental record)'
+                }
+                className="min-h-[44px]"
+                data-testid="delete-visit-button"
+              >
+                <Trash2 className="w-4 h-4 mr-1.5" />
+                <span>Delete Visit</span>
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Locked Notice if completed, cancelled, or EVV active */}
+      {/* Locked Notice if completed, cancelled, or in progress */}
       {isLocked && (
         <div
           role="status"
@@ -451,7 +492,7 @@ export const VisitDetailPage: React.FC = () => {
             <p className="font-bold text-sm">Visit Record Locked ({statusStyle.label})</p>
             <p className="text-amber-800 leading-relaxed">
               {visit.status === 'COMPLETED'
-                ? 'This visit has been verified and completed under 21st Century Cures Act §12006 EVV mandates. Post-visit modifications are locked to preserve audit integrity. Corrections require a supervisor unlock or Visit Maintenance Unlock Request (VMUR).'
+                ? 'This visit has been completed. Post-visit modifications are locked to preserve clinical and audit integrity.'
                 : 'This visit has been cancelled or has active field execution and cannot be edited. Please schedule a new visit if further care is required.'}
             </p>
           </div>
@@ -742,66 +783,17 @@ export const VisitDetailPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Column 3: EVV Details & Tasks Checklist */}
+        {/* Column 3: Tasks Checklist */}
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden flex flex-col">
           <div className="p-5 border-b border-gray-200 bg-gray-50/70">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-emerald-600" />
-              <h3 className="font-bold text-gray-900 text-base">EVV & Task Execution</h3>
+              <h3 className="font-bold text-gray-900 text-base">Task Execution</h3>
             </div>
-            <p className="text-xs text-gray-500 mt-0.5">21st Century Cures Act compliance</p>
+            <p className="text-xs text-gray-500 mt-0.5">Visit care tasks and completion tracking</p>
           </div>
 
           <div className="p-5 space-y-5 flex-1">
-            {/* EVV Telephony/GPS Details */}
-            <div className="bg-emerald-50/60 rounded-xl p-4 border border-emerald-200 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-                  <Compass className="w-4 h-4 text-emerald-700" />
-                  EVV Verification Status
-                </span>
-                <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${evvBadge.className}`}>
-                  {evvBadge.label}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs pt-1">
-                <div>
-                  <span className="text-gray-500 block text-[11px]">Method</span>
-                  <span className="font-semibold text-gray-800">{evvMethodDisplay}</span>
-                </div>
-                <div>
-                  <span className="text-gray-500 block text-[11px]">Geofence Status</span>
-                  <span className={`font-semibold ${geofenceDisplay.isCompliant ? 'text-emerald-700' : 'text-amber-700'}`}>
-                    {geofenceDisplay.text}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-gray-500 block text-[11px]">Scheduled Start</span>
-                  <span className="font-semibold text-gray-800">{visit.scheduledStartTime}</span>
-                </div>
-                <div>
-                  <span className="text-gray-500 block text-[11px]">Actual Check-In</span>
-                  <span className={`font-semibold ${clockInDisplay !== 'Not started' && clockInDisplay !== 'Pending' ? 'text-emerald-700' : 'text-gray-500'}`}>
-                    {clockInDisplay}
-                  </span>
-                </div>
-                {clockOutDisplay && clockOutDisplay !== 'Not completed' && clockOutDisplay !== 'Pending' && (
-                  <div>
-                    <span className="text-gray-500 block text-[11px]">Actual Check-Out</span>
-                    <span className="font-semibold text-gray-800">{clockOutDisplay}</span>
-                  </div>
-                )}
-              </div>
-
-              {(visit.actualDuration ?? evvRecord?.totalDuration) && (
-                <p className="text-[11px] text-emerald-800 pt-1 border-t border-emerald-200/60">
-                  Logged Duration: <strong>{visit.actualDuration ?? evvRecord?.totalDuration} minutes</strong> (Scheduled:{' '}
-                  {visit.scheduledDuration} min)
-                </p>
-              )}
-            </div>
-
             {/* Tasks Checklist with Interactive Completion Tracking */}
             <div>
               <div className="flex items-center justify-between mb-2">
@@ -827,6 +819,26 @@ export const VisitDetailPage: React.FC = () => {
 
               {/* Tasks List */}
               <div className="space-y-2">
+                {tasks.length === 0 && (
+                  <div
+                    data-testid="visit-tasks-empty-state"
+                    className="p-4 rounded-lg border border-dashed border-gray-300 bg-gray-50 text-center text-xs text-gray-600"
+                  >
+                    <p className="font-medium text-gray-800">No tasks assigned to this visit</p>
+                    {!isLocked && canEditVisit ? (
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        onClick={() => setIsEditModalOpen(true)}
+                      >
+                        Add tasks via Edit Visit
+                      </Button>
+                    ) : (
+                      <p className="mt-1 text-gray-500">Tasks can be added by a user with edit access.</p>
+                    )}
+                  </div>
+                )}
                 {tasks.map((task) => (
                   <div
                     key={task.id}
@@ -908,6 +920,81 @@ export const VisitDetailPage: React.FC = () => {
           }}
         />
       )}
+
+      {/* Cancel Visit Confirmation Dialog */}
+      <Dialog open={isCancelModalOpen} onOpenChange={setIsCancelModalOpen}>
+        <DialogContent data-testid="cancel-visit-dialog" data-update-mode={seriesUpdateMode}>
+          <DialogHeader>
+            <DialogTitle>Cancel Visit</DialogTitle>
+            <DialogDescription>
+              Cancelling this visit marks it as cancelled while keeping the record for billing,
+              audit, and documentation.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setIsCancelModalOpen(false)}
+              disabled={cancelVisitMutation.isPending}
+              data-testid="dismiss-cancel-visit-button"
+            >
+              Keep Visit
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                void handleConfirmCancel();
+              }}
+              disabled={cancelVisitMutation.isPending}
+              data-testid="confirm-cancel-visit-button"
+            >
+              {cancelVisitMutation.isPending ? 'Cancelling...' : 'Confirm Cancel'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Visit Confirmation Dialog */}
+      <Dialog open={isDeleteModalOpen} onOpenChange={setIsDeleteModalOpen}>
+        <DialogContent data-testid="delete-visit-dialog" data-update-mode={seriesUpdateMode}>
+          <DialogHeader>
+            <DialogTitle>Delete Visit</DialogTitle>
+            <DialogDescription>
+              Deleting this visit removes an accidentally created record from view. The record
+              remains recoverable for compliance auditing.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setIsDeleteModalOpen(false)}
+              disabled={deleteVisitMutation.isPending}
+              data-testid="delete-confirm-cancel"
+            >
+              Keep Visit
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                void handleConfirmDelete();
+              }}
+              disabled={deleteVisitMutation.isPending}
+              data-testid="delete-confirm-submit"
+            >
+              {deleteVisitMutation.isPending ? 'Deleting...' : 'Delete Visit'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {scopeModalAction !== null && (
+        <VisitSeriesScopeModal
+          isOpen
+          action={scopeModalAction}
+          onConfirm={handleScopeConfirm}
+          onClose={() => setScopeModalAction(null)}
+        />
+      )}
+
       {/* Match & Assign Caregiver Modal */}
       {isMatchModalOpen && (
         <MatchAssignCaregiverModal

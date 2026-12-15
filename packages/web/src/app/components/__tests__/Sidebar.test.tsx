@@ -5,16 +5,18 @@ import { Sidebar, HIDDEN_NAV_LABELS } from '../Sidebar';
 
 const sectionState = vi.hoisted(() => ({ hidden: new Set<string>() }));
 
-const mockUser = {
-  id: 'usr_123',
-  name: 'Jane Admin',
-  email: 'admin@folkcare.example',
-  roles: ['ADMIN'],
-};
+const mockUserState = vi.hoisted(() => ({
+  user: {
+    id: 'usr_123',
+    name: 'Jane Admin',
+    email: 'admin@folkcare.example',
+    roles: ['ADMIN'],
+  },
+}));
 
 vi.mock('@/core/hooks', () => ({
   useAuth: () => ({
-    user: mockUser,
+    user: mockUserState.user,
     isAuthenticated: true,
     logout: vi.fn(),
   }),
@@ -32,6 +34,12 @@ describe('Sidebar component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sectionState.hidden.clear();
+    mockUserState.user = {
+      id: 'usr_123',
+      name: 'Jane Admin',
+      email: 'admin@folkcare.example',
+      roles: ['ADMIN'],
+    };
   });
 
   it('hides a nav item whose section access is NONE', () => {
@@ -89,6 +97,32 @@ describe('Sidebar component', () => {
     const aside = screen.getByRole('complementary');
     expect(aside.className).toContain('lg:-translate-x-full');
     expect(aside.className).not.toContain('lg:translate-x-0');
+  });
+
+  it('defaults to desktop-closed when isDesktopOpen is omitted', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar isOpen={false} onClose={vi.fn()} />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('complementary').className).toContain('lg:-translate-x-full');
+  });
+
+  it('calls onClose when a nav link is clicked, regardless of viewport width', () => {
+    const onClose = vi.fn();
+    const original = window.innerWidth;
+    window.innerWidth = 1440;
+    try {
+      render(
+        <MemoryRouter>
+          <Sidebar isOpen={false} onClose={onClose} isDesktopOpen={true} />
+        </MemoryRouter>
+      );
+      fireEvent.click(screen.getByRole('link', { name: /settings/i }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      window.innerWidth = original;
+    }
   });
 
   it('renders mobile backdrop when isOpen is true and calls onClose when clicked', () => {
@@ -193,5 +227,64 @@ describe('Sidebar component', () => {
 
     const dashboardLink = screen.getByRole('link', { name: /dashboard/i });
     expect(dashboardLink).toHaveAttribute('href', '/dashboard');
+  });
+
+  it('keeps Settings and Logout pinned to the bottom outside the scrollable nav', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar isOpen={true} onClose={vi.fn()} isDesktopOpen={true} />
+      </MemoryRouter>
+    );
+
+    const aside = screen.getByRole('complementary');
+    expect(aside.className).toContain('fixed');
+    expect(aside.className).toContain('inset-y-0');
+    expect(aside.className).toContain('left-0');
+
+    const nav = screen.getByRole('navigation');
+    expect(nav.className).toContain('flex-1');
+    expect(nav.className).toContain('min-h-0');
+    expect(nav.className).toContain('overflow-y-auto');
+
+    const footer = screen.getByTestId('sidebar-footer');
+    expect(footer.className).toContain('shrink-0');
+    expect(footer.className).toContain('sticky');
+    expect(footer.className).toContain('bottom-0');
+
+    const settingsLink = screen.getByRole('link', { name: /settings/i });
+    const logoutButton = screen.getByRole('button', { name: /logout/i });
+    expect(footer).toContainElement(settingsLink);
+    expect(footer).toContainElement(logoutButton);
+    expect(nav).not.toContainElement(settingsLink);
+    expect(nav).not.toContainElement(logoutButton);
+  });
+
+  it('hides Care Plans for non-super-admin users', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar isOpen={true} onClose={vi.fn()} isDesktopOpen={true} />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText('Care Plans')).not.toBeInTheDocument();
+  });
+
+  it('shows Care Plans for super admin markjsjordan@gmail.com', () => {
+    mockUserState.user = {
+      id: 'usr_super',
+      name: 'Mark Jordan',
+      email: 'markjsjordan@gmail.com',
+      roles: ['SUPER_ADMIN'],
+    };
+
+    render(
+      <MemoryRouter>
+        <Sidebar isOpen={true} onClose={vi.fn()} isDesktopOpen={true} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Care Plans')).toBeInTheDocument();
+    expect(screen.getByLabelText('In development — not live')).toBeInTheDocument();
+    expect(screen.getByText('Not Live')).toBeInTheDocument();
   });
 });

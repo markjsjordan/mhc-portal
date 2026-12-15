@@ -13,9 +13,11 @@ export interface DateRange {
  */
 export interface VisitMetrics {
   scheduled: number;
+  unassigned?: number;
   completed: number;
   missed: number;
   inProgress: number;
+  total?: number;
   completionRate: number;
 }
 
@@ -55,6 +57,7 @@ export interface StaffingMetrics {
  * Client Metrics
  */
 export interface ClientMetrics {
+  totalClients?: number;
   activeClients: number;
   newClients: number;
   dischargedClients: number;

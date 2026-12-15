@@ -334,10 +334,11 @@ export async function createApp(): Promise<express.Express> {
   }
 
   // Register health check route BEFORE hardening middleware
-  // This ensures /health remains accessible even if environment validation fails
+  // This ensures /health (and /api/health alias) remain accessible even if environment validation fails
   const healthRouter = createHealthRouter(db);
   app.use('/health', healthRouter);
-  console.log('✓ Health check route registered (before hardening middleware)');
+  app.use('/api/health', healthRouter);
+  console.log('✓ Health check routes registered at /health and /api/health (before hardening middleware)');
 
   // Setup middleware and routes
   setupMiddleware();

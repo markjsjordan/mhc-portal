@@ -26,6 +26,7 @@ import { useAuth, useIsMobile, useApiClient } from '@/core/hooks';
 import { useConnectionStatus } from '@/hooks';
 import { EmptyState } from '@/core/components';
 import { Button } from '@/components/ui/button.js';
+import { SHOW_CAREGIVER_CREDENTIALS } from '@/core/constants/feature-flags.js';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card.js';
 import { DataFreshness, StaleDataWarning } from '@/components/DataFreshness';
 import { NetworkStatusBanner } from '@/components/sync/NetworkStatusBanner';
@@ -1037,7 +1038,7 @@ export const CaregiverDashboard: React.FC = () => {
       </div>
 
       {/* Credential Alerts */}
-      {credentials.length > 0 && (
+      {SHOW_CAREGIVER_CREDENTIALS && credentials.length > 0 && (
         <div>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
@@ -1154,14 +1155,16 @@ export const CaregiverDashboard: React.FC = () => {
               <Calendar className="h-5 w-5 mr-2" />
               My Schedule
             </Button>
-            <Button
-              variant="outline"
-              className="justify-start"
-              onClick={handleNavigateToCredentials}
-            >
-              <Award className="h-5 w-5 mr-2" />
-              Update Credentials
-            </Button>
+            {SHOW_CAREGIVER_CREDENTIALS && (
+              <Button
+                variant="outline"
+                className="justify-start"
+                onClick={handleNavigateToCredentials}
+              >
+                <Award className="h-5 w-5 mr-2" />
+                Update Credentials
+              </Button>
+            )}
             <Button
               variant="outline"
               className="justify-start"

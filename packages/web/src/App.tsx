@@ -8,6 +8,8 @@ import { ADMIN_ROLES } from './core/types/auth';
 import { ProtectedRoute, FamilyProtectedRoute, PublicRoute, LoadingSpinner, UpdatePrompt, OnlineStatus } from './core/components';
 import { AppShell } from './app/components';
 import { initAuthStorage } from './core/utils/auth-storage';
+import { CARE_PLANS_SUPER_ADMIN_EMAIL } from './core/utils/super-admin';
+import { CarePlansDevBanner } from './verticals/care-plans/components/CarePlansDevBanner';
 
 // Lazy load analytics and search
 const Analytics = React.lazy(() => import('@vercel/analytics/react').then((m) => ({ default: m.Analytics })));
@@ -41,6 +43,7 @@ import { useGlobalSearch } from './components/search/index.js';
 const AdministratorDashboard = React.lazy(() => import('./app/pages/AdministratorDashboard').then((m) => ({ default: m.AdministratorDashboard })));
 const BulkDataHub = React.lazy(() => import('./app/pages/admin/BulkDataHub').then((m) => ({ default: m.BulkDataHub })));
 const SystemActivityPage = React.lazy(() => import('./app/pages/admin/SystemActivityPage').then((m) => ({ default: m.SystemActivityPage })));
+const FactoryBoardPage = React.lazy(() => import('./app/pages/admin/FactoryBoardPage').then((m) => ({ default: m.FactoryBoardPage })));
 const AgencyManagement = React.lazy(() => import('./app/pages/AgencyManagement'));
 const BrandingSettings = React.lazy(() => import('./app/pages/BrandingSettings'));
 const ComplianceDashboard = React.lazy(() => import('./app/pages/ComplianceDashboard').then((m) => ({ default: m.ComplianceDashboard })));
@@ -77,10 +80,6 @@ const CaregiverTasksPage = React.lazy(() => import('./verticals/care-plans/pages
 const TaskDetailPage = React.lazy(() => import('./verticals/care-plans/pages/caregiver/TaskDetailPage').then((m) => ({ default: m.TaskDetailPage })));
 const ProgressNotesPage = React.lazy(() => import('./verticals/care-plans/pages/ProgressNotesPage').then((m) => ({ default: m.ProgressNotesPage })));
 
-const EVVRecordList = React.lazy(() => import('./verticals/time-tracking-evv/pages/EVVRecordList').then((m) => ({ default: m.EVVRecordList })));
-const EVVRecordDetail = React.lazy(() => import('./verticals/time-tracking-evv/pages/EVVRecordDetail').then((m) => ({ default: m.EVVRecordDetail })));
-const SubmissionTrackingDashboard = React.lazy(() => import('./verticals/time-tracking-evv/components/SubmissionTrackingDashboard').then((m) => ({ default: m.SubmissionTrackingDashboard })));
-
 const InvoiceList = React.lazy(() => import('./verticals/billing-invoicing/pages/InvoiceList').then((m) => ({ default: m.InvoiceList })));
 const InvoiceDetail = React.lazy(() => import('./verticals/billing-invoicing/pages/InvoiceDetail').then((m) => ({ default: m.InvoiceDetail })));
 const InvoiceForm = React.lazy(() => import('./verticals/billing-invoicing/pages/InvoiceForm').then((m) => ({ default: m.InvoiceForm })));
@@ -99,10 +98,13 @@ const OpenShiftDetail = React.lazy(() => import('./verticals/shift-matching/page
 const MatchAnalyticsDashboard = React.lazy(() => import('./verticals/shift-matching/pages/MatchAnalyticsDashboard').then((m) => ({ default: m.MatchAnalyticsDashboard })));
 
 const VisitList = React.lazy(() => import('./verticals/scheduling-visits/pages/VisitList').then((m) => ({ default: m.VisitList })));
+const CreateVisitPage = React.lazy(() => import('./verticals/scheduling-visits/pages/CreateVisitPage'));
 const CalendarView = React.lazy(() => import('./verticals/scheduling-visits/pages/CalendarView').then((m) => ({ default: m.CalendarView })));
 const ScheduleBuilderPage = React.lazy(() => import('./pages/scheduling/ScheduleBuilderPage'));
 const RecurringPatternsPage = React.lazy(() => import('./pages/scheduling/RecurringPatternsPage'));
+const CreateRecurringPatternPage = React.lazy(() => import('./pages/scheduling/CreateRecurringPatternPage'));
 const CaregiverAssignmentsPage = React.lazy(() => import('./pages/scheduling/CaregiverAssignmentsPage'));
+const StaffAvailabilityPage = React.lazy(() => import('./pages/scheduling/StaffAvailabilityPage'));
 const VisitDetailPage = React.lazy(() => import('./pages/scheduling/VisitDetailPage').then((m) => ({ default: m.VisitDetailPage })));
 
 
@@ -247,6 +249,16 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/visits/new"
+        element={
+          <ProtectedRoute>
+            <AppShell>
+              <CreateVisitPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/clients"
         element={
           <ProtectedRoute permission="clients:read">
@@ -291,7 +303,7 @@ function AppRoutes() {
       <Route
         path="/clients/new/intake"
         element={
-          <ProtectedRoute permission="clients:write">
+          <ProtectedRoute anyPermissions={['clients:create', 'clients:write']}>
             <AppShell>
               <ClientIntakeWorkflow />
             </AppShell>
@@ -301,7 +313,7 @@ function AppRoutes() {
       <Route
         path="/clients/:id/edit"
         element={
-          <ProtectedRoute permission="clients:write">
+          <ProtectedRoute anyPermissions={['clients:update', 'clients:write']}>
             <AppShell>
               <ClientEditPage />
             </AppShell>
@@ -429,11 +441,41 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/scheduling/patterns/new"
+        element={
+          <ProtectedRoute>
+            <AppShell>
+              <CreateRecurringPatternPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/scheduling/visits/new"
+        element={
+          <ProtectedRoute>
+            <AppShell>
+              <CreateVisitPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/scheduling/assignments"
         element={
           <ProtectedRoute>
             <AppShell>
               <CaregiverAssignmentsPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/scheduling/availability"
+        element={
+          <ProtectedRoute>
+            <AppShell>
+              <StaffAvailabilityPage />
             </AppShell>
           </ProtectedRoute>
         }
@@ -492,8 +534,9 @@ function AppRoutes() {
       <Route
         path="/care-plans"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <CarePlanList />
             </AppShell>
           </ProtectedRoute>
@@ -502,8 +545,9 @@ function AppRoutes() {
       <Route
         path="/care-plans/new"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <CreateCarePlanPage />
             </AppShell>
           </ProtectedRoute>
@@ -512,8 +556,9 @@ function AppRoutes() {
       <Route
         path="/care-plans/from-template"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <CreateFromTemplatePage />
             </AppShell>
           </ProtectedRoute>
@@ -522,8 +567,9 @@ function AppRoutes() {
       <Route
         path="/care-plans/from-template/:templateId"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <CustomizeTemplatePage />
             </AppShell>
           </ProtectedRoute>
@@ -532,8 +578,9 @@ function AppRoutes() {
       <Route
         path="/care-plans/:id"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <CarePlanDetail />
             </AppShell>
           </ProtectedRoute>
@@ -542,8 +589,9 @@ function AppRoutes() {
       <Route
         path="/care-plans/:id/edit"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <EditCarePlanPage />
             </AppShell>
           </ProtectedRoute>
@@ -552,8 +600,9 @@ function AppRoutes() {
       <Route
         path="/care-plans/:id/progress-notes"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute allowedEmails={[CARE_PLANS_SUPER_ADMIN_EMAIL]}>
             <AppShell>
+              <CarePlansDevBanner />
               <ProgressNotesPage />
             </AppShell>
           </ProtectedRoute>
@@ -634,38 +683,6 @@ function AppRoutes() {
           <ProtectedRoute permission="tasks:read">
             <AppShell>
               <TaskDetailPage />
-            </AppShell>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/time-tracking"
-        element={
-          <ProtectedRoute>
-            <AppShell>
-              <EVVRecordList />
-            </AppShell>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/time-tracking/:id"
-        element={
-          <ProtectedRoute>
-            <AppShell>
-              <EVVRecordDetail />
-            </AppShell>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/time-tracking/aggregator-submissions"
-        element={
-          <ProtectedRoute
-            requiredRoles={['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_ADMIN', 'ADMIN', 'COORDINATOR']}
-          >
-            <AppShell>
-              <SubmissionTrackingDashboard />
             </AppShell>
           </ProtectedRoute>
         }
@@ -822,6 +839,18 @@ function AppRoutes() {
           >
             <AppShell>
               <SystemActivityPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/factory"
+        element={
+          <ProtectedRoute
+            requiredRoles={['SUPER_ADMIN', 'ORG_ADMIN', 'ADMIN']}
+          >
+            <AppShell>
+              <FactoryBoardPage />
             </AppShell>
           </ProtectedRoute>
         }
@@ -1051,7 +1080,7 @@ function App() {
         <OnlineStatus />
         <DemoModeBar />
         <AppRoutes />
-        <Toaster position="top-right" />
+        <Toaster position="bottom-right" />
         <UpdatePrompt />
       </BrowserRouter>
       <React.Suspense fallback={null}>

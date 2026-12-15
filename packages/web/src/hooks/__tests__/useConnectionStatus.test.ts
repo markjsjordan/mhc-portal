@@ -33,6 +33,24 @@ describe('useConnectionStatus', () => {
     expect(result.current.lastChecked).toBeInstanceOf(Date);
   });
 
+  it('should check server health via /health endpoint', async () => {
+    const { result } = renderHook(() => useConnectionStatus());
+
+    await act(async () => {
+      await result.current.checkConnection();
+    });
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/health',
+      expect.objectContaining({
+        method: 'GET',
+        cache: 'no-store',
+      })
+    );
+    expect(result.current.isServerReachable).toBe(true);
+    expect(result.current.isConnected).toBe(true);
+  });
+
   // SKIP: Hook has setInterval in useEffect that runs continuously  
   // Testing with manual checkConnection() calls requires complex timer mocking
   // Better tested via integration tests
@@ -53,7 +71,7 @@ describe('useConnectionStatus', () => {
     });
 
     expect(global.fetch).toHaveBeenCalledWith(
-      '/api/health',
+      '/health',
       expect.objectContaining({
         method: 'GET',
         cache: 'no-store',
