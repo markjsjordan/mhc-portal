@@ -21,9 +21,7 @@ import { formatDate, formatPhone } from '@/core/utils/index.js';
 import { useCaregiver } from '../hooks/index.js';
 import {
   CaregiverActionButtons,
-  EditCaregiverModal,
   DeleteCaregiverConfirmation,
-  DuplicateCaregiverModal,
   PortalAccessCard,
   CaregiverAvailabilityManager,
 } from '../components/index.js';
@@ -34,9 +32,7 @@ export const CaregiverDetail: React.FC = () => {
   const { data: caregiver, isLoading, error, refetch } = useCaregiver(id);
 
   // Modal state
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
 
   if (isLoading) {
     return (
@@ -102,9 +98,19 @@ export const CaregiverDetail: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 md:shrink-0">
           <CaregiverActionButtons
             caregiver={caregiver}
-            onEdit={() => setIsEditModalOpen(true)}
+            onEdit={() => {
+              Promise.resolve(navigate(`/caregivers/${caregiver.id}/edit`)).catch((err: unknown) => {
+                toast.error(err instanceof Error ? err.message : 'Navigation failed');
+              });
+            }}
             onDelete={() => setIsDeleteModalOpen(true)}
-            onDuplicate={() => setIsDuplicateModalOpen(true)}
+            onDuplicate={() => {
+              Promise.resolve(navigate(`/caregivers/${caregiver.id}/duplicate`)).catch(
+                (err: unknown) => {
+                  toast.error(err instanceof Error ? err.message : 'Navigation failed');
+                }
+              );
+            }}
             onViewHistory={() => {
               // Not yet implemented: navigate to audit history page (tracked in wdvf3abp43)
               console.log('View audit history');
@@ -262,18 +268,6 @@ export const CaregiverDetail: React.FC = () => {
         </TabsContent>
       </Tabs>
 
-      <EditCaregiverModal
-        isOpen={isEditModalOpen}
-        caregiver={caregiver}
-        onClose={() => setIsEditModalOpen(false)}
-        onSuccess={() => {
-          refetch().catch((err: unknown) => {
-            toast.error(err instanceof Error ? err.message : 'Failed to refresh caregiver');
-          });
-          setIsEditModalOpen(false);
-        }}
-      />
-
       <DeleteCaregiverConfirmation
         isOpen={isDeleteModalOpen}
         caregiver={caregiver}
@@ -283,12 +277,6 @@ export const CaregiverDetail: React.FC = () => {
             toast.error(err instanceof Error ? err.message : 'Navigation failed');
           });
         }}
-      />
-
-      <DuplicateCaregiverModal
-        isOpen={isDuplicateModalOpen}
-        caregiver={caregiver}
-        onClose={() => setIsDuplicateModalOpen(false)}
       />
     </div>
   );

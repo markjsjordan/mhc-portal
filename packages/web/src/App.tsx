@@ -110,6 +110,8 @@ const VisitDetailPage = React.lazy(() => import('./pages/scheduling/VisitDetailP
 
 const CaregiverList = React.lazy(() => import('./verticals/caregivers/pages/CaregiverList').then((m) => ({ default: m.CaregiverList })));
 const CreateCaregiverPage = React.lazy(() => import('./verticals/caregivers/pages/CreateCaregiverPage').then((m) => ({ default: m.CreateCaregiverPage })));
+const EditCaregiverPage = React.lazy(() => import('./verticals/caregivers/pages/EditCaregiverPage').then((m) => ({ default: m.EditCaregiverPage })));
+const DuplicateCaregiverPage = React.lazy(() => import('./verticals/caregivers/pages/DuplicateCaregiverPage').then((m) => ({ default: m.DuplicateCaregiverPage })));
 const CaregiverDetail = React.lazy(() => import('./verticals/caregivers/pages/CaregiverDetail').then((m) => ({ default: m.CaregiverDetail })));
 
 const MedicationListPage = React.lazy(() => import('./pages/medications/MedicationListPage').then((m) => ({ default: m.MedicationListPage })));
@@ -376,6 +378,26 @@ function AppRoutes() {
           <ProtectedRoute permission="caregivers:write">
             <AppShell>
               <CreateCaregiverPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/caregivers/:id/edit"
+        element={
+          <ProtectedRoute permission="caregivers:write">
+            <AppShell>
+              <EditCaregiverPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/caregivers/:id/duplicate"
+        element={
+          <ProtectedRoute permission="caregivers:write">
+            <AppShell>
+              <DuplicateCaregiverPage />
             </AppShell>
           </ProtectedRoute>
         }
