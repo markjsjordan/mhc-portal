@@ -239,7 +239,7 @@ describe('VTASK-02 (wdvf3ae5c2) — Visit tasks persistence & sync API', () => {
       assignment_method: 'MANUAL',
       service_type_id: SERVICE_TYPE_ID,
       service_type_name: 'Personal Care',
-      visit_type: 'REGULAR',
+      visit_type: 'HOME_CARE',
       scheduled_date: FIXED_DATE,
       scheduled_start_time: '09:00',
       scheduled_end_time: '11:00',

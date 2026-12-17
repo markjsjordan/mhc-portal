@@ -14,7 +14,7 @@ describe('MobileAgendaView', () => {
       branchId: 'branch-1',
       clientId: 'client-1',
       visitNumber: 'V-001',
-      visitType: 'REGULAR',
+      visitType: 'HOME_CARE',
       serviceTypeId: 'srv-1',
       serviceTypeName: 'Personal Care',
       scheduledDate: '2026-10-22',

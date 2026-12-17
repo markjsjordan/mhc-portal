@@ -78,8 +78,8 @@ vi.mock('@/verticals/scheduling-visits/components/VisitTypeSelector.js', () => (
       value={value}
       onChange={(e) => onChange(e.target.value)}
     >
-      <option value="REGULAR">Regular Visit</option>
-      <option value="INITIAL">Initial Visit</option>
+      <option value="HOME_CARE">Home Care Visit</option>
+      <option value="MED_CHECK">Med Check</option>
     </select>
   ),
 }));
@@ -250,7 +250,7 @@ describe('VisitForm (wdvf3add18)', () => {
           clientId: 'client-1',
           serviceTypeId: 'st-1',
           serviceTypeName: 'Personal Care',
-          visitType: 'REGULAR',
+          visitType: 'HOME_CARE',
         })
       );
     });

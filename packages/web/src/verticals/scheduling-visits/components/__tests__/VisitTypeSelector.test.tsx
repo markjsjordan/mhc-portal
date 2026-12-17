@@ -25,27 +25,27 @@ describe('VisitTypeSelector', () => {
     const onChange = vi.fn();
     const { container } = render(<VisitTypeSelector value={null} onChange={onChange} />);
 
-    const regularOption = container.querySelector('[value="REGULAR"]') as HTMLElement;
-    fireEvent.click(regularOption);
+    const homeCareOption = container.querySelector('[value="HOME_CARE"]') as HTMLElement;
+    fireEvent.click(homeCareOption);
 
-    expect(onChange).toHaveBeenCalledWith('REGULAR');
+    expect(onChange).toHaveBeenCalledWith('HOME_CARE');
   });
 
   test('shows selected state visually', () => {
     const onChange = vi.fn();
     const { rerender } = render(<VisitTypeSelector value={null} onChange={onChange} />);
 
-    rerender(<VisitTypeSelector value="INITIAL" onChange={onChange} />);
+    rerender(<VisitTypeSelector value="MED_CHECK" onChange={onChange} />);
 
-    const initialLabel = screen.getByText('Med Check').closest('label');
-    expect(initialLabel).toHaveClass('border-blue-500', 'bg-blue-50');
+    const medCheckLabel = screen.getByText('Med Check').closest('label');
+    expect(medCheckLabel).toHaveClass('border-blue-500', 'bg-blue-50');
   });
 
   test('shows required certifications for nurse types', () => {
     const onChange = vi.fn();
     render(<VisitTypeSelector value={null} onChange={onChange} />);
 
-    // INITIAL and ASSESSMENT both require RN, LPN
+    // MED_CHECK and CARE_MANAGEMENT both require RN, LPN
     expect(screen.getAllByText(/Requires: RN, LPN/)).toHaveLength(2);
   });
 
@@ -54,7 +54,7 @@ describe('VisitTypeSelector', () => {
     render(<VisitTypeSelector value={null} onChange={onChange} />);
 
     const allRequireTexts = screen.getAllByText(/Requires:/);
-    // Should be 3: INITIAL (RN, LPN), ASSESSMENT (RN, LPN), SUPERVISION (RN)
+    // Should be 3: MED_CHECK (RN, LPN), CARE_MANAGEMENT (RN, LPN), NURSING (RN)
     expect(allRequireTexts).toHaveLength(3);
   });
 
@@ -77,10 +77,10 @@ describe('VisitTypeSelector', () => {
   test('handles all 5 visit types selection', () => {
     const onChange = vi.fn();
     const visitTypes: VisitType[] = [
-      'REGULAR',
-      'INITIAL',
-      'SUPERVISION',
-      'ASSESSMENT',
+      'HOME_CARE',
+      'MED_CHECK',
+      'NURSING',
+      'CARE_MANAGEMENT',
       'CONCIERGE',
     ];
 
@@ -129,10 +129,10 @@ describe('VisitTypeSelector', () => {
     render(<VisitTypeSelector value={null} onChange={onChange} />);
 
     const expectedValues = [
-      'REGULAR',
-      'INITIAL',
-      'SUPERVISION',
-      'ASSESSMENT',
+      'HOME_CARE',
+      'MED_CHECK',
+      'NURSING',
+      'CARE_MANAGEMENT',
       'CONCIERGE',
     ];
 

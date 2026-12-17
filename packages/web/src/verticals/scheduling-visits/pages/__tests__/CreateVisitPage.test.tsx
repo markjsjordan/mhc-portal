@@ -123,7 +123,7 @@ describe('CreateVisitPage', () => {
       <QueryClientProvider client={queryClient}>
         <MemoryRouter
           initialEntries={[
-            '/visits/new?clientId=c-9&date=2026-12-15&startTime=10:00&endTime=11:30&visitType=INITIAL&returnTo=%2Fcalendar',
+            '/visits/new?clientId=c-9&date=2026-12-15&startTime=10:00&endTime=11:30&visitType=MED_CHECK&returnTo=%2Fcalendar',
           ]}
         >
           <CreateVisitPage />
@@ -135,7 +135,7 @@ describe('CreateVisitPage', () => {
     expect(screen.getByTestId('init-date')).toHaveTextContent('2026-12-15');
     expect(screen.getByTestId('init-start')).toHaveTextContent('10:00');
     expect(screen.getByTestId('init-end')).toHaveTextContent('11:30');
-    expect(screen.getByTestId('init-type')).toHaveTextContent('INITIAL');
+    expect(screen.getByTestId('init-type')).toHaveTextContent('MED_CHECK');
 
     fireEvent.click(screen.getByRole('button', { name: 'Submit Mock' }));
 

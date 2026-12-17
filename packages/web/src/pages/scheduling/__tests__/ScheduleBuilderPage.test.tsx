@@ -40,7 +40,7 @@ vi.mock('@/verticals/scheduling-visits/hooks/useVisits', () => ({
         startTime: '09:00',
         endTime: '11:00',
         status: 'SCHEDULED',
-        visitType: 'SKILLED_NURSING',
+        visitType: 'NURSING',
       },
     ],
     isLoading: false,

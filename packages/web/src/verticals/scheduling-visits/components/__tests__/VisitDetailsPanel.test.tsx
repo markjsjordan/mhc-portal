@@ -20,7 +20,7 @@ const visit: Visit = {
   branchId: 'branch-1',
   clientId: 'client-1',
   visitNumber: 'VST-1',
-  visitType: 'REGULAR',
+  visitType: 'HOME_CARE',
   serviceTypeId: 'svc-1',
   serviceTypeName: 'Personal Care',
   scheduledDate: '2026-10-08T00:00:00.000Z',

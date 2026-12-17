@@ -188,7 +188,7 @@ export async function seedDatabase(db: Database): Promise<void> {
       BRANCH_ID,
       EVV_FIXTURE_CLIENT_ID,
       'VIS-EVV-FIXTURE-001',
-      'REGULAR',
+      'HOME_CARE',
       '00000000-0000-4000-8000-00000005ec01', // PERSONAL_CARE placeholder; no FK on visits.service_type_id
       'PERSONAL_CARE',
       today,

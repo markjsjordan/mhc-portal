@@ -155,6 +155,33 @@ describe('EditVisitModal', () => {
     });
   });
 
+  it('allows changing visit type and submits canonical enum ID', async () => {
+    const handleSaved = vi.fn();
+    mockMutateAsync.mockResolvedValueOnce({
+      ...mockVisit,
+      visitType: 'NURSING',
+    });
+
+    renderModal({ onSaved: handleSaved });
+
+    const visitTypeSelect = screen.getByLabelText(/Visit Type/i);
+    fireEvent.click(visitTypeSelect);
+    const nursingOption = await screen.findByRole('option', { name: /Nurse Visit/i });
+    fireEvent.click(nursingOption);
+
+    const saveButton = screen.getByTestId('save-visit-button');
+    fireEvent.click(saveButton);
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenCalledWith({
+        visitId: 'visit-123',
+        data: expect.objectContaining({
+          visitType: 'NURSING',
+        }),
+      });
+    });
+  });
+
   it('displays locked compliance alert and disables saving when visit is COMPLETED', () => {
     const completedVisit: Visit = {
       ...mockVisit,

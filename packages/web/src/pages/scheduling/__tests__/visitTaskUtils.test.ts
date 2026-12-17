@@ -30,7 +30,7 @@ describe('visitTaskUtils', () => {
       branchId: 'branch-1',
       clientId: 'client-1',
       visitNumber: 'VST-1',
-      visitType: 'REGULAR',
+      visitType: 'HOME_CARE',
       serviceTypeId: 'svc-personal-care',
       serviceTypeName: 'Personal Care & Assistance',
       scheduledDate: '2026-10-25',
@@ -54,11 +54,11 @@ describe('visitTaskUtils', () => {
     };
 
     it.each([
-      ['Personal Care & Assistance', 'REGULAR'],
-      ['Skilled Nursing Assessment & Care', 'REGULAR'],
-      ['Skilled Nursing', 'SUPERVISION'],
-      ['Initial Intake', 'INITIAL'],
-      ['Initial Assessment', 'ASSESSMENT'],
+      ['Personal Care & Assistance', 'HOME_CARE'],
+      ['Skilled Nursing Assessment & Care', 'HOME_CARE'],
+      ['Skilled Nursing', 'NURSING'],
+      ['Initial Intake', 'MED_CHECK'],
+      ['Initial Assessment', 'CARE_MANAGEMENT'],
       ['Concierge Visit Support', 'CONCIERGE'],
     ])('returns [] without persisted tasks for %s / %s', (serviceTypeName, visitType) => {
       const visit = { ...baseVisit, serviceTypeName, visitType, status: 'IN_PROGRESS' } as Visit;

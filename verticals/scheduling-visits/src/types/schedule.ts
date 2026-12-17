@@ -255,10 +255,10 @@ export interface Visit extends Entity, SoftDeletable {
 }
 
 export type VisitType =
-  | 'REGULAR' // Home Care Visit
-  | 'INITIAL' // Med Check
-  | 'SUPERVISION' // Nurse Visit
-  | 'ASSESSMENT' // Care Management
+  | 'HOME_CARE' // Home Care Visit
+  | 'MED_CHECK' // Med Check
+  | 'NURSING' // Nurse Visit
+  | 'CARE_MANAGEMENT' // Care Management
   | 'CONCIERGE'; // Concierge Visit
 
 export type AssignmentMethod =

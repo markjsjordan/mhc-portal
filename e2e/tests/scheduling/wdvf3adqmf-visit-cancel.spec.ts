@@ -65,7 +65,7 @@ test.describe('Visit Cancel Confirmation Dialog (wdvf3adqmf)', () => {
         clientId,
         serviceTypeId: 'PERSONAL_CARE',
         serviceTypeName: 'Personal Care',
-        visitType: 'REGULAR',
+        visitType: 'HOME_CARE',
         scheduledDate: '2026-12-15',
         scheduledStartTime: '10:00',
         scheduledEndTime: '11:00',

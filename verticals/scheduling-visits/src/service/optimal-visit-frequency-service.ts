@@ -340,7 +340,7 @@ Return ONLY valid JSON with this exact structure:
   "confidence": "MEDIUM",
   "visitTypeRecommendations": [
     {
-      "visitType": "PERSONAL_CARE",
+      "visitType": "HOME_CARE",
       "currentWeeklyVisits": 3,
       "recommendedWeeklyVisits": 5,
       "minimumWeeklyVisits": 4,
@@ -350,7 +350,7 @@ Return ONLY valid JSON with this exact structure:
       "changeUrgency": "HIGH"
     },
     {
-      "visitType": "SKILLED_NURSING",
+      "visitType": "NURSING",
       "currentWeeklyVisits": 1,
       "recommendedWeeklyVisits": 2,
       "minimumWeeklyVisits": 1,

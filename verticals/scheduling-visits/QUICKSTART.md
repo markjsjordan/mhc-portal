@@ -258,7 +258,7 @@ const emergencyVisit = await scheduleService.createVisit({
   organizationId: 'org-456',
   branchId: 'branch-789',
   clientId: 'client-abc',
-  visitType: 'EMERGENCY',
+  visitType: 'HOME_CARE',
   serviceTypeId: 'service-type-001',
   serviceTypeName: 'Personal Care',
   scheduledDate: new Date(),

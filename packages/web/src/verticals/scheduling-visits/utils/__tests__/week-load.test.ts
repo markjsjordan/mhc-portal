@@ -127,7 +127,7 @@ describe('week-load utilities', () => {
         branchId: 'branch-1',
         clientId: 'client-1',
         visitNumber: `V-${id}`,
-        visitType: 'REGULAR',
+        visitType: 'HOME_CARE',
         serviceTypeId: 'svc-1',
         serviceTypeName: 'Personal Care',
         scheduledDate,

@@ -47,7 +47,7 @@ vi.mock('@/verticals/scheduling-visits/hooks/useVisits', () => ({
         scheduledEndTime: '17:00',
         scheduledDuration: 480, // 8 hours
         status: 'ASSIGNED',
-        visitType: 'REGULAR',
+        visitType: 'HOME_CARE',
       },
     ],
     isLoading: false,

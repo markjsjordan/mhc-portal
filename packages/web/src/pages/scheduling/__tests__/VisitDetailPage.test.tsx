@@ -284,7 +284,7 @@ describe('VisitDetailPage', () => {
       scheduledStartTime: '09:00',
       scheduledEndTime: '11:00',
       scheduledDuration: 120,
-      visitType: 'REGULAR',
+      visitType: 'HOME_CARE',
       status: 'SCHEDULED',
       assignedCaregiverId: 'cg-1',
       address: {
@@ -321,7 +321,7 @@ describe('VisitDetailPage', () => {
       scheduledDuration: 120,
       serviceTypeId: 'svc-nursing',
       serviceTypeName: 'Skilled Nursing & Wound Care',
-      visitType: 'SUPERVISION',
+      visitType: 'NURSING',
       status: 'SCHEDULED',
       assignedCaregiverId: 'cg-1',
       address: {
@@ -370,7 +370,7 @@ describe('VisitDetailPage', () => {
       actualDuration: 186,
       serviceTypeId: 'svc-personal-care',
       serviceTypeName: 'Personal Care & Assistance',
-      visitType: 'REGULAR',
+      visitType: 'HOME_CARE',
       status: 'COMPLETED',
       assignedCaregiverId: 'cg-1',
       address: {
@@ -419,7 +419,7 @@ describe('VisitDetailPage', () => {
       scheduledDuration: 120,
       serviceTypeId: 'svc-personal-care',
       serviceTypeName: 'Personal Care & Assistance',
-      visitType: 'REGULAR',
+      visitType: 'HOME_CARE',
       status: 'SCHEDULED',
       assignedCaregiverId: 'cg-1',
       address: {
@@ -457,9 +457,9 @@ describe('VisitDetailPage', () => {
   });
 
   it.each([
-    ['Personal Care & Assistance', 'REGULAR'],
-    ['Skilled Nursing', 'REGULAR'],
-    ['Initial Assessment', 'INITIAL'],
+    ['Personal Care & Assistance', 'HOME_CARE'],
+    ['Skilled Nursing', 'HOME_CARE'],
+    ['Initial Assessment', 'MED_CHECK'],
     ['Concierge Visit Support', 'CONCIERGE'],
   ])('renders empty state, not fabricated tasks, for %s / %s with no tasks', (serviceTypeName, visitType) => {
     mockVisitData = {
@@ -504,7 +504,7 @@ describe('VisitDetailPage', () => {
       scheduledDuration: 120,
       serviceTypeId: 'svc-personal-care',
       serviceTypeName: 'Personal Care & Assistance',
-      visitType: 'REGULAR',
+      visitType: 'HOME_CARE',
       status: 'SCHEDULED',
       assignedCaregiverId: 'cg-201',
       caregiverFirstName: 'Sarah',
@@ -567,7 +567,7 @@ describe('VisitDetailPage', () => {
       scheduledStartTime: '09:00 AM',
       scheduledEndTime: '11:00 AM',
       scheduledDuration: 120,
-      visitType: 'REGULAR',
+      visitType: 'HOME_CARE',
       status: 'SCHEDULED',
       assignedCaregiverId: 'real-caregiver-uuid',
       address: { line1: '1 Main St', city: 'Negaunee', state: 'MI', postalCode: '49866' },

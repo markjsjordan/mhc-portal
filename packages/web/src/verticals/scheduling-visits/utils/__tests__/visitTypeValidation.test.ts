@@ -13,10 +13,10 @@ describe('visitTypeValidation', () => {
   describe('validateVisitType', () => {
     test('accepts all valid visit types', () => {
       const validTypes = [
-        'REGULAR',
-        'INITIAL',
-        'SUPERVISION',
-        'ASSESSMENT',
+        'HOME_CARE',
+        'MED_CHECK',
+        'NURSING',
+        'CARE_MANAGEMENT',
         'CONCIERGE',
       ];
 
@@ -26,8 +26,18 @@ describe('visitTypeValidation', () => {
       });
     });
 
-    test('rejects deprecated visit types', () => {
-      const deprecatedTypes = ['DISCHARGE', 'RESPITE', 'EMERGENCY', 'MAKEUP', 'ONGOING_SUPPORT'];
+    test('rejects deprecated and legacy visit types', () => {
+      const deprecatedTypes = [
+        'DISCHARGE',
+        'RESPITE',
+        'EMERGENCY',
+        'MAKEUP',
+        'ONGOING_SUPPORT',
+        'REGULAR',
+        'INITIAL',
+        'SUPERVISION',
+        'ASSESSMENT',
+      ];
       deprecatedTypes.forEach(type => {
         const result = validateVisitType(type);
         expect(result).toBeDefined();
@@ -36,9 +46,9 @@ describe('visitTypeValidation', () => {
     });
 
     test('is case-insensitive', () => {
-      expect(validateVisitType('regular')).toBeUndefined();
-      expect(validateVisitType('REGULAR')).toBeUndefined();
-      expect(validateVisitType('Regular')).toBeUndefined();
+      expect(validateVisitType('home_care')).toBeUndefined();
+      expect(validateVisitType('HOME_CARE')).toBeUndefined();
+      expect(validateVisitType('Home_Care')).toBeUndefined();
     });
 
     test('rejects invalid visit types', () => {
@@ -61,72 +71,72 @@ describe('visitTypeValidation', () => {
 
     test('error message includes valid types', () => {
       const result = validateVisitType('FAKE');
-      expect(result?.message).toContain('REGULAR');
-      expect(result?.message).toContain('INITIAL');
+      expect(result?.message).toContain('HOME_CARE');
+      expect(result?.message).toContain('MED_CHECK');
     });
   });
 
   describe('validateCaregiverEligibility', () => {
     test('allows types with no required certifications', () => {
-      const result = validateCaregiverEligibility([], 'REGULAR');
+      const result = validateCaregiverEligibility([], 'HOME_CARE');
       expect(result).toBeUndefined();
     });
 
     test('allows caregiver with all required certifications', () => {
-      const result = validateCaregiverEligibility(['RN', 'LPN'], 'INITIAL');
+      const result = validateCaregiverEligibility(['RN', 'LPN'], 'MED_CHECK');
       expect(result).toBeUndefined();
     });
 
     test('rejects caregiver missing required RN certification', () => {
-      const result = validateCaregiverEligibility(['LPN'], 'SUPERVISION');
+      const result = validateCaregiverEligibility(['LPN'], 'NURSING');
       expect(result).toBeDefined();
       expect(result?.message).toContain('Requires: RN');
     });
 
     test('rejects caregiver with no certifications for nurse type', () => {
-      const result = validateCaregiverEligibility([], 'INITIAL');
+      const result = validateCaregiverEligibility([], 'MED_CHECK');
       expect(result).toBeDefined();
       expect(result?.message).toContain('no certifications');
     });
 
     test('allows caregiver with extra certifications', () => {
-      const result = validateCaregiverEligibility(['RN', 'LPN', 'CPR', 'BLS'], 'INITIAL');
+      const result = validateCaregiverEligibility(['RN', 'LPN', 'CPR', 'BLS'], 'MED_CHECK');
       expect(result).toBeUndefined();
     });
 
     test('handles undefined certifications', () => {
-      const result = validateCaregiverEligibility(undefined, 'REGULAR');
-      expect(result).toBeUndefined(); // REGULAR has no required certs
+      const result = validateCaregiverEligibility(undefined, 'HOME_CARE');
+      expect(result).toBeUndefined(); // HOME_CARE has no required certs
     });
 
     test('rejects undefined certs for nurse type', () => {
-      const result = validateCaregiverEligibility(undefined, 'INITIAL');
+      const result = validateCaregiverEligibility(undefined, 'MED_CHECK');
       expect(result).toBeDefined();
     });
   });
 
   describe('validateVisitDuration', () => {
     test('rejects zero or negative duration', () => {
-      expect(validateVisitDuration(0, 'REGULAR')).toBeDefined();
-      expect(validateVisitDuration(-30, 'REGULAR')).toBeDefined();
+      expect(validateVisitDuration(0, 'HOME_CARE')).toBeDefined();
+      expect(validateVisitDuration(-30, 'HOME_CARE')).toBeDefined();
     });
 
     test('rejects duration less than 15 minutes', () => {
-      const result = validateVisitDuration(10, 'REGULAR');
+      const result = validateVisitDuration(10, 'HOME_CARE');
       expect(result).toBeDefined();
       expect(result?.message).toContain('at least 15 minutes');
     });
 
     test('rejects duration greater than 1440 minutes (24 hours)', () => {
-      const result = validateVisitDuration(1441, 'REGULAR');
+      const result = validateVisitDuration(1441, 'HOME_CARE');
       expect(result).toBeDefined();
       expect(result?.message).toContain('exceed 24 hours');
     });
 
     test('accepts reasonable durations', () => {
-      expect(validateVisitDuration(30, 'REGULAR')).toBeUndefined();
-      expect(validateVisitDuration(60, 'REGULAR')).toBeUndefined();
-      expect(validateVisitDuration(120, 'REGULAR')).toBeUndefined();
+      expect(validateVisitDuration(30, 'HOME_CARE')).toBeUndefined();
+      expect(validateVisitDuration(60, 'HOME_CARE')).toBeUndefined();
+      expect(validateVisitDuration(120, 'HOME_CARE')).toBeUndefined();
     });
 
     test('accepts long durations for concierge visits', () => {
@@ -135,7 +145,7 @@ describe('visitTypeValidation', () => {
     });
 
     test('handles undefined duration', () => {
-      const result = validateVisitDuration(undefined, 'REGULAR');
+      const result = validateVisitDuration(undefined, 'HOME_CARE');
       expect(result).toBeDefined();
     });
   });
@@ -161,7 +171,7 @@ describe('visitTypeValidation', () => {
   describe('validateVisitCreation', () => {
     test('validates complete valid payload', () => {
       const errors = validateVisitCreation({
-        visitType: 'REGULAR',
+        visitType: 'HOME_CARE',
         duration: 60,
         caregiverCertifications: [],
       });
@@ -187,7 +197,7 @@ describe('visitTypeValidation', () => {
 
     test('validates multiple errors', () => {
       const errors = validateVisitCreation({
-        visitType: 'INITIAL',
+        visitType: 'MED_CHECK',
         duration: 5, // Too short
         caregiverCertifications: ['CNA'], // Missing RN/LPN
       });
@@ -196,7 +206,7 @@ describe('visitTypeValidation', () => {
 
     test('validates caregiver eligibility when certs provided', () => {
       const errors = validateVisitCreation({
-        visitType: 'SUPERVISION',
+        visitType: 'NURSING',
         duration: 60,
         caregiverCertifications: [], // No RN
       });
@@ -207,32 +217,32 @@ describe('visitTypeValidation', () => {
   describe('getEligibleVisitTypesForCaregiver', () => {
     test('returns non-nurse types when caregiver has no certifications', () => {
       const eligible = getEligibleVisitTypesForCaregiver([]);
-      expect(eligible).toContain('REGULAR');
+      expect(eligible).toContain('HOME_CARE');
       expect(eligible).toContain('CONCIERGE');
-      expect(eligible).not.toContain('INITIAL');
-      expect(eligible).not.toContain('SUPERVISION');
+      expect(eligible).not.toContain('MED_CHECK');
+      expect(eligible).not.toContain('NURSING');
     });
 
-    // Contract: INITIAL and ASSESSMENT require BOTH RN and LPN (see visitTypeConfig);
-    // RN alone unlocks only SUPERVISION among the nurse-gated types.
+    // Contract: MED_CHECK and CARE_MANAGEMENT require BOTH RN and LPN (see visitTypeConfig);
+    // RN alone unlocks only NURSING among the nurse-gated types.
     test('returns RN-gated types when caregiver has RN only', () => {
       const eligible = getEligibleVisitTypesForCaregiver(['RN']);
-      expect(eligible).toContain('SUPERVISION');
-      expect(eligible).toContain('REGULAR');
-      expect(eligible).not.toContain('INITIAL');
-      expect(eligible).not.toContain('ASSESSMENT');
+      expect(eligible).toContain('NURSING');
+      expect(eligible).toContain('HOME_CARE');
+      expect(eligible).not.toContain('MED_CHECK');
+      expect(eligible).not.toContain('CARE_MANAGEMENT');
     });
 
     test('returns appropriate types for RN + other certs', () => {
       const eligible = getEligibleVisitTypesForCaregiver(['RN', 'CPR', 'BLS']);
-      expect(eligible).toContain('SUPERVISION');
-      expect(eligible).not.toContain('INITIAL');
+      expect(eligible).toContain('NURSING');
+      expect(eligible).not.toContain('MED_CHECK');
     });
 
     test('returns nurse types when caregiver has RN and LPN', () => {
       const eligible = getEligibleVisitTypesForCaregiver(['RN', 'LPN']);
-      expect(eligible).toContain('INITIAL');
-      expect(eligible).toContain('ASSESSMENT');
+      expect(eligible).toContain('MED_CHECK');
+      expect(eligible).toContain('CARE_MANAGEMENT');
     });
 
     test('returns appropriate count of types', () => {
@@ -245,17 +255,17 @@ describe('visitTypeValidation', () => {
     test('handles undefined certifications', () => {
       const eligible = getEligibleVisitTypesForCaregiver(undefined);
       // Should return non-nurse types
-      expect(eligible).toContain('REGULAR');
-      expect(eligible).not.toContain('SUPERVISION');
+      expect(eligible).toContain('HOME_CARE');
+      expect(eligible).not.toContain('NURSING');
     });
 
     test('all returned types are valid', () => {
       const eligible = getEligibleVisitTypesForCaregiver(['RN']);
       const validTypes = [
-        'REGULAR',
-        'INITIAL',
-        'SUPERVISION',
-        'ASSESSMENT',
+        'HOME_CARE',
+        'MED_CHECK',
+        'NURSING',
+        'CARE_MANAGEMENT',
         'CONCIERGE',
       ];
       eligible.forEach(type => {
@@ -264,12 +274,12 @@ describe('visitTypeValidation', () => {
     });
 
     test('RN-only caregiver gets the 3 types whose requirements RN satisfies', () => {
-      // INITIAL/ASSESSMENT need RN+LPN, so they are excluded for RN-only.
-      // Remaining: 2 no-cert types (REGULAR, CONCIERGE) + SUPERVISION (RN) = 3.
+      // MED_CHECK/CARE_MANAGEMENT need RN+LPN, so they are excluded for RN-only.
+      // Remaining: 2 no-cert types (HOME_CARE, CONCIERGE) + NURSING (RN) = 3.
       const eligible = getEligibleVisitTypesForCaregiver(['RN']);
       const expectedWithRN = [
-        'REGULAR',
-        'SUPERVISION',
+        'HOME_CARE',
+        'NURSING',
         'CONCIERGE',
       ];
       expect([...eligible].sort((a, b) => a.localeCompare(b))).toEqual([...expectedWithRN].sort((a, b) => a.localeCompare(b)));
@@ -279,7 +289,7 @@ describe('visitTypeValidation', () => {
       const eligible = getEligibleVisitTypesForCaregiver([]);
       expect(eligible).toEqual(
         expect.arrayContaining([
-          'REGULAR',
+          'HOME_CARE',
           'CONCIERGE',
         ])
       );
@@ -304,13 +314,13 @@ describe('visitTypeValidation', () => {
     });
 
     test('warns when duration is much more than typical', () => {
-      validateVisitDuration(1200, 'REGULAR'); // Typical is 60
+      validateVisitDuration(1200, 'HOME_CARE'); // Typical is 60
       expect(warnSpy).toHaveBeenCalled();
     });
 
     test('does not warn for reasonable durations', () => {
       warnSpy.mockClear();
-      validateVisitDuration(60, 'REGULAR');
+      validateVisitDuration(60, 'HOME_CARE');
       expect(warnSpy).not.toHaveBeenCalled();
     });
   });

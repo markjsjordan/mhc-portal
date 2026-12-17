@@ -25,8 +25,8 @@ export interface VisitTypeConfig {
 }
 
 export const VISIT_TYPES: Record<VisitType, VisitTypeConfig> = {
-  REGULAR: {
-    type: 'REGULAR',
+  HOME_CARE: {
+    type: 'HOME_CARE',
     label: 'Home Care Visit',
     icon: Calendar,
     color: 'green',
@@ -40,8 +40,8 @@ export const VISIT_TYPES: Record<VisitType, VisitTypeConfig> = {
     requiredCertifications: [],
     billingRate: 'STANDARD',
   },
-  INITIAL: {
-    type: 'INITIAL',
+  MED_CHECK: {
+    type: 'MED_CHECK',
     label: 'Med Check',
     icon: UserPlus,
     color: 'emerald',
@@ -53,10 +53,10 @@ export const VISIT_TYPES: Record<VisitType, VisitTypeConfig> = {
     typicalDuration: 90,
     careLevel: 'HIGH',
     requiredCertifications: ['RN', 'LPN'],
-    billingRate: 'INITIAL_VISIT',
+    billingRate: 'MED_CHECK',
   },
-  SUPERVISION: {
-    type: 'SUPERVISION',
+  NURSING: {
+    type: 'NURSING',
     label: 'Nurse Visit',
     icon: Eye,
     color: 'indigo',
@@ -68,10 +68,10 @@ export const VISIT_TYPES: Record<VisitType, VisitTypeConfig> = {
     typicalDuration: 45,
     careLevel: 'MEDIUM_HIGH',
     requiredCertifications: ['RN'],
-    billingRate: 'SUPERVISION',
+    billingRate: 'NURSING',
   },
-  ASSESSMENT: {
-    type: 'ASSESSMENT',
+  CARE_MANAGEMENT: {
+    type: 'CARE_MANAGEMENT',
     label: 'Care Management',
     icon: ClipboardCheck,
     color: 'teal',
@@ -83,7 +83,7 @@ export const VISIT_TYPES: Record<VisitType, VisitTypeConfig> = {
     typicalDuration: 60,
     careLevel: 'MEDIUM_HIGH',
     requiredCertifications: ['RN', 'LPN'],
-    billingRate: 'ASSESSMENT',
+    billingRate: 'CARE_MANAGEMENT',
   },
   CONCIERGE: {
     type: 'CONCIERGE',
@@ -104,7 +104,7 @@ export const VISIT_TYPES: Record<VisitType, VisitTypeConfig> = {
 
 export const getVisitTypeConfig = (type: VisitType | string): VisitTypeConfig => {
   const normalized = (type || '').toUpperCase();
-  return (VISIT_TYPES as Record<string, VisitTypeConfig>)[normalized] ?? VISIT_TYPES.REGULAR;
+  return (VISIT_TYPES as Record<string, VisitTypeConfig>)[normalized] ?? VISIT_TYPES.HOME_CARE;
 };
 
 /**

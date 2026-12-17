@@ -988,7 +988,7 @@ describe('Visit Routes', () => {
             assignment_method: null,
             service_type_id: 'svc-respite',
             service_type_name: 'Respite Care',
-            visit_type: 'REGULAR',
+            visit_type: 'HOME_CARE',
             scheduled_date: '2026-10-20',
             scheduled_start_time: '14:00:00',
             scheduled_end_time: '16:00:00',
@@ -1061,7 +1061,7 @@ describe('Visit Routes', () => {
         assignment_method: null,
         service_type_id: 'svc-respite',
         service_type_name: 'Respite Care',
-        visit_type: 'REGULAR',
+        visit_type: 'HOME_CARE',
         scheduled_date: '2026-10-20',
         scheduled_start_time: '14:00:00',
         scheduled_end_time: '16:00:00',
@@ -1119,7 +1119,7 @@ describe('Visit Routes', () => {
         duration: 120,
         caregiverId: null,
         assignedCaregiverId: null,
-        visitType: 'REGULAR',
+        visitType: 'HOME_CARE',
         notes: 'Unassigning caregiver',
       };
 
@@ -1131,7 +1131,7 @@ describe('Visit Routes', () => {
         assignment_method: 'MANUAL',
         service_type_id: 'svc-respite',
         service_type_name: 'Respite Care',
-        visit_type: 'REGULAR',
+        visit_type: 'HOME_CARE',
         scheduled_date: '2026-10-20',
         scheduled_start_time: '14:00:00',
         scheduled_end_time: '16:00:00',
@@ -1411,6 +1411,102 @@ describe('Visit Routes', () => {
         })
       );
     });
+
+    it.each(['REGULAR', 'INITIAL', 'SUPERVISION', 'ASSESSMENT'])(
+      'should return 400 when PUT /:id receives legacy visitType %s',
+      async (legacyVisitType) => {
+        vi.mocked(mockDb.query).mockResolvedValueOnce({
+          rows: [{
+            id: validVisitId,
+            organization_id: validOrgId,
+            status: 'SCHEDULED',
+            actual_start_time: null,
+            scheduled_date: '2026-10-25',
+            scheduled_start_time: '10:00',
+          }],
+        } as any);
+
+        mockRequest.body = { visitType: legacyVisitType };
+
+        const router = createVisitRouter(mockDb);
+        const handler = router.stack.find(
+          (layer: any) => layer.route?.path === '/:id' && layer.route?.methods?.put
+        )?.route?.stack[0]?.handle;
+
+        if (!handler) throw new Error('Handler not found');
+
+        await handler(mockRequest as Request, mockResponse as Response, nextMock);
+
+        expect(statusMock).toHaveBeenCalledWith(400);
+        expect(jsonMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            success: false,
+            error: expect.stringContaining('Invalid visitType'),
+          })
+        );
+      }
+    );
+
+    it.each(['HOME_CARE', 'MED_CHECK', 'NURSING', 'CARE_MANAGEMENT', 'CONCIERGE'])(
+      'should accept canonical visitType %s on PUT /:id',
+      async (canonicalVisitType) => {
+        vi.mocked(mockDb.query)
+          .mockResolvedValueOnce({
+            rows: [{
+              id: validVisitId,
+              organization_id: validOrgId,
+              client_id: '550e8400-e29b-41d4-a716-446655440099',
+              assigned_caregiver_id: null,
+              assignment_method: 'MANUAL',
+              service_type_id: 'svc-respite',
+              service_type_name: 'Personal Care',
+              visit_type: 'HOME_CARE',
+              scheduled_date: '2026-10-25',
+              scheduled_start_time: '10:00',
+              scheduled_end_time: '12:00',
+              scheduled_duration: 120,
+              status: 'SCHEDULED',
+              actual_start_time: null,
+              internal_notes: null,
+              client_instructions: null,
+            }],
+          } as any)
+          .mockResolvedValueOnce({
+            rows: [{
+              id: validVisitId,
+              organization_id: validOrgId,
+              visit_type: canonicalVisitType,
+              scheduled_date: '2026-10-25',
+              scheduled_start_time: '10:00',
+              scheduled_end_time: '12:00',
+              scheduled_duration: 120,
+              status: 'SCHEDULED',
+            }],
+          } as any)
+          .mockResolvedValueOnce({ rows: [] } as any);
+
+        mockRequest.body = { visitType: canonicalVisitType };
+
+        const router = createVisitRouter(mockDb);
+        const handler = router.stack.find(
+          (layer: any) => layer.route?.path === '/:id' && layer.route?.methods?.put
+        )?.route?.stack[0]?.handle;
+
+        if (!handler) throw new Error('Handler not found');
+
+        await handler(mockRequest as Request, mockResponse as Response, nextMock);
+
+        expect(statusMock).not.toHaveBeenCalledWith(400);
+        expect(jsonMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            success: true,
+            data: expect.objectContaining({
+              visit_type: canonicalVisitType,
+            }),
+          })
+        );
+      }
+    );
   });
 
   describe('POST / (Create Visit)', () => {
@@ -1420,7 +1516,7 @@ describe('Visit Routes', () => {
           clientId: 'c1234567-0000-0000-0000-000000000001',
           serviceTypeId: 'personal-care',
           serviceTypeName: 'Personal Care / Companionship',
-          visitType: 'REGULAR',
+          visitType: 'HOME_CARE',
           scheduledDate: '2026-10-25',
           scheduledStartTime: '09:00',
           scheduledEndTime: '11:00',
@@ -1606,6 +1702,142 @@ describe('Visit Routes', () => {
         })
       );
     });
+
+    it('should default omitted visitType to HOME_CARE on POST /', async () => {
+      const mockReq = {
+        body: {
+          clientId: 'c1234567-0000-0000-0000-000000000001',
+          serviceTypeId: 'personal-care',
+          scheduledDate: '2026-10-25',
+          scheduledStartTime: '09:00',
+          scheduledEndTime: '11:00',
+        },
+        user: {
+          userId: '00000000-0000-0000-0000-000000000001',
+          organizationId: '00000000-0000-0000-0000-000000000001',
+          branchIds: ['00000000-0000-0000-0000-000000000002'],
+          roles: ['COORDINATOR'],
+          permissions: ['visits:write'],
+        },
+      } as unknown as Request;
+
+      vi.mocked(mockDb.query)
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'c1234567-0000-0000-0000-000000000001',
+              organization_id: '00000000-0000-0000-0000-000000000001',
+              branch_id: '00000000-0000-0000-0000-000000000002',
+              primary_address: { street: '100 Main St', city: 'Austin', state: 'TX', zipCode: '78701' },
+              timezone: 'America/Chicago',
+            },
+          ],
+        } as any)
+        .mockResolvedValueOnce({ rows: [{ count: '5' }] } as any)
+        .mockResolvedValueOnce({
+          rows: [{ id: 'v-default', visit_type: 'HOME_CARE', status: 'UNASSIGNED' }],
+        } as any);
+
+      const router = createVisitRouter(mockDb);
+      const handler = router.stack.find(
+        (layer: any) => layer.route?.path === '/' && layer.route?.methods?.post
+      )?.route?.stack[0]?.handle;
+
+      await handler!(mockReq, mockResponse as Response, nextMock);
+
+      expect(statusMock).toHaveBeenCalledWith(201);
+      const insertCall = vi.mocked(mockDb.query).mock.calls[2];
+      expect(insertCall?.[1]?.[5]).toBe('HOME_CARE');
+    });
+
+    it.each(['REGULAR', 'INITIAL', 'SUPERVISION', 'ASSESSMENT'])(
+      'should return 400 when POST / receives legacy visitType %s',
+      async (legacyVisitType) => {
+        const mockReq = {
+          body: {
+            clientId: 'c1234567-0000-0000-0000-000000000001',
+            serviceTypeId: 'personal-care',
+            visitType: legacyVisitType,
+            scheduledDate: '2026-10-25',
+            scheduledStartTime: '09:00',
+            scheduledEndTime: '11:00',
+          },
+          user: {
+            userId: '00000000-0000-0000-0000-000000000001',
+            organizationId: '00000000-0000-0000-0000-000000000001',
+            branchIds: ['00000000-0000-0000-0000-000000000002'],
+            roles: ['COORDINATOR'],
+            permissions: ['visits:write'],
+          },
+        } as unknown as Request;
+
+        const router = createVisitRouter(mockDb);
+        const handler = router.stack.find(
+          (layer: any) => layer.route?.path === '/' && layer.route?.methods?.post
+        )?.route?.stack[0]?.handle;
+
+        await handler!(mockReq, mockResponse as Response, nextMock);
+
+        expect(statusMock).toHaveBeenCalledWith(400);
+        expect(jsonMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            success: false,
+            error: expect.stringContaining('Invalid visitType'),
+          })
+        );
+      }
+    );
+
+    it.each(['HOME_CARE', 'MED_CHECK', 'NURSING', 'CARE_MANAGEMENT', 'CONCIERGE'])(
+      'should accept canonical visitType %s on POST /',
+      async (canonicalVisitType) => {
+        const mockReq = {
+          body: {
+            clientId: 'c1234567-0000-0000-0000-000000000001',
+            serviceTypeId: 'personal-care',
+            visitType: canonicalVisitType,
+            scheduledDate: '2026-10-25',
+            scheduledStartTime: '09:00',
+            scheduledEndTime: '11:00',
+          },
+          user: {
+            userId: '00000000-0000-0000-0000-000000000001',
+            organizationId: '00000000-0000-0000-0000-000000000001',
+            branchIds: ['00000000-0000-0000-0000-000000000002'],
+            roles: ['COORDINATOR'],
+            permissions: ['visits:write'],
+          },
+        } as unknown as Request;
+
+        vi.mocked(mockDb.query)
+          .mockResolvedValueOnce({
+            rows: [
+              {
+                id: 'c1234567-0000-0000-0000-000000000001',
+                organization_id: '00000000-0000-0000-0000-000000000001',
+                branch_id: '00000000-0000-0000-0000-000000000002',
+                primary_address: { street: '100 Main St', city: 'Austin', state: 'TX', zipCode: '78701' },
+                timezone: 'America/Chicago',
+              },
+            ],
+          } as any)
+          .mockResolvedValueOnce({ rows: [{ count: '5' }] } as any)
+          .mockResolvedValueOnce({
+            rows: [{ id: 'v-canon', visit_type: canonicalVisitType, status: 'UNASSIGNED' }],
+          } as any);
+
+        const router = createVisitRouter(mockDb);
+        const handler = router.stack.find(
+          (layer: any) => layer.route?.path === '/' && layer.route?.methods?.post
+        )?.route?.stack[0]?.handle;
+
+        await handler!(mockReq, mockResponse as Response, nextMock);
+
+        expect(statusMock).toHaveBeenCalledWith(201);
+        const insertCall = vi.mocked(mockDb.query).mock.calls[2];
+        expect(insertCall?.[1]?.[5]).toBe(canonicalVisitType);
+      }
+    );
   });
 
   describe('PUT /:id', () => {
@@ -1621,7 +1853,7 @@ describe('Visit Routes', () => {
         scheduled_start_time: '09:00',
         scheduled_end_time: '11:00',
         scheduled_duration: 120,
-        visit_type: 'REGULAR',
+        visit_type: 'HOME_CARE',
         status: 'SCHEDULED',
         assigned_caregiver_id: null,
         internal_notes: 'old note',
@@ -1643,7 +1875,7 @@ describe('Visit Routes', () => {
         scheduledStartTime: '09:00',
         scheduledEndTime: '11:00',
         scheduledDuration: 120,
-        visitType: 'REGULAR',
+        visitType: 'HOME_CARE',
         status: 'SCHEDULED',
         assignedCaregiverId: null,
         internalNotes: 'updated note',

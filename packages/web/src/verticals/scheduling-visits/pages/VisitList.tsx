@@ -136,7 +136,7 @@ export const VisitList: React.FC = () => {
 
   const location = useLocation();
   const navigate = useNavigate();
-  const handleOpenCreateModal = (type: VisitType = 'REGULAR') => {
+  const handleOpenCreateModal = (type: VisitType = 'HOME_CARE') => {
     setIsDropdownOpen(false);
     const returnTo = location.pathname.startsWith('/scheduling') ? '/scheduling' : '/visits';
     Promise.resolve(navigate(`/visits/new?visitType=${encodeURIComponent(type)}&returnTo=${encodeURIComponent(returnTo)}`)).catch(() => {});
@@ -391,7 +391,7 @@ export const VisitList: React.FC = () => {
               <Button
                 variant="default"
                 size="sm"
-                onClick={() => handleOpenCreateModal('REGULAR')}
+                onClick={() => handleOpenCreateModal('HOME_CARE')}
                 className="rounded-r-none"
               >
                 <Plus className="h-4 w-4 mr-2" />

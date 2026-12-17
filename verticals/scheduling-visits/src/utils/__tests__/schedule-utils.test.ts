@@ -102,10 +102,20 @@ describe('Schedule Utils', () => {
   });
 
   describe('getVisitTypeDisplay', () => {
-    it('should return display info for visit type', () => {
-      const display = getVisitTypeDisplay('REGULAR');
-      expect(display.label).toBe('Home Care Visit');
-      expect(typeof display.description).toBe('string');
+    it('should return display info for all 5 canonical visit types', () => {
+      const expected: Array<[string, string]> = [
+        ['HOME_CARE', 'Home Care Visit'],
+        ['MED_CHECK', 'Med Check'],
+        ['NURSING', 'Nurse Visit'],
+        ['CARE_MANAGEMENT', 'Care Management'],
+        ['CONCIERGE', 'Concierge Visit'],
+      ];
+
+      for (const [type, label] of expected) {
+        const display = getVisitTypeDisplay(type as Parameters<typeof getVisitTypeDisplay>[0]);
+        expect(display.label).toBe(label);
+        expect(typeof display.description).toBe('string');
+      }
     });
   });
 
