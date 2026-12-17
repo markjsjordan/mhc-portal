@@ -568,3 +568,267 @@ describe('Settings - Team Members Header Layout (wdvf3adaue)', () => {
     expect(await screen.findByRole('heading', { name: 'Preferences' })).toBeInTheDocument();
   });
 });
+
+describe('Settings - No-Role Team Member Handling (wdvf3aenay)', () => {
+  let queryClient: QueryClient;
+
+  const mockTeamMembers = [
+    {
+      id: 'user-admin-1',
+      firstName: 'Admin',
+      lastName: 'User',
+      email: 'admin@folkcare.example',
+      roles: ['ORG_ADMIN'],
+      status: 'ACTIVE',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'user-no-role',
+      firstName: 'Sam',
+      lastName: 'Taylor',
+      email: 'sam.taylor@folkcare.example',
+      roles: [],
+      status: 'ACTIVE',
+      createdAt: '2026-01-02T00:00:00.000Z',
+    },
+    {
+      id: 'user-nurse-rn',
+      firstName: 'Pat',
+      lastName: 'Morgan',
+      email: 'pat.morgan@folkcare.example',
+      roles: ['NURSE_RN'],
+      status: 'ACTIVE',
+      createdAt: '2026-01-04T00:00:00.000Z',
+    },
+    {
+      id: 'user-family-1',
+      firstName: 'Casey',
+      lastName: 'Rivera',
+      email: 'casey.rivera@folkcare.example',
+      roles: ['FAMILY'],
+      status: 'ACTIVE',
+      createdAt: '2026-01-05T00:00:00.000Z',
+    },
+  ];
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    });
+
+    mockApiClient.get.mockReset();
+    mockApiClient.post.mockReset();
+    mockApiClient.put.mockReset();
+    mockApiClient.delete.mockReset();
+
+    mockApiClient.get.mockImplementation(async (url: string) => {
+      if (url === '/api/users/profile') {
+        return {
+          success: true,
+          data: {
+            id: 'user-admin-1',
+            firstName: 'Admin',
+            lastName: 'User',
+            email: 'admin@folkcare.example',
+            organizationId: 'org-123',
+            roles: ['ORG_ADMIN'],
+          },
+        };
+      }
+      if (url === '/api/organizations/org-123/users') {
+        return {
+          success: true,
+          data: mockTeamMembers,
+        };
+      }
+      if (url === '/api/organizations/org-123/invitations') {
+        return {
+          success: true,
+          data: [],
+        };
+      }
+      return { success: true, data: [] };
+    });
+  });
+
+  afterEach(() => {
+    queryClient.clear();
+  });
+
+  const renderTeamSettings = () =>
+    render(
+      <MemoryRouter initialEntries={['/settings/team']}>
+        <QueryClientProvider client={queryClient}>
+          <Settings initialTab="team" />
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+
+  it('displays "No role assigned" for roles: [], never "Scheduler", and formats NURSE_RN badge', async () => {
+    renderTeamSettings();
+
+    const samName = await screen.findByText('Sam Taylor');
+    const samRow = samName.closest('.divide-y > div');
+    expect(samRow).not.toBeNull();
+    expect(samRow).toHaveTextContent('No role assigned');
+    expect(samRow).not.toHaveTextContent('Scheduler');
+
+    const patName = screen.getByText('Pat Morgan');
+    const patRow = patName.closest('.divide-y > div');
+    expect(patRow).not.toBeNull();
+    expect(patRow).toHaveTextContent('Registered Nurse (RN)');
+    expect(patRow).not.toHaveTextContent('NURSE_RN');
+
+    expect(screen.queryByText('Scheduler')).toBeNull();
+  });
+
+  it('handles missing/undefined roles defensively without crashing or falling back to "Scheduler"', async () => {
+    mockApiClient.get.mockImplementation(async (url: string) => {
+      if (url === '/api/users/profile') {
+        return {
+          success: true,
+          data: {
+            id: 'user-admin-1',
+            firstName: 'Admin',
+            lastName: 'User',
+            email: 'admin@folkcare.example',
+            organizationId: 'org-123',
+            roles: ['ORG_ADMIN'],
+          },
+        };
+      }
+      if (url === '/api/organizations/org-123/users') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'user-missing-roles',
+              firstName: 'Alex',
+              lastName: 'Kim',
+              email: 'alex.kim@folkcare.example',
+              roles: undefined as unknown as string[],
+              status: 'ACTIVE',
+              createdAt: '2026-01-03T00:00:00.000Z',
+            },
+          ],
+        };
+      }
+      return { success: true, data: [] };
+    });
+
+    renderTeamSettings();
+
+    const alexName = await screen.findByText('Alex Kim');
+    const alexRow = alexName.closest('.divide-y > div');
+    expect(alexRow).not.toBeNull();
+    expect(alexRow).toHaveTextContent('No role assigned');
+    expect(alexRow).not.toHaveTextContent('Scheduler');
+  });
+
+  it('keeps Role at "" for roles: [] in EditMemberModal, blocks save with "Please select a role", and submits chosen role once selected', async () => {
+    mockApiClient.put.mockResolvedValueOnce({
+      success: true,
+      data: {
+        id: 'user-no-role',
+        firstName: 'Samuel',
+        lastName: 'Taylor',
+        email: 'sam.taylor@folkcare.example',
+        roles: ['COORDINATOR'],
+        status: 'ACTIVE',
+      },
+    });
+
+    renderTeamSettings();
+
+    await screen.findByText('Sam Taylor');
+    fireEvent.click(screen.getByRole('button', { name: /Edit Sam Taylor/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Edit Team Member' })).toBeInTheDocument();
+
+    const roleSelect = screen.getByLabelText(/Role/i) as HTMLSelectElement;
+    expect(roleSelect).toHaveValue('');
+    expect(roleSelect.value).not.toBe('SCHEDULER');
+    expect(screen.getByRole('option', { name: 'Select a role...' })).toHaveValue('');
+
+    const statusNotice = screen.getByRole('status');
+    expect(statusNotice).toHaveTextContent(/No role assigned/i);
+
+    // Simulate admin editing profile name without touching Role
+    fireEvent.change(screen.getByLabelText(/First Name/i), { target: { value: 'Samuel' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Please select a role');
+    expect(mockApiClient.put).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Edit Team Member' })).toBeInTheDocument();
+
+    // Choose an explicit role and save
+    fireEvent.change(roleSelect, { target: { value: 'COORDINATOR' } });
+    expect(roleSelect).toHaveValue('COORDINATOR');
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+
+    await waitFor(() => {
+      expect(mockApiClient.put).toHaveBeenCalledWith(
+        '/api/organizations/org-123/users/user-no-role',
+        {
+          firstName: 'Samuel',
+          lastName: 'Taylor',
+          email: 'sam.taylor@folkcare.example',
+          roles: ['COORDINATOR'],
+        }
+      );
+    });
+  });
+
+  it('keeps Role at "" for uneditable roles: ["FAMILY"] without falling back to SCHEDULER and requires explicit role selection', async () => {
+    mockApiClient.put.mockResolvedValueOnce({
+      success: true,
+      data: {
+        id: 'user-family-1',
+        firstName: 'Casey',
+        lastName: 'Rivera',
+        email: 'casey.rivera@folkcare.example',
+        roles: ['CAREGIVER'],
+        status: 'ACTIVE',
+      },
+    });
+
+    renderTeamSettings();
+
+    await screen.findByText('Casey Rivera');
+    fireEvent.click(screen.getByRole('button', { name: /Edit Casey Rivera/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Edit Team Member' })).toBeInTheDocument();
+
+    const roleSelect = screen.getByLabelText(/Role/i) as HTMLSelectElement;
+    expect(roleSelect).toHaveValue('');
+    expect(roleSelect.value).not.toBe('SCHEDULER');
+
+    const statusNotice = screen.getByRole('status');
+    expect(statusNotice).toHaveTextContent(/Current role cannot be assigned in Team Settings/i);
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Please select a role');
+    expect(mockApiClient.put).not.toHaveBeenCalled();
+
+    fireEvent.change(roleSelect, { target: { value: 'CAREGIVER' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+
+    await waitFor(() => {
+      expect(mockApiClient.put).toHaveBeenCalledWith(
+        '/api/organizations/org-123/users/user-family-1',
+        {
+          firstName: 'Casey',
+          lastName: 'Rivera',
+          email: 'casey.rivera@folkcare.example',
+          roles: ['CAREGIVER'],
+        }
+      );
+    });
+  });
+});

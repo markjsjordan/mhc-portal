@@ -571,31 +571,40 @@ const inviteSchema = z.object({
 
 type InviteFormData = z.infer<typeof inviteSchema>;
 
+const VALID_EDIT_ROLES = ['ORG_ADMIN', 'BRANCH_ADMIN', 'COORDINATOR', 'CAREGIVER', 'BILLING', 'SCHEDULER', 'NURSE_RN'] as const;
+type ValidEditRole = (typeof VALID_EDIT_ROLES)[number];
+
 const editMemberSchema = z.object({
   firstName: z.string().min(1, 'First name is required'),
   lastName: z.string().min(1, 'Last name is required'),
   email: z.email('Please enter a valid email address'),
-  role: z.enum(['ORG_ADMIN', 'BRANCH_ADMIN', 'COORDINATOR', 'CAREGIVER', 'BILLING', 'SCHEDULER', 'NURSE_RN']),
+  role: z.string().pipe(
+    z.enum(VALID_EDIT_ROLES, {
+      message: 'Please select a role',
+    })
+  ),
 });
 
-type EditMemberFormData = z.infer<typeof editMemberSchema>;
+type EditMemberFormInput = z.input<typeof editMemberSchema>;
+type EditMemberFormData = z.output<typeof editMemberSchema>;
 
-const VALID_EDIT_ROLES = ['ORG_ADMIN', 'BRANCH_ADMIN', 'COORDINATOR', 'CAREGIVER', 'BILLING', 'SCHEDULER', 'NURSE_RN'] as const;
-
-function resolveMemberRole(roles?: string[]): EditMemberFormData['role'] {
-  const role = roles?.[0];
-  if (role && (VALID_EDIT_ROLES as readonly string[]).includes(role)) {
-    return role as EditMemberFormData['role'];
+function resolveMemberRole(roles?: string[]): ValidEditRole | '' {
+  for (const role of roles ?? []) {
+    const matchedRole = VALID_EDIT_ROLES.find((validRole) => validRole === role);
+    if (matchedRole) {
+      return matchedRole;
+    }
+    if (role === 'SUPER_ADMIN' || role === 'ADMIN') {
+      return 'ORG_ADMIN';
+    }
   }
-  if (role === 'SUPER_ADMIN' || role === 'ADMIN') {
-    return 'ORG_ADMIN';
-  }
-  // FAMILY/CLIENT are derived from portal links and cannot be assigned here
-  return 'SCHEDULER';
+  // FAMILY/CLIENT and unassigned users must explicitly choose an editable role
+  return '';
 }
 
 const getRoleLabel = (role: string): string => {
   const roleLabels: Record<string, string> = {
+    SUPER_ADMIN: 'Super Administrator',
     ORG_ADMIN: 'Organization Administrator',
     BRANCH_ADMIN: 'Branch Administrator',
     ADMIN: 'Administrator',
@@ -604,6 +613,15 @@ const getRoleLabel = (role: string): string => {
     BILLING: 'Billing Specialist',
     BILLING_SPECIALIST: 'Billing Specialist',
     SCHEDULER: 'Scheduler',
+    NURSE_RN: 'Registered Nurse (RN)',
+    NURSE_LPN: 'Licensed Practical Nurse (LPN)',
+    NURSE: 'Nurse',
+    CLINICAL: 'Clinical Staff',
+    FAMILY: 'Family Member',
+    CLIENT: 'Client',
+    HR: 'Human Resources',
+    AUDITOR: 'Auditor',
+    READ_ONLY: 'Read-Only User',
   };
   return roleLabels[role] ?? role;
 };
@@ -625,18 +643,31 @@ function EditMemberModal({
   isLoading,
   error,
 }: EditMemberModalProps) {
+  const memberRoles = Array.isArray(member.roles)
+    ? member.roles.filter((role) => Boolean(role))
+    : [];
+  const hasNoRole = memberRoles.length === 0;
+  const resolvedRole = resolveMemberRole(memberRoles);
+
+  let roleNotice: string | null = null;
+  if (hasNoRole) {
+    roleNotice = 'No role assigned. Please select a role before saving changes.';
+  } else if (resolvedRole === '') {
+    roleNotice = 'Current role cannot be assigned in Team Settings. Please select a role before saving changes.';
+  }
+
   const {
     register,
     handleSubmit,
     formState: { errors },
     reset,
-  } = useForm<EditMemberFormData>({
+  } = useForm<EditMemberFormInput, unknown, EditMemberFormData>({
     resolver: zodResolver(editMemberSchema),
     defaultValues: {
       firstName: member.firstName,
       lastName: member.lastName,
       email: member.email,
-      role: resolveMemberRole(member.roles),
+      role: resolvedRole,
     },
   });
 
@@ -646,9 +677,9 @@ function EditMemberModal({
       firstName: member.firstName,
       lastName: member.lastName,
       email: member.email,
-      role: resolveMemberRole(member.roles),
+      role: resolvedRole,
     });
-  }, [member.id, member.roles, member.firstName, member.lastName, member.email, reset]);
+  }, [member.id, resolvedRole, member.firstName, member.lastName, member.email, reset]);
 
   if (!isOpen) return null;
 
@@ -685,6 +716,15 @@ function EditMemberModal({
               </div>
             )}
 
+            {roleNotice && (
+              <div
+                role="status"
+                className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded text-sm text-amber-800"
+              >
+                {roleNotice}
+              </div>
+            )}
+
             <form onSubmit={(e) => { void handleSubmit(onSubmit)(e); }} className="space-y-4 text-gray-900">
               <div className="grid grid-cols-2 gap-4">
                 <FormField
@@ -718,6 +758,7 @@ function EditMemberModal({
                 type="select"
                 register={register}
                 errors={errors}
+                placeholder="Select a role..."
                 options={[
                   { value: 'NURSE_RN', label: 'Registered Nurse (RN)' },
                   { value: 'COORDINATOR', label: 'Care Coordinator' },
@@ -770,73 +811,85 @@ const TeamMemberList: React.FC<{
   if (teamMembers && teamMembers.length > 0) {
     return (
       <div className="divide-y divide-gray-200">
-        {teamMembers.map((member) => (
-          <div
-            key={member.id}
-            className="py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-4"
-          >
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="h-10 w-10 shrink-0 rounded-full bg-primary-100 flex items-center justify-center">
-                <span className="text-primary-700 font-medium">
-                  {member.firstName[0]}{member.lastName[0]}
-                </span>
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-gray-900 truncate">
-                  {member.firstName} {member.lastName}
-                </p>
-                <p className="text-sm text-gray-500 truncate">{member.email}</p>
-              </div>
-            </div>
-            <div className="flex items-center justify-between md:justify-end gap-3 md:gap-4 w-full md:w-auto">
-              <div className="flex flex-wrap items-center gap-2 md:gap-4">
-                <div className="flex flex-wrap gap-1">
-                  {member.roles.map((role) => (
-                    <span
-                      key={role}
-                      className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary-100 text-primary-800"
-                    >
-                      {getRoleLabel(role)}
-                    </span>
-                  ))}
-                  {member.linkedCaregiverId && (
-                    <Link
-                      to={`/caregivers/${member.linkedCaregiverId}`}
-                      className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 hover:bg-blue-200"
-                    >
-                      Caregiver profile
-                    </Link>
-                  )}
-                  {typeof member.linkedFamilyClientCount === 'number' && member.linkedFamilyClientCount > 0 && (
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">
-                      Family access ({member.linkedFamilyClientCount})
-                    </span>
-                  )}
+        {teamMembers.map((member) => {
+          const memberRoles = Array.isArray(member.roles)
+            ? member.roles.filter((role) => Boolean(role))
+            : [];
+
+          return (
+            <div
+              key={member.id}
+              className="py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-4"
+            >
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="h-10 w-10 shrink-0 rounded-full bg-primary-100 flex items-center justify-center">
+                  <span className="text-primary-700 font-medium">
+                    {member.firstName[0]}{member.lastName[0]}
+                  </span>
                 </div>
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                    member.status === 'ACTIVE'
-                      ? 'bg-green-100 text-green-800'
-                      : 'bg-gray-100 text-gray-800'
-                  }`}
-                >
-                  {member.status}
-                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-gray-900 truncate">
+                    {member.firstName} {member.lastName}
+                  </p>
+                  <p className="text-sm text-gray-500 truncate">{member.email}</p>
+                </div>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="text-muted-foreground hover:text-primary shrink-0"
-                onClick={() => onEditMember(member)}
-                title="Edit member"
-                aria-label={`Edit ${member.firstName} ${member.lastName}`}
-              >
-                <Pencil className="h-4 w-4" />
-              </Button>
+              <div className="flex items-center justify-between md:justify-end gap-3 md:gap-4 w-full md:w-auto">
+                <div className="flex flex-wrap items-center gap-2 md:gap-4">
+                  <div className="flex flex-wrap gap-1">
+                    {memberRoles.length > 0 ? (
+                      memberRoles.map((role) => (
+                        <span
+                          key={role}
+                          className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary-100 text-primary-800"
+                        >
+                          {getRoleLabel(role)}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                        No role assigned
+                      </span>
+                    )}
+                    {member.linkedCaregiverId && (
+                      <Link
+                        to={`/caregivers/${member.linkedCaregiverId}`}
+                        className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 hover:bg-blue-200"
+                      >
+                        Caregiver profile
+                      </Link>
+                    )}
+                    {typeof member.linkedFamilyClientCount === 'number' && member.linkedFamilyClientCount > 0 && (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">
+                        Family access ({member.linkedFamilyClientCount})
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                      member.status === 'ACTIVE'
+                        ? 'bg-green-100 text-green-800'
+                        : 'bg-gray-100 text-gray-800'
+                    }`}
+                  >
+                    {member.status}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground hover:text-primary shrink-0"
+                  onClick={() => onEditMember(member)}
+                  title="Edit member"
+                  aria-label={`Edit ${member.firstName} ${member.lastName}`}
+                >
+                  <Pencil className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     );
   }
@@ -1107,7 +1160,7 @@ function TeamSettings({ organizationId, onSuccess, onError }: TeamSettingsProps)
                       <span className="text-sm text-gray-500">{invitation.status}</span>
                     </div>
                     <div className="flex flex-wrap gap-1">
-                      {invitation.roles.map((role) => (
+                      {(Array.isArray(invitation.roles) ? invitation.roles.filter((role) => Boolean(role)) : []).map((role) => (
                         <span
                           key={role}
                           className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800"
