@@ -57,7 +57,7 @@ describe('VisitHistoryCard', () => {
             {
               id: 'visit-1',
               visitNumber: 'V2024-000123',
-              visitType: 'REGULAR',
+              visitType: 'HOME_CARE',
               serviceTypeName: 'Personal Care',
               scheduledDate: '2024-11-11',
               scheduledStartTime: '09:00',
@@ -105,7 +105,7 @@ describe('VisitHistoryCard', () => {
             {
               id: 'visit-2',
               visitNumber: 'V2024-000456',
-              visitType: 'REGULAR',
+              visitType: 'HOME_CARE',
               serviceTypeName: 'Respite Care',
               scheduledDate: '2024-11-10',
               scheduledStartTime: '14:00',
@@ -143,7 +143,7 @@ describe('VisitHistoryCard', () => {
             {
               id: 'visit-3',
               visitNumber: 'V2024-000789',
-              visitType: 'REGULAR',
+              visitType: 'HOME_CARE',
               serviceTypeName: 'Companion Care',
               scheduledDate: '2024-11-09',
               scheduledStartTime: '10:00',
@@ -213,7 +213,7 @@ describe('VisitHistoryCard', () => {
           items: Array.from({ length: 10 }, (_, i) => ({
             id: `visit-${i}`,
             visitNumber: `V2024-00${i}`,
-            visitType: 'REGULAR',
+            visitType: 'HOME_CARE',
             serviceTypeName: 'Personal Care',
             scheduledDate: '2024-11-11',
             scheduledStartTime: '09:00',
@@ -250,7 +250,7 @@ describe('VisitHistoryCard', () => {
           items: Array.from({ length: 5 }, (_, i) => ({
             id: `visit-${i}`,
             visitNumber: `V2024-00${i}`,
-            visitType: 'REGULAR',
+            visitType: 'HOME_CARE',
             serviceTypeName: 'Personal Care',
             scheduledDate: '2024-11-11',
             scheduledStartTime: '09:00',
@@ -285,7 +285,7 @@ describe('VisitHistoryCard', () => {
             {
               id: 'visit-detail-id',
               visitNumber: 'V2024-999',
-              visitType: 'REGULAR',
+              visitType: 'HOME_CARE',
               serviceTypeName: 'Personal Care',
               scheduledDate: '2024-11-11',
               scheduledStartTime: '09:00',

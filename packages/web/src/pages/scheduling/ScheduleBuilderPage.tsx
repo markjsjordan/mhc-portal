@@ -16,6 +16,7 @@ import {
   type HourAvailabilityStatus,
 } from '@/verticals/scheduling-visits/utils/availability-overlay.js';
 import type { Visit as ApiVisit } from '@/verticals/scheduling-visits/types';
+import { VISIT_TYPES } from '@/verticals/scheduling-visits/config/visitTypeConfig';
 import { useClients } from '@/verticals/client-demographics/hooks/useClients';
 import { calculateSupervisoryCadence } from '@/verticals/scheduling-visits/utils/supervisory-cadence';
 import { SupervisionAlertBanner } from '@/verticals/scheduling-visits/components/SupervisionAlertBanner';
@@ -190,7 +191,7 @@ export default function ScheduleBuilderPage() {
   const initialClientId = searchParams.get('clientId') ?? '';
   const initialVisitType = searchParams.get('visitType');
   const [showSupervisionModal, setShowSupervisionModal] = useState<boolean>(
-    () => initialVisitType === 'SUPERVISION'
+    () => initialVisitType === 'NURSING'
   );
   const [supervisionClientId] = useState<string>(initialClientId);
 
@@ -407,7 +408,7 @@ export default function ScheduleBuilderPage() {
       date: selectedDate,
       startTime: `${startHour}:00`,
       duration: 1,
-      visitType: 'REGULAR',
+      visitType: 'HOME_CARE',
     });
     setShowCreateModal(true);
   }, [selectedDate]);
@@ -1991,11 +1992,11 @@ function CreateAppointmentModal({
               <SelectValue placeholder="Select visit type" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="REGULAR">Home Care Visit</SelectItem>
-              <SelectItem value="INITIAL">Med Check</SelectItem>
-              <SelectItem value="SUPERVISION">Nurse Visit</SelectItem>
-              <SelectItem value="ASSESSMENT">Care Management</SelectItem>
-              <SelectItem value="CONCIERGE">Concierge Visit</SelectItem>
+              {Object.entries(VISIT_TYPES).map(([value, config]) => (
+                <SelectItem key={value} value={value}>
+                  {config.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>

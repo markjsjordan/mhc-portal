@@ -97,10 +97,10 @@ export interface VisitAddress {
 }
 
 export type VisitType =
-  | 'REGULAR'
-  | 'INITIAL'
-  | 'SUPERVISION'
-  | 'ASSESSMENT'
+  | 'HOME_CARE'
+  | 'MED_CHECK'
+  | 'NURSING'
+  | 'CARE_MANAGEMENT'
   | 'CONCIERGE';
 
 export type VisitStatus =
@@ -161,10 +161,10 @@ export const VISIT_STATUS_LABELS: Record<VisitStatus, string> = {
 };
 
 export const VISIT_TYPE_LABELS: Record<VisitType, string> = {
-  REGULAR: 'Home Care Visit',
-  INITIAL: 'Med Check',
-  SUPERVISION: 'Nurse Visit',
-  ASSESSMENT: 'Care Management',
+  HOME_CARE: 'Home Care Visit',
+  MED_CHECK: 'Med Check',
+  NURSING: 'Nurse Visit',
+  CARE_MANAGEMENT: 'Care Management',
   CONCIERGE: 'Concierge Visit',
 };
 

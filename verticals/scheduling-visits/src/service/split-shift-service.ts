@@ -236,7 +236,7 @@ export class SplitShiftService {
              split_shift_group_id, split_shift_part,
              internal_notes, created_by, created_at
            ) VALUES (
-             $1, $2, $3, $4, 'REGULAR',
+             $1, $2, $3, $4, 'HOME_CARE',
              $5, $6, $7, $8, $9, $10,
              'America/Chicago', $11, NOW(), $12, 'MANUAL',
              $13::jsonb, 'ASSIGNED', false, false, false, true,

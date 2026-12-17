@@ -326,7 +326,7 @@ export const VisitDetail: React.FC = () => {
     );
   }
 
-  const isInitialVisit = visit.visitType === 'INITIAL';
+  const isMedCheckVisit = visit.visitType === 'MED_CHECK';
   const completedCount = checklist.filter((i) => i.completed).length;
   const progressPercent = Math.round((completedCount / checklist.length) * 100);
 
@@ -414,7 +414,7 @@ export const VisitDetail: React.FC = () => {
             onClick={() => {
               Promise.resolve(
                 navigate(
-                  `/scheduling/builder?clientId=${visit.clientId}&visitType=SUPERVISION`
+                  `/scheduling/builder?clientId=${visit.clientId}&visitType=NURSING`
                 )
               ).catch(() => {});
             }}
@@ -451,7 +451,7 @@ export const VisitDetail: React.FC = () => {
           onSchedule={() => {
             Promise.resolve(
               navigate(
-                `/scheduling/builder?clientId=${visit.clientId}&visitType=SUPERVISION`
+                `/scheduling/builder?clientId=${visit.clientId}&visitType=NURSING`
               )
             ).catch(() => {});
           }}
@@ -466,7 +466,7 @@ export const VisitDetail: React.FC = () => {
               <h1 className="text-2xl font-bold text-gray-900">{clientName}</h1>
               <span
                 className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${
-                  isInitialVisit ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-blue-100 text-blue-800'
+                  isMedCheckVisit ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-blue-100 text-blue-800'
                 }`}
               >
                 {VISIT_TYPE_LABELS[visit.visitType]} Visit
@@ -483,7 +483,7 @@ export const VisitDetail: React.FC = () => {
           </div>
 
         <div className="flex items-center gap-3 flex-wrap">
-          {isInitialVisit && (
+          {isMedCheckVisit && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
               Comprehensive Nursing Assessment Required
@@ -536,8 +536,8 @@ export const VisitDetail: React.FC = () => {
         </div>
       </div>
 
-      {/* INITIAL VISIT WORKFLOW SECTION */}
-      {isInitialVisit && (
+      {/* MED CHECK WORKFLOW SECTION */}
+      {isMedCheckVisit && (
         <Card className="border-blue-200 shadow-md">
           <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
             <div>
@@ -658,7 +658,7 @@ export const VisitDetail: React.FC = () => {
               onClick={() => {
                 Promise.resolve(
                   navigate(
-                    `/scheduling/builder?clientId=${visit.clientId}&visitType=SUPERVISION`
+                    `/scheduling/builder?clientId=${visit.clientId}&visitType=NURSING`
                   )
                 ).catch(() => {});
               }}

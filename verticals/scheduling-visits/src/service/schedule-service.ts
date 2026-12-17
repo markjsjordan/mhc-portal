@@ -487,7 +487,7 @@ export class ScheduleService {
         branchId: pattern.branchId,
         clientId: pattern.clientId,
         patternId: pattern.id,
-        visitType: 'REGULAR',
+        visitType: 'HOME_CARE',
         serviceTypeId: pattern.serviceTypeId,
         serviceTypeName: pattern.serviceTypeName,
         scheduledDate: date,

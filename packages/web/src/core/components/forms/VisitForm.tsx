@@ -136,7 +136,7 @@ export const VisitForm: React.FC<VisitFormProps> = ({
   initialStartTime = '09:00',
   initialEndTime = '10:00',
   initialCaregiverId,
-  initialVisitType = 'REGULAR',
+  initialVisitType = 'HOME_CARE',
   onSubmit,
   onCancel,
   submitLabel,

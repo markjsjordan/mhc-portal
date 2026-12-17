@@ -124,8 +124,8 @@ async function seedWeekMatrixFixtures(): Promise<void> {
          created_at, created_by, updated_at, updated_by, version
        )
        VALUES
-         ($1, $2, $3, $4, 'V-EC1W-1', 'REGULAR', $5, 'Personal Care', $6, '09:00', '11:00', 120, 'America/Chicago', $7, 'ASSIGNED', $8, false, false, false, NOW(), $9, NOW(), $9, 1),
-         ($10, $2, $3, $4, 'V-EC1W-2', 'REGULAR', $5, 'Personal Care', $6, '13:00', '15:00', 120, 'America/Chicago', $7, 'ASSIGNED', $8, false, false, false, NOW(), $9, NOW(), $9, 1)
+         ($1, $2, $3, $4, 'V-EC1W-1', 'HOME_CARE', $5, 'Personal Care', $6, '09:00', '11:00', 120, 'America/Chicago', $7, 'ASSIGNED', $8, false, false, false, NOW(), $9, NOW(), $9, 1),
+         ($10, $2, $3, $4, 'V-EC1W-2', 'HOME_CARE', $5, 'Personal Care', $6, '13:00', '15:00', 120, 'America/Chicago', $7, 'ASSIGNED', $8, false, false, false, NOW(), $9, NOW(), $9, 1)
        ON CONFLICT DO NOTHING`,
       [
         VISIT_1_ID,

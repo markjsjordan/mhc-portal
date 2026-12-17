@@ -162,7 +162,7 @@ describe('/api/assignments router (E2 / wdvf3adf61)', () => {
             id: VISIT_ID,
             scheduled_start: '2026-11-30T09:00:00Z',
             scheduled_end: '2026-11-30T11:00:00Z',
-            visit_type: 'Personal Care',
+            visit_type: 'HOME_CARE',
           },
         ],
       })
@@ -239,7 +239,7 @@ describe('/api/assignments router (E2 / wdvf3adf61)', () => {
             id: VISIT_ID,
             scheduled_start: '2026-11-30T09:00:00Z',
             scheduled_end: '2026-11-30T11:00:00Z',
-            visit_type: 'Personal Care',
+            visit_type: 'HOME_CARE',
           },
         ],
       })

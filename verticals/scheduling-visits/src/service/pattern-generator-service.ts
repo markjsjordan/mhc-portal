@@ -641,7 +641,7 @@ export class RecurringVisitPatternEngine {
         updated_at, updated_by, version
       ) VALUES (
         gen_random_uuid(), $1, $2, $3, $4,
-        $5, 'REGULAR', $6, $7,
+        $5, 'HOME_CARE', $6, $7,
         $8, $9, $10,
         $11, 'America/Chicago', $12,
         $13, $14, $15, $16,

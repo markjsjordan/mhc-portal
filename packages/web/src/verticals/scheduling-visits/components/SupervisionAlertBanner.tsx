@@ -27,9 +27,9 @@ export const SupervisionAlertBanner: React.FC<SupervisionAlertBannerProps> = ({
     if (onSchedule) {
       onSchedule();
     } else if (cadence.clientId) {
-      Promise.resolve(navigate(`/scheduling/builder?clientId=${cadence.clientId}&visitType=SUPERVISION`)).catch(() => {});
+      Promise.resolve(navigate(`/scheduling/builder?clientId=${cadence.clientId}&visitType=NURSING`)).catch(() => {});
     } else {
-      Promise.resolve(navigate('/scheduling/builder?visitType=SUPERVISION')).catch(() => {});
+      Promise.resolve(navigate('/scheduling/builder?visitType=NURSING')).catch(() => {});
     }
   };
 

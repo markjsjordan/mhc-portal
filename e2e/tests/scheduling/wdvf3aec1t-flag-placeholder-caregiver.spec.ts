@@ -161,7 +161,7 @@ async function seedPlaceholderCaregiverFixtures(): Promise<void> {
          )
          VALUES (
            $1, $2, $3, $4, $5,
-           $6, 'REGULAR', $1, 'Personal Care',
+           $6, 'HOME_CARE', $1, 'Personal Care',
            $7::date, $8::time, $9::time, 60,
            $10::jsonb, 'SCHEDULED', NOW(), $11, NOW(), $11
          )

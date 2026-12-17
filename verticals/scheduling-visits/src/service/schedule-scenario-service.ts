@@ -758,7 +758,7 @@ export class ScheduleScenarioService {
              SELECT
                $1, branch_id, $2,
                'V-' || LPAD((COALESCE(MAX(SUBSTRING(visit_number FROM 3)::INT), 0) + 1)::TEXT, 6, '0'),
-               'REGULAR', service_type_id, service_type_name, $3, $4, $5,
+               'HOME_CARE', service_type_id, service_type_name, $3, $4, $5,
                EXTRACT(EPOCH FROM ($5::TIME - $4::TIME))/60,
                'America/Chicago', $6,
                CASE WHEN $6 IS NOT NULL THEN 'ASSIGNED' ELSE 'UNASSIGNED' END,

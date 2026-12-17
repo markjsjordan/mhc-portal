@@ -56,5 +56,18 @@ test.describe('wdvf3adf55: Visit Type Restriction & Enumeration Consolidation', 
     for (const deprecated of DEPRECATED_LABELS) {
       await expect(listbox.getByRole('option', { name: deprecated, exact: true })).toHaveCount(0);
     }
+
+    // Verify Create Visit page radio selector exposes canonical enum IDs (and zero legacy IDs)
+    await page.goto('/visits/new');
+    await page.waitForLoadState('networkidle');
+    const radios = page.getByRole('radio');
+    await expect(radios).toHaveCount(5);
+    const canonicalIds = ['HOME_CARE', 'MED_CHECK', 'NURSING', 'CARE_MANAGEMENT', 'CONCIERGE'];
+    for (const id of canonicalIds) {
+      await expect(page.locator(`#visit-type-${id}`)).toHaveAttribute('value', id);
+    }
+    for (const legacyId of ['REGULAR', 'INITIAL', 'SUPERVISION', 'ASSESSMENT']) {
+      await expect(page.locator(`[value="${legacyId}"]`)).toHaveCount(0);
+    }
   });
 });

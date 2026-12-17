@@ -336,7 +336,7 @@ describe('FC-SCHED-001 Integration Test Suite', () => {
         branchId: BRANCH_ID,
         clientId: CLIENT_ID,
         status: 'SCHEDULED',
-        visitType: 'REGULAR',
+        visitType: 'HOME_CARE',
         scheduledDate: FIXED_NOW,
         scheduledStartTime: '09:00:00',
         scheduledEndTime: '11:00:00',
@@ -351,7 +351,7 @@ describe('FC-SCHED-001 Integration Test Suite', () => {
       expect(response.status).toBe(200);
       expect(response.body.success).toBe(true);
       expect(response.body.data.id).toBe(VISIT_ID);
-      expect(response.body.data.visitType).toBe('REGULAR');
+      expect(response.body.data.visitType).toBe('HOME_CARE');
     });
 
     it('should return 400 for invalid visit UUID via GET /api/visits/:id', async () => {

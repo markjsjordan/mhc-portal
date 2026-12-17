@@ -118,7 +118,7 @@ async function seedDeleteVisitFixtures(): Promise<void> {
        )
        VALUES (
          $1, $2, $3, $4, $5,
-         'VIS-DQMG-001', 'REGULAR', '00000000-0000-0000-0000-000000000000', 'Personal Care',
+         'VIS-DQMG-001', 'HOME_CARE', '00000000-0000-0000-0000-000000000000', 'Personal Care',
          '2026-12-10', '10:00', '12:00', 120,
          $6::jsonb, 'SCHEDULED', NULL, NOW(), $7, NOW(), $7, 1
        )

@@ -9,10 +9,10 @@ import {
 import type { VisitType } from '../../types';
 
 const TARGET_VISIT_TYPES: VisitType[] = [
-  'REGULAR',
-  'INITIAL',
-  'SUPERVISION',
-  'ASSESSMENT',
+  'HOME_CARE',
+  'MED_CHECK',
+  'NURSING',
+  'CARE_MANAGEMENT',
   'CONCIERGE',
 ];
 
@@ -22,6 +22,10 @@ const DEPRECATED_VISIT_TYPES = [
   'EMERGENCY',
   'MAKEUP',
   'ONGOING_SUPPORT',
+  'REGULAR',
+  'INITIAL',
+  'SUPERVISION',
+  'ASSESSMENT',
 ];
 
 describe('visitTypeConfig', () => {
@@ -32,10 +36,10 @@ describe('visitTypeConfig', () => {
     });
 
     test('maps internal IDs to required display labels', () => {
-      expect(VISIT_TYPES.REGULAR.label).toBe('Home Care Visit');
-      expect(VISIT_TYPES.INITIAL.label).toBe('Med Check');
-      expect(VISIT_TYPES.SUPERVISION.label).toBe('Nurse Visit');
-      expect(VISIT_TYPES.ASSESSMENT.label).toBe('Care Management');
+      expect(VISIT_TYPES.HOME_CARE.label).toBe('Home Care Visit');
+      expect(VISIT_TYPES.MED_CHECK.label).toBe('Med Check');
+      expect(VISIT_TYPES.NURSING.label).toBe('Nurse Visit');
+      expect(VISIT_TYPES.CARE_MANAGEMENT.label).toBe('Care Management');
       expect(VISIT_TYPES.CONCIERGE.label).toBe('Concierge Visit');
     });
 
@@ -95,27 +99,27 @@ describe('visitTypeConfig', () => {
 
   describe('getVisitTypeConfig', () => {
     test('returns correct config for valid visit type', () => {
-      const config = getVisitTypeConfig('REGULAR');
-      expect(config.type).toBe('REGULAR');
+      const config = getVisitTypeConfig('HOME_CARE');
+      expect(config.type).toBe('HOME_CARE');
       expect(config.label).toBe('Home Care Visit');
     });
 
     test('is case-insensitive', () => {
-      const config1 = getVisitTypeConfig('regular');
-      const config2 = getVisitTypeConfig('REGULAR');
+      const config1 = getVisitTypeConfig('home_care');
+      const config2 = getVisitTypeConfig('HOME_CARE');
       expect(config1).toEqual(config2);
     });
 
-    test('returns REGULAR as fallback for invalid or deprecated types', () => {
-      expect(getVisitTypeConfig('INVALID_TYPE').type).toBe('REGULAR');
+    test('returns HOME_CARE as fallback for invalid or deprecated types', () => {
+      expect(getVisitTypeConfig('INVALID_TYPE').type).toBe('HOME_CARE');
       DEPRECATED_VISIT_TYPES.forEach(dep => {
-        expect(getVisitTypeConfig(dep).type).toBe('REGULAR');
+        expect(getVisitTypeConfig(dep).type).toBe('HOME_CARE');
       });
     });
 
     test('handles empty string gracefully', () => {
       const config = getVisitTypeConfig('');
-      expect(config.type).toBe('REGULAR');
+      expect(config.type).toBe('HOME_CARE');
     });
 
     test('returns config for all 5 target visit types', () => {
@@ -144,14 +148,14 @@ describe('visitTypeConfig', () => {
   describe('getNurseRequiredVisitTypes', () => {
     test('returns types requiring RN certification', () => {
       const nurseTypes = getNurseRequiredVisitTypes();
-      expect(nurseTypes).toContain('INITIAL');
-      expect(nurseTypes).toContain('ASSESSMENT');
-      expect(nurseTypes).toContain('SUPERVISION');
+      expect(nurseTypes).toContain('MED_CHECK');
+      expect(nurseTypes).toContain('CARE_MANAGEMENT');
+      expect(nurseTypes).toContain('NURSING');
     });
 
     test('does not include non-nurse types', () => {
       const nurseTypes = getNurseRequiredVisitTypes();
-      expect(nurseTypes).not.toContain('REGULAR');
+      expect(nurseTypes).not.toContain('HOME_CARE');
       expect(nurseTypes).not.toContain('CONCIERGE');
     });
 
@@ -182,33 +186,33 @@ describe('visitTypeConfig', () => {
     });
 
     test('is case-insensitive for string inputs', () => {
-      expect(isValidVisitType('regular')).toBe(true);
-      expect(isValidVisitType('REGULAR')).toBe(true);
-      expect(isValidVisitType('Regular')).toBe(true);
+      expect(isValidVisitType('home_care')).toBe(true);
+      expect(isValidVisitType('HOME_CARE')).toBe(true);
+      expect(isValidVisitType('Home_Care')).toBe(true);
     });
   });
 
   describe('visit type care levels', () => {
     test('matches spec care levels for all 5 types', () => {
-      expect(VISIT_TYPES.REGULAR.careLevel).toBe('STANDARD');
-      expect(VISIT_TYPES.INITIAL.careLevel).toBe('HIGH');
-      expect(VISIT_TYPES.SUPERVISION.careLevel).toBe('MEDIUM_HIGH');
-      expect(VISIT_TYPES.ASSESSMENT.careLevel).toBe('MEDIUM_HIGH');
+      expect(VISIT_TYPES.HOME_CARE.careLevel).toBe('STANDARD');
+      expect(VISIT_TYPES.MED_CHECK.careLevel).toBe('HIGH');
+      expect(VISIT_TYPES.NURSING.careLevel).toBe('MEDIUM_HIGH');
+      expect(VISIT_TYPES.CARE_MANAGEMENT.careLevel).toBe('MEDIUM_HIGH');
       expect(VISIT_TYPES.CONCIERGE.careLevel).toBe('LOW');
     });
   });
 
   describe('visit type certifications', () => {
-    test('INITIAL requires RN or LPN', () => {
-      expect(VISIT_TYPES.INITIAL.requiredCertifications).toEqual(['RN', 'LPN']);
+    test('MED_CHECK requires RN or LPN', () => {
+      expect(VISIT_TYPES.MED_CHECK.requiredCertifications).toEqual(['RN', 'LPN']);
     });
 
-    test('SUPERVISION requires RN', () => {
-      expect(VISIT_TYPES.SUPERVISION.requiredCertifications).toEqual(['RN']);
+    test('NURSING requires RN', () => {
+      expect(VISIT_TYPES.NURSING.requiredCertifications).toEqual(['RN']);
     });
 
-    test('REGULAR and CONCIERGE require no certifications', () => {
-      expect(VISIT_TYPES.REGULAR.requiredCertifications).toEqual([]);
+    test('HOME_CARE and CONCIERGE require no certifications', () => {
+      expect(VISIT_TYPES.HOME_CARE.requiredCertifications).toEqual([]);
       expect(VISIT_TYPES.CONCIERGE.requiredCertifications).toEqual([]);
     });
   });

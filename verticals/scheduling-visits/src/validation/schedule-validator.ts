@@ -45,11 +45,11 @@ const dayOfWeekSchema = z.enum([
   'SUNDAY',
 ]);
 
-const visitTypeSchema = z.enum([
-  'REGULAR',
-  'INITIAL',
-  'SUPERVISION',
-  'ASSESSMENT',
+export const visitTypeSchema = z.enum([
+  'HOME_CARE',
+  'MED_CHECK',
+  'NURSING',
+  'CARE_MANAGEMENT',
   'CONCIERGE',
 ]);
 

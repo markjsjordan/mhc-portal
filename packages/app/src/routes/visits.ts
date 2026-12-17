@@ -33,6 +33,7 @@ import { ClientRepository } from '@folkcare/client-demographics';
 import { ComplianceCheckingService, complianceCheckRequestSchema, DocumentationQualityService, HospitalizationRiskService, VitalsAnomalyService, SentimentAnalysisService, ReportGenerationService } from '@folkcare/visit-notes';
 import { VisitDurationPredictionService } from '@folkcare/scheduling-visits';
 import { findServiceType } from './service-types.js';
+import { ALLOWED_VISIT_TYPES } from '../types/visit-api.js';
 import {
   VisitCompletionService,
   CompleteVisitSchema,
@@ -229,8 +230,8 @@ function validateVisitFormats(input: {
   if (!timeRegex.test(input.scheduledStartTime) || !timeRegex.test(input.scheduledEndTime)) {
     return 'scheduledStartTime and scheduledEndTime must be in HH:MM format (24-hour)';
   }
-  const ALLOWED_VISIT_TYPES = ['REGULAR', 'INITIAL', 'SUPERVISION', 'ASSESSMENT', 'CONCIERGE'];
-  if (input.visitType && !ALLOWED_VISIT_TYPES.includes(input.visitType)) {
+  const allowedVisitTypes: readonly string[] = ALLOWED_VISIT_TYPES;
+  if (input.visitType && !allowedVisitTypes.includes(input.visitType)) {
     return `Invalid visitType. Must be one of: ${ALLOWED_VISIT_TYPES.join(', ')}`;
   }
   return null;
@@ -983,7 +984,7 @@ export function createVisitRouter(db: Database): Router {
           clientId,
           assignedCaregiverId,
           visitNumber,
-          visitType || 'REGULAR',
+          visitType || 'HOME_CARE',
           serviceType.id,
           serviceType.name,
           scheduledDate,
@@ -1948,7 +1949,7 @@ export function createVisitRouter(db: Database): Router {
    * - scheduledEndTime: string (HH:MM or HH:MM:SS)
    * - duration / scheduledDuration: number (minutes, 15..1440)
    * - caregiverId / assignedCaregiverId: UUID or null
-   * - visitType: string (REGULAR, INITIAL, SUPERVISION, ASSESSMENT, CONCIERGE)
+   * - visitType: string (HOME_CARE, MED_CHECK, NURSING, CARE_MANAGEMENT, CONCIERGE)
    * - serviceTypeId: string
    * - serviceTypeName: string
    * - notes / internalNotes: string
@@ -2127,15 +2128,9 @@ export function createVisitRouter(db: Database): Router {
       }
 
       // Validate visitType if supplied
-      const ALLOWED_VISIT_TYPES = [
-        'REGULAR',
-        'INITIAL',
-        'SUPERVISION',
-        'ASSESSMENT',
-        'CONCIERGE',
-      ];
+      const allowedVisitTypes: readonly string[] = ALLOWED_VISIT_TYPES;
       const newVisitType = visitType !== undefined ? visitType : existingVisit.visit_type;
-      if (visitType !== undefined && !ALLOWED_VISIT_TYPES.includes(visitType)) {
+      if (visitType !== undefined && !allowedVisitTypes.includes(visitType)) {
         res.status(400).json({
           success: false,
           error: `Invalid visitType. Must be one of: ${ALLOWED_VISIT_TYPES.join(', ')}`,

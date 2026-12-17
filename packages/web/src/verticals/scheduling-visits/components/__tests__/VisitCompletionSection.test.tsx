@@ -24,7 +24,7 @@ const baseVisit: Visit = {
   scheduledDuration: 60,
   serviceTypeId: 'svc-1',
   serviceTypeName: 'Personal Care',
-  visitType: 'REGULAR',
+  visitType: 'HOME_CARE',
   status: 'SCHEDULED',
   address: {
     line1: '123 Main St',

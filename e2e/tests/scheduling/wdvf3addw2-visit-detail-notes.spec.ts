@@ -113,7 +113,7 @@ async function seedVisitNotesFixtures(): Promise<void> {
        )
        VALUES (
          $1, $2, $3, $4, $5,
-         'VIS-DDW2-001', 'REGULAR', '00000000-0000-0000-0000-000000000000', 'Personal Care',
+         'VIS-DDW2-001', 'HOME_CARE', '00000000-0000-0000-0000-000000000000', 'Personal Care',
          '2026-11-25', '09:00', '11:00', 120,
          $6::jsonb, 'SCHEDULED', NOW(), $7, NOW(), $7, 1
        )

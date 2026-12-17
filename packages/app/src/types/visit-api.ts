@@ -8,10 +8,10 @@
  * Visit type enumeration - 5 canonical visit types for scheduling
  */
 export type VisitType =
-  | 'REGULAR'           // Home Care Visit: Standard recurring ADL assistance, medication reminders
-  | 'INITIAL'           // Med Check: Medical check & comprehensive assessment with new client
-  | 'SUPERVISION'       // Nurse Visit: RN supervision, wound care, complex medical needs
-  | 'ASSESSMENT'        // Care Management: Periodic care management and re-assessment
+  | 'HOME_CARE'         // Home Care Visit: Standard recurring ADL assistance, medication reminders
+  | 'MED_CHECK'         // Med Check: Medical check & comprehensive assessment with new client
+  | 'NURSING'           // Nurse Visit: RN supervision, wound care, complex medical needs
+  | 'CARE_MANAGEMENT'   // Care Management: Periodic care management and re-assessment
   | 'CONCIERGE';        // Concierge Visit: Premium companion care, errands, social engagement
 
 /**
@@ -68,10 +68,10 @@ export interface Visit {
  * Allowed visit types for validation
  */
 export const ALLOWED_VISIT_TYPES: VisitType[] = [
-  'REGULAR',
-  'INITIAL',
-  'SUPERVISION',
-  'ASSESSMENT',
+  'HOME_CARE',
+  'MED_CHECK',
+  'NURSING',
+  'CARE_MANAGEMENT',
   'CONCIERGE',
 ];
 
@@ -79,10 +79,10 @@ export const ALLOWED_VISIT_TYPES: VisitType[] = [
  * Visit type labels for UI display
  */
 export const VISIT_TYPE_LABELS: Record<VisitType, string> = {
-  REGULAR: 'Home Care Visit',
-  INITIAL: 'Med Check',
-  SUPERVISION: 'Nurse Visit',
-  ASSESSMENT: 'Care Management',
+  HOME_CARE: 'Home Care Visit',
+  MED_CHECK: 'Med Check',
+  NURSING: 'Nurse Visit',
+  CARE_MANAGEMENT: 'Care Management',
   CONCIERGE: 'Concierge Visit',
 };
 

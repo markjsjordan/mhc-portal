@@ -16,7 +16,7 @@ const makeVisit = (overrides: Partial<Visit> = {}): Visit => ({
   branchId: 'branch-1',
   clientId: 'client-1',
   visitNumber: 'V-100',
-  visitType: 'REGULAR',
+  visitType: 'HOME_CARE',
   serviceTypeId: 'st-1',
   serviceTypeName: 'Personal Care',
   scheduledDate: new Date('2026-10-18T00:00:00Z'),

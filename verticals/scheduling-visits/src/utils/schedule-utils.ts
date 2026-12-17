@@ -225,19 +225,19 @@ export function getVisitTypeDisplay(type: VisitType): {
   description: string;
 } {
   const typeMap: Record<VisitType, ReturnType<typeof getVisitTypeDisplay>> = {
-    REGULAR: {
+    HOME_CARE: {
       label: 'Home Care Visit',
       description: 'Standard recurring ADL assistance, medication reminders',
     },
-    INITIAL: {
+    MED_CHECK: {
       label: 'Med Check',
       description: 'Medical check & comprehensive assessment with new client',
     },
-    SUPERVISION: {
+    NURSING: {
       label: 'Nurse Visit',
       description: 'RN supervision, wound care, complex medical needs',
     },
-    ASSESSMENT: {
+    CARE_MANAGEMENT: {
       label: 'Care Management',
       description: 'Periodic care management and re-assessment',
     },
