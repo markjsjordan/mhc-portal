@@ -89,12 +89,33 @@ describe('ClientIntakeWorkflow edit-mode status advance', () => {
     expect((await sentInput()).status).toBe('ACTIVE');
   });
 
-  it('sends no status for PENDING_INTAKE missing emergency contacts', async () => {
+  it('sends no status for PENDING_INTAKE missing contact method (email & phone)', async () => {
     openEditAndSave(
-      { ...savedClient, emergencyContacts: [], status: 'PENDING_INTAKE' } as unknown as Client,
+      { ...savedClient, email: '', primaryPhone: undefined, status: 'PENDING_INTAKE' } as unknown as Client,
       'PENDING_INTAKE'
     );
     expect('status' in (await sentInput())).toBe(false);
+  });
+
+  it('blocks edit submit when emergency contacts are empty', () => {
+    renderWithQueryClient(
+      <BrowserRouter>
+        <ClientIntakeWorkflow
+          isEditMode
+          clientId="client-1"
+          currentStatus="PENDING_INTAKE"
+          initialData={{
+            firstName: 'Jane',
+            lastName: 'Doe',
+            dateOfBirth: '1950-03-04',
+            address: { line1: '123 Main', city: 'Austin', state: 'TX', postalCode: '78701' },
+            emergencyContacts: [],
+          }}
+        />
+      </BrowserRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Next →/i }));
+    expect(updateMutateAsync).not.toHaveBeenCalled();
   });
 
   it.each(['INQUIRY', 'ACTIVE', 'INACTIVE', 'ON_HOLD', 'DISCHARGED', 'DECEASED'])(

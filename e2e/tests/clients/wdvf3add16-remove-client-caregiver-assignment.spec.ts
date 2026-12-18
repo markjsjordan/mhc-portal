@@ -19,6 +19,9 @@ async function fillStep1RequiredFields(page: Page, firstName: string, lastName: 
   await page.click('#address-state');
   await page.getByRole('option', { name: 'Texas (TX)' }).click();
   await page.fill('#address-postal', '78701');
+  await page.fill('#emergency-contact-name-0', 'Emergency Contact');
+  await page.fill('#emergency-contact-rel-0', 'Spouse');
+  await page.fill('#emergency-contact-phone-0', '5125550199');
 }
 
 async function assertFiveStepWizardWithoutCaregivers(page: Page): Promise<void> {
@@ -82,7 +85,7 @@ test.describe('Remove Caregiver Assignment from Client Create and Edit Flows (wd
               postalCode: '78701',
               country: 'US',
             },
-            emergencyContacts: [],
+            emergencyContacts: [{ id: 'ec-1', name: 'Emergency Contact', relationship: 'Spouse', phone: { number: '(512) 555-0199', type: 'MOBILE', canReceiveSMS: false }, isPrimary: true, canMakeHealthcareDecisions: true }],
             status: 'ACTIVE',
             createdAt: '2026-11-01T12:00:00.000Z',
             updatedAt: '2026-11-01T12:00:00.000Z',

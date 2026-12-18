@@ -40,6 +40,7 @@ import {
   blankToUndefined,
   findIntakeFormatError,
   findMissingRequiredAddressField,
+  findMissingRequiredEmergencyContactError,
   shouldActivateOnEdit,
 } from './intake-payload.js';
 
@@ -238,6 +239,10 @@ function validateIntakeRequiredFields(
   if (missingAddress) {
     return { ok: false, message: missingAddress.message, step: 1 };
   }
+  const missingContact = findMissingRequiredEmergencyContactError(intakeData.emergencyContacts);
+  if (missingContact) {
+    return { ok: false, message: missingContact, step: 1 };
+  }
   return { ok: true, firstName, lastName, dateOfBirth: intakeData.dateOfBirth };
 }
 
@@ -315,6 +320,23 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
     }));
   };
 
+  const updateContactField = (index: number, field: 'name' | 'relationship' | 'phone', value: string) => {
+    setIntakeData((prev) => ({
+      ...prev,
+      emergencyContacts: (prev.emergencyContacts ?? []).map((c, i) =>
+        i === index ? { ...c, [field]: value } : c
+      ),
+    }));
+  };
+
+  const removeEmergencyContactRow = (index: number) => {
+    setIntakeData((prev) => {
+      const contacts = prev.emergencyContacts ?? [];
+      if (contacts.length <= 1) return prev;
+      return { ...prev, emergencyContacts: contacts.filter((_, i) => i !== index) };
+    });
+  };
+
   const addMedication = () => {
     setIntakeData((prev) => ({
       ...prev,
@@ -363,6 +385,16 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
       const missingAddress = findMissingRequiredAddressField(intakeData.address);
       if (missingAddress) {
         toast.error(missingAddress.message);
+        return;
+      }
+      const missingContact = findMissingRequiredEmergencyContactError(intakeData.emergencyContacts);
+      if (missingContact) {
+        toast.error(missingContact);
+        return;
+      }
+      const nextFormatError = findIntakeFormatError({ emergencyContacts: intakeData.emergencyContacts });
+      if (nextFormatError) {
+        toast.error(nextFormatError.message);
         return;
       }
     }
@@ -542,13 +574,13 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
    */
   const buildAccumulatedPayload = () => {
     const emergencyContactsInput = (intakeData.emergencyContacts ?? [])
-      .filter((c) => blankToUndefined(c.name) && blankToUndefined(c.phone))
+      .filter((c) => blankToUndefined(c.name) && blankToUndefined(c.phone) && blankToUndefined(c.relationship))
       .map((c) => ({
         // A saved contact keeps its id and flags; regenerating them on every edit
         // would break references and reset healthcare-decision authority.
         id: c.id ?? crypto.randomUUID(),
         name: c.name.trim(),
-        relationship: blankToUndefined(c.relationship) ?? 'Emergency Contact',
+        relationship: c.relationship.trim(),
         phone: {
           number: c.phone.trim(),
           type: c.phoneType ?? ('MOBILE' as const),
@@ -725,6 +757,13 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
     const postalCode = blankToUndefined(addr?.postalCode);
     if (!line1 || !city || !state || !postalCode) {
       toast.error('A complete home address is required to save.');
+      setCurrentStep(1);
+      return;
+    }
+
+    const missingContactOnSave = findMissingRequiredEmergencyContactError(intakeData.emergencyContacts);
+    if (missingContactOnSave) {
+      toast.error(missingContactOnSave);
       setCurrentStep(1);
       return;
     }
@@ -1060,47 +1099,44 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                 <div key={index} className="p-4 md:p-5 mb-4 bg-gray-50 rounded-xl border border-gray-200">
                   <div className="flex flex-col md:flex-row gap-4 md:gap-5">
                     <div className="flex-1 min-w-0 flex flex-col">
-                      <Label htmlFor={`emergency-contact-name-${index}`} className="block text-sm font-medium text-gray-700 mb-1.5">Name</Label>
+                      <Label htmlFor={`emergency-contact-name-${index}`} className="block text-sm font-medium text-gray-700 mb-1.5">Name <span className="text-destructive">*</span></Label>
                       <Input
                         id={`emergency-contact-name-${index}`}
+                        aria-required="true"
                         type="text"
                         className="w-full min-h-[44px]"
                         value={contact.name}
                         onChange={(e) => {
-                          const contacts = [...(intakeData.emergencyContacts ?? [])];
-                          if (contacts[index]) contacts[index].name = e.target.value;
-                          updateData('emergencyContacts', contacts);
+                          updateContactField(index, 'name', e.target.value);
                         }}
                         placeholder="Contact name"
                       />
                     </div>
                     <div className="flex-1 min-w-0 flex flex-col">
-                      <Label htmlFor={`emergency-contact-rel-${index}`} className="block text-sm font-medium text-gray-700 mb-1.5">Relationship</Label>
+                      <Label htmlFor={`emergency-contact-rel-${index}`} className="block text-sm font-medium text-gray-700 mb-1.5">Relationship <span className="text-destructive">*</span></Label>
                       <Input
                         id={`emergency-contact-rel-${index}`}
+                        aria-required="true"
                         type="text"
                         className="w-full min-h-[44px]"
                         value={contact.relationship}
                         onChange={(e) => {
-                          const contacts = [...(intakeData.emergencyContacts ?? [])];
-                          if (contacts[index]) contacts[index].relationship = e.target.value;
-                          updateData('emergencyContacts', contacts);
+                          updateContactField(index, 'relationship', e.target.value);
                         }}
                         placeholder="Daughter, Son, etc."
                       />
                     </div>
                     <div className="flex-1 min-w-0 flex flex-col">
-                      <Label htmlFor={`emergency-contact-phone-${index}`} className="block text-sm font-medium text-gray-700 mb-1.5">Phone</Label>
+                      <Label htmlFor={`emergency-contact-phone-${index}`} className="block text-sm font-medium text-gray-700 mb-1.5">Phone <span className="text-destructive">*</span></Label>
                       <Input
                         id={`emergency-contact-phone-${index}`}
+                        aria-required="true"
                         type="tel"
                         className="w-full min-h-[44px]"
                         value={contact.phone}
                         onChange={(e) => {
                           const formatted = formatPhoneNumber(e.target.value);
-                          const contacts = [...(intakeData.emergencyContacts ?? [])];
-                          if (contacts[index]) contacts[index].phone = formatted;
-                          updateData('emergencyContacts', contacts);
+                          updateContactField(index, 'phone', formatted);
                         }}
                         placeholder="(555) 123-4567"
                         aria-invalid={contact.phone && !isValidPhoneNumber(contact.phone) ? 'true' : undefined}
@@ -1112,6 +1148,17 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                       )}
                     </div>
                   </div>
+                  {(intakeData.emergencyContacts?.length ?? 0) > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="mt-3 min-h-[44px]"
+                      aria-label={`Remove emergency contact ${index + 1}`}
+                      onClick={() => removeEmergencyContactRow(index)}
+                    >
+                      Remove
+                    </Button>
+                  )}
                 </div>
               ))}
               <Button
@@ -1978,6 +2025,24 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                     <span className="text-gray-400 italic">Not provided</span>
                   )}
                 </span>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-baseline py-2.5 md:py-3 border-t border-gray-200/80 gap-1 sm:gap-4 w-full">
+                <span className="text-xs sm:text-sm font-semibold sm:font-medium text-gray-500 sm:text-gray-600 sm:w-44 sm:min-w-[170px] sm:flex-shrink-0 uppercase sm:normal-case tracking-wider sm:tracking-normal">
+                  Emergency Contacts:
+                </span>
+                <div className="text-sm md:text-base font-medium sm:font-normal text-gray-900 break-words flex-1 min-w-0">
+                  {(intakeData.emergencyContacts ?? []).filter((c) => blankToUndefined(c.name)).length > 0 ? (
+                    (intakeData.emergencyContacts ?? [])
+                      .filter((c) => blankToUndefined(c.name))
+                      .map((c, i) => (
+                        <div key={i}>
+                          {c.name} ({c.relationship}) — {c.phone}
+                        </div>
+                      ))
+                  ) : (
+                    <span className="text-gray-400 italic">Not provided</span>
+                  )}
+                </div>
               </div>
             </div>
 

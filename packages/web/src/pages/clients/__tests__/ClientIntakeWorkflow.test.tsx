@@ -99,6 +99,7 @@ describe('ClientIntakeWorkflow - Mobile and Responsive Layout', () => {
         state: 'TX',
         postalCode: '78701',
       },
+      emergencyContacts: [{ name: 'John Doe', relationship: 'Spouse', phone: '(555) 222-3333' }],
       serviceTypes: ['Personal Care', 'Homemaking'],
       visitFrequency: '3xweek' as const,
       visitDuration: 60,
@@ -187,6 +188,7 @@ describe('ClientIntakeWorkflow - Mobile and Responsive Layout', () => {
         state: 'TX',
         postalCode: '78701',
       },
+      emergencyContacts: [{ name: 'John Doe', relationship: 'Spouse', phone: '(555) 222-3333' }],
       consents: {
         careAgreement: true,
         hipaa: true,

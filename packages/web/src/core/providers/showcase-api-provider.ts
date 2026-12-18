@@ -360,9 +360,77 @@ export class ShowcaseApiProvider implements ApiProvider {
     return this.login(credentials);
   }
 
+  private handleClientEmergencyContactsEndpoint(
+    method: string,
+    url: string,
+    data?: unknown
+  ): unknown | undefined {
+    const ecMatch = /\/api\/clients\/([^/]+)\/emergency-contacts(?:\/([^/]+))?$/.exec(url);
+    if (!ecMatch) return undefined;
+
+    const [, id, contactId] = ecMatch;
+    const index = this.data.clients.findIndex(c => c.id === id);
+    if (index === -1) {
+      throw { message: 'Client not found', code: 'NOT_FOUND' };
+    }
+    const client = this.data.clients[index] as Record<string, unknown>;
+    const existing = Array.isArray(client.emergencyContacts)
+      ? (client.emergencyContacts as Array<Record<string, unknown>>)
+      : [];
+    const payload = (data as Record<string, unknown> | undefined) ?? {};
+    let nextContacts = existing;
+
+    if (method === 'POST' && !contactId) {
+      const newContact: Record<string, unknown> = {
+        id: typeof payload.id === 'string' && payload.id ? payload.id : `ec-${Date.now()}`,
+        ...payload,
+      };
+      const isPrimary = newContact.isPrimary === true || existing.length === 0;
+      nextContacts = [
+        ...existing.map(c => (isPrimary ? { ...c, isPrimary: false } : c)),
+        { ...newContact, isPrimary },
+      ];
+    } else if ((method === 'PATCH' || method === 'PUT') && contactId) {
+      if (!existing.some(c => c.id === contactId)) {
+        throw { message: 'Emergency contact not found', code: 'NOT_FOUND' };
+      }
+      const promotePrimary = payload.isPrimary === true;
+      nextContacts = existing.map(c => {
+        if (c.id === contactId) {
+          return { ...c, ...payload, id: contactId };
+        }
+        return promotePrimary ? { ...c, isPrimary: false } : c;
+      });
+    } else if (method === 'DELETE' && contactId) {
+      const target = existing.find(c => c.id === contactId);
+      if (!target) {
+        throw { message: 'Emergency contact not found', code: 'NOT_FOUND' };
+      }
+      if (existing.length <= 1) {
+        throw { message: 'At least one emergency contact is required', code: 'VALIDATION_ERROR' };
+      }
+      nextContacts = existing.filter(c => c.id !== contactId);
+      if (target.isPrimary === true && nextContacts.length > 0 && !nextContacts.some(c => c.isPrimary === true)) {
+        nextContacts[0] = { ...nextContacts[0], isPrimary: true };
+      }
+    }
+
+    this.data.clients[index] = {
+      ...this.data.clients[index],
+      emergencyContacts: nextContacts,
+      updatedAt: new Date().toISOString(),
+    };
+    this.saveData();
+    return this.data.clients[index];
+  }
+
   private handleClientsEndpoint(method: string, url: string, data?: unknown): unknown {
+    const ecResult = this.handleClientEmergencyContactsEndpoint(method, url, data);
+    if (ecResult !== undefined) {
+      return ecResult;
+    }
+
     if (method === 'GET') {
-      // Get single client
       const match = /\/api\/clients\/([^/]+)$/.exec(url);
       if (match) {
         const id = match[1];
@@ -372,7 +440,6 @@ export class ShowcaseApiProvider implements ApiProvider {
         }
         return client;
       }
-      // List clients
       return this.data.clients;
     }
 

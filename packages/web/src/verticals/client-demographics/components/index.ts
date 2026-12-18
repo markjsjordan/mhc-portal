@@ -15,3 +15,5 @@ export * from './ClientPortalAccessCard';
 
 export * from './ClientIntakeDetailsCards';
 export * from './ClientStatusCard';
+
+export * from './EmergencyContactsCard';

@@ -196,10 +196,10 @@ export async function seedE2EPersonas(db: Database): Promise<void> {
       `INSERT INTO clients (
         id, organization_id, branch_id, client_number,
         first_name, last_name, date_of_birth,
-        primary_address, service_eligibility, status,
+        primary_address, emergency_contacts, service_eligibility, status,
         created_at, created_by, updated_at, updated_by, version
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ACTIVE', NOW(), $10, NOW(), $10, 1)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $11, $9, 'ACTIVE', NOW(), $10, NOW(), $10, 1)
       ON CONFLICT DO NOTHING`,
       [
         c.id,
@@ -212,6 +212,16 @@ export async function seedE2EPersonas(db: Database): Promise<void> {
         JSON.stringify(c.address),
         JSON.stringify({}),
         adminId,
+        JSON.stringify([
+          {
+            id: `ec-${c.clientNumber.toLowerCase()}`,
+            name: `Emergency Contact for ${c.firstName}`,
+            relationship: 'Spouse',
+            phone: { number: '(512) 555-0199', type: 'MOBILE', canReceiveSMS: false },
+            isPrimary: true,
+            canMakeHealthcareDecisions: true,
+          },
+        ]),
       ]
     );
   }

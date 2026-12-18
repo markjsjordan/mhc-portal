@@ -3,7 +3,15 @@
  */
 
 import { Repository, Database, PaginatedResult } from '@folkcare/core';
-import { Client, ClientConsents, ClientSearchFilters, Gender, ContactMethod, MaritalStatus, ClientStatus } from '../types/client';
+import {
+  Client,
+  ClientConsents,
+  ClientSearchFilters,
+  Gender,
+  ContactMethod,
+  MaritalStatus,
+  ClientStatus,
+} from '../types/client.js';
 
 export class ClientRepository extends Repository<Client> {
   constructor(database: Database) {
@@ -70,7 +78,10 @@ export class ClientRepository extends Repository<Client> {
       lastName: row['last_name'] as string,
       dateOfBirth: row['date_of_birth'] as Date,
       primaryAddress: this.parseJsonField(row['primary_address']) as Client['primaryAddress'],
-      emergencyContacts: this.parseJsonField(row['emergency_contacts']) as Client['emergencyContacts'],
+      emergencyContacts: (() => {
+        const parsed = this.parseJsonField(row['emergency_contacts'], []);
+        return (Array.isArray(parsed) ? parsed : []) as Client['emergencyContacts'];
+      })(),
       authorizedContacts: this.parseJsonField(row['authorized_contacts']) as Client['authorizedContacts'],
       programs: this.parseJsonField(row['programs']) as Client['programs'],
       serviceEligibility: this.parseJsonField(row['service_eligibility']) as Client['serviceEligibility'],

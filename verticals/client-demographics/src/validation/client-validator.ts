@@ -3,16 +3,56 @@
  */
 
 import { z } from 'zod';
-import { CreateClientInput, UpdateClientInput } from '../types/client';
+import {
+  CreateClientInput,
+  CreateEmergencyContactInput,
+  UpdateClientInput,
+} from '../types/client.js';
 
 const uuidRegex = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const uuidSchema = z.string().regex(uuidRegex, 'Invalid UUID');
 
+const EMERGENCY_CONTACTS_REQUIRED_MESSAGE =
+  'At least one emergency contact (name, relationship, and phone) is required';
+
+const hasValidPhoneDigitCount = (val: string): boolean => {
+  const digitCount = val.replace(/\D/g, '').length;
+  return digitCount >= 10 && digitCount <= 15;
+};
+
 const phoneSchema = z.object({
-  number: z.string().regex(/^\+?[\d\s\-()]+$/, 'Invalid phone number'),
+  number: z
+    .string()
+    .trim()
+    .min(1, 'Phone number is required')
+    .regex(/^\+?[\d\s\-()]+$/, 'Invalid phone number')
+    .refine(hasValidPhoneDigitCount, 'Phone number must contain 10 to 15 digits'),
   type: z.enum(['MOBILE', 'HOME', 'WORK']),
   canReceiveSMS: z.boolean(),
 });
+
+const emergencyContactPhoneSchema = z.object(
+  {
+    number: z
+      .string({ error: 'Emergency contact phone number is required' })
+      .trim()
+      .min(1, 'Emergency contact phone number is required')
+      .regex(/^\+?[\d\s\-()]+$/, 'Invalid phone number')
+      .refine(hasValidPhoneDigitCount, 'Phone number must contain 10 to 15 digits'),
+    type: z.enum(['MOBILE', 'HOME', 'WORK']).default('MOBILE'),
+    canReceiveSMS: z.boolean().default(false),
+  },
+  { error: 'Emergency contact phone is required' }
+);
+
+const emergencyContactEmailSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => val === '' || z.string().email().safeParse(val).success,
+    'Invalid emergency contact email'
+  )
+  .optional();
 
 const addressSchema = z.object({
   type: z.enum(['HOME', 'BILLING', 'TEMPORARY']),
@@ -29,16 +69,32 @@ const addressSchema = z.object({
   validTo: z.coerce.date().optional(),
 });
 
-const emergencyContactSchema = z.object({
-  name: z.string().min(1, 'Name required'),
-  relationship: z.string().min(1, 'Relationship required'),
-  phone: phoneSchema,
-  alternatePhone: phoneSchema.optional(),
-  email: z.string().email().optional(),
-  isPrimary: z.boolean(),
-  canMakeHealthcareDecisions: z.boolean(),
-  notes: z.string().optional(),
-});
+const emergencyContactSchema = z.object(
+  {
+    id: z.string().trim().min(1).optional(),
+    name: z
+      .string({ error: 'Emergency contact name is required' })
+      .trim()
+      .min(1, 'Emergency contact name is required')
+      .max(200),
+    relationship: z
+      .string({ error: 'Emergency contact relationship is required' })
+      .trim()
+      .min(1, 'Emergency contact relationship is required')
+      .max(100),
+    phone: emergencyContactPhoneSchema,
+    alternatePhone: emergencyContactPhoneSchema.optional(),
+    email: emergencyContactEmailSchema,
+    isPrimary: z.boolean().default(false),
+    canMakeHealthcareDecisions: z.boolean().default(false),
+    notes: z.string().max(1000).optional(),
+  },
+  { error: 'Emergency contact entry must include name, relationship, and phone' }
+);
+
+const requiredEmergencyContactsSchema = z
+  .array(emergencyContactSchema, { error: EMERGENCY_CONTACTS_REQUIRED_MESSAGE })
+  .min(1, EMERGENCY_CONTACTS_REQUIRED_MESSAGE);
 
 const consentsSchema = z.object({
   careAgreement: z.boolean(),
@@ -192,7 +248,7 @@ const createClientSchema = z.object({
   primaryPhone: phoneSchema.optional(),
   email: z.string().email().optional(),
   primaryAddress: addressSchema,
-  emergencyContacts: z.array(emergencyContactSchema).optional(),
+  emergencyContacts: requiredEmergencyContactsSchema,
   allergies: z.array(allergySchema).optional(),
   noKnownAllergies: z.boolean().optional(),
   referralSource: z.string().max(200).optional(),
@@ -223,6 +279,57 @@ const createClientSchema = z.object({
   }
 );
 
+const fullUpdateClientSchema = z
+  .object({
+    firstName: z.string().trim().min(1, 'First name required').max(100),
+    middleName: z.string().max(100).optional(),
+    lastName: z.string().trim().min(1, 'Last name required').max(100),
+    preferredName: z.string().max(100).optional(),
+    dateOfBirth: z.coerce.date().refine(
+      (date) => {
+        const age = (Date.now() - date.getTime()) / (1000 * 60 * 60 * 24 * 365);
+        return age >= 0 && age <= 150;
+      },
+      { message: 'Invalid date of birth' }
+    ),
+    gender: z.enum(['MALE', 'FEMALE', 'NON_BINARY', 'OTHER', 'PREFER_NOT_TO_SAY']).optional(),
+    primaryPhone: phoneSchema.optional(),
+    alternatePhone: phoneSchema.optional(),
+    email: z.string().email().optional(),
+    primaryAddress: addressSchema,
+    emergencyContacts: requiredEmergencyContactsSchema,
+    allergies: z.array(allergySchema).optional(),
+    noKnownAllergies: z.boolean().optional(),
+    status: z
+      .enum([
+        'INQUIRY',
+        'PENDING_INTAKE',
+        'ACTIVE',
+        'INACTIVE',
+        'ON_HOLD',
+        'DISCHARGED',
+        'DECEASED',
+      ])
+      .optional(),
+    primaryPhysician: primaryPhysicianSchema.optional(),
+    insurance: z.array(insuranceSchema).optional(),
+    consents: consentsSchema.optional(),
+    authorizationInfo: authorizationInfoSchema.optional(),
+    assessmentData: assessmentDataSchema.optional(),
+    carePlanSummary: carePlanSummarySchema.optional(),
+    visitSchedule: visitScheduleSchema.optional(),
+    dischargeDate: z.coerce.date().optional(),
+    dischargeReason: z.string().max(500).optional(),
+    notes: z.string().optional(),
+  })
+  .refine(
+    (data) => !(data.noKnownAllergies === true && data.allergies && data.allergies.length > 0),
+    {
+      message: 'Cannot mark No Known Allergies (NKDA) while active allergies are listed',
+      path: ['noKnownAllergies'],
+    }
+  );
+
 const updateClientSchema = z
   .object({
     firstName: z.string().min(1).max(100).optional(),
@@ -235,7 +342,10 @@ const updateClientSchema = z
     alternatePhone: phoneSchema.optional(),
     email: z.string().email().optional(),
     primaryAddress: addressSchema.optional(),
-    emergencyContacts: z.array(emergencyContactSchema).optional(),
+    emergencyContacts: z
+      .array(emergencyContactSchema, { error: EMERGENCY_CONTACTS_REQUIRED_MESSAGE })
+      .min(1, EMERGENCY_CONTACTS_REQUIRED_MESSAGE)
+      .optional(),
     allergies: z.array(allergySchema).optional(),
     noKnownAllergies: z.boolean().optional(),
     status: z
@@ -269,6 +379,52 @@ const updateClientSchema = z
     }
   );
 
+function mapClientZodErrors(error: z.ZodError): Array<{ path: string; message: string }> {
+  return error.issues.map((e) => {
+    const fieldPath = e.path.join('.');
+
+    if (fieldPath === 'branchId') {
+      return {
+        path: fieldPath,
+        message: 'Branch ID must be a valid UUID. Organization must have at least one existing client or branch.',
+      };
+    }
+
+    if (fieldPath === 'organizationId') {
+      return {
+        path: fieldPath,
+        message: 'Organization ID is required and must be a valid UUID.',
+      };
+    }
+
+    if (fieldPath === 'firstName' || fieldPath === 'lastName') {
+      return {
+        path: fieldPath,
+        message: `${fieldPath.charAt(0).toUpperCase() + fieldPath.slice(1)} is required (max 100 characters).`,
+      };
+    }
+
+    if (fieldPath.includes('primaryAddress')) {
+      return {
+        path: fieldPath,
+        message: `Address field is invalid: ${e.message}. Ensure all required address fields (line1, city, state, postalCode) are populated correctly.`,
+      };
+    }
+
+    if (fieldPath === 'emergencyContacts' || fieldPath.startsWith('emergencyContacts.')) {
+      return {
+        path: fieldPath,
+        message: e.message,
+      };
+    }
+
+    return {
+      path: fieldPath,
+      message: e.message,
+    };
+  });
+}
+
 export class ClientValidator {
   validateCreate(input: CreateClientInput): ValidationResult {
     try {
@@ -276,51 +432,27 @@ export class ClientValidator {
       return { success: true };
     } catch (error) {
       if (error instanceof z.ZodError) {
-        // PHASE 2 FIX (wdvf3abhb7): Enhanced error messages for production clarity
-        // Map generic Zod messages to user-facing, actionable messages
-        const messages = error.issues.map((e) => {
-          const fieldPath = e.path.join('.');
-          
-          // Special handling for branchId
-          if (fieldPath === 'branchId') {
-            return {
-              path: fieldPath,
-              message: 'Branch ID must be a valid UUID. Organization must have at least one existing client or branch.',
-            };
-          }
-          
-          // Provide specific guidance for other critical fields
-          if (fieldPath === 'organizationId') {
-            return {
-              path: fieldPath,
-              message: 'Organization ID is required and must be a valid UUID.',
-            };
-          }
-          
-          if (fieldPath === 'firstName' || fieldPath === 'lastName') {
-            return {
-              path: fieldPath,
-              message: `${fieldPath.charAt(0).toUpperCase() + fieldPath.slice(1)} is required (max 100 characters).`,
-            };
-          }
-          
-          if (fieldPath.includes('primaryAddress')) {
-            return {
-              path: fieldPath,
-              message: `Address field is invalid: ${e.message}. Ensure all required address fields (line1, city, state, postalCode) are populated correctly.`,
-            };
-          }
-
-          // Default: preserve original Zod message with field path
-          return {
-            path: fieldPath,
-            message: e.message,
-          };
-        });
-        
         return {
           success: false,
-          errors: messages,
+          errors: mapClientZodErrors(error),
+        };
+      }
+      return {
+        success: false,
+        errors: [{ path: 'unknown', message: 'Validation failed unexpectedly. Please contact support.' }],
+      };
+    }
+  }
+
+  validateFullUpdate(input: UpdateClientInput): ValidationResult {
+    try {
+      fullUpdateClientSchema.parse(input);
+      return { success: true };
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return {
+          success: false,
+          errors: mapClientZodErrors(error),
         };
       }
       return {
@@ -333,6 +465,29 @@ export class ClientValidator {
   validateUpdate(input: UpdateClientInput): ValidationResult {
     try {
       updateClientSchema.parse(input);
+      return { success: true };
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return {
+          success: false,
+          errors: error.issues.map((e) => ({
+            path: e.path.join('.'),
+            message: e.message,
+          })),
+        };
+      }
+      return {
+        success: false,
+        errors: [{ path: 'unknown', message: 'Validation failed' }],
+      };
+    }
+  }
+
+  validateEmergencyContact(
+    input: CreateEmergencyContactInput | Record<string, unknown>
+  ): ValidationResult {
+    try {
+      emergencyContactSchema.parse(input);
       return { success: true };
     } catch (error) {
       if (error instanceof z.ZodError) {

@@ -22,10 +22,16 @@ const PHONE_PATTERN = /^\+?[\d\s()-]+$/;
 const POSTAL_CODE_PATTERN = /^\d{5}(-\d{4})?$/;
 const STATE_PATTERN = /^[A-Za-z]{2}$/;
 
+function hasTenDigits(value: string): boolean {
+  const digits = value.replace(/\D/g, '');
+  const normalized = digits.startsWith('1') && digits.length === 11 ? digits.slice(1) : digits;
+  return normalized.length === 10;
+}
+
 export interface IntakeFormatInput {
   phone?: string;
   address?: { state?: string; postalCode?: string };
-  emergencyContacts?: ReadonlyArray<{ name?: string; phone?: string }>;
+  emergencyContacts?: ReadonlyArray<{ name?: string; relationship?: string; phone?: string }>;
 }
 
 /**
@@ -61,6 +67,9 @@ export function findIntakeFormatError(
         step: 1,
         message: `Emergency contact phone for ${blankToUndefined(contact.name) ?? 'contact'} may contain only digits, spaces, dashes, parentheses and a leading +`,
       };
+    }
+    if (contactPhone !== undefined && !hasTenDigits(contactPhone)) {
+      return { step: 1, message: 'Emergency contact phone must be 10 digits' };
     }
   }
 
@@ -129,4 +138,29 @@ export function shouldActivateOnEdit(
   input: IntakeCompletenessInput
 ): boolean {
   return currentStatus === 'PENDING_INTAKE' && hasRequiredIntakeFields(input);
+}
+
+/**
+ * Returns a user-facing message when the emergency contact list does not contain at
+ * least one complete (name, relationship, phone) entry, or when a partially filled row
+ * is missing a required field. Entirely blank extra rows are ignored. Null when valid.
+ */
+export function findMissingRequiredEmergencyContactError(
+  contacts?: ReadonlyArray<{ name?: string; relationship?: string; phone?: string }> | null
+): string | null {
+  const rows = (contacts ?? []).map((c) => ({
+    name: blankToUndefined(c.name),
+    relationship: blankToUndefined(c.relationship),
+    phone: blankToUndefined(c.phone),
+  }));
+  const touched = rows.filter((r) => Boolean(r.name) || Boolean(r.relationship) || Boolean(r.phone));
+  if (touched.length === 0) {
+    return 'At least one emergency contact is required';
+  }
+  for (const row of touched) {
+    if (!row.name) return 'Emergency contact name is required';
+    if (!row.relationship) return 'Emergency contact relationship is required';
+    if (!row.phone) return 'Emergency contact phone is required';
+  }
+  return null;
 }

@@ -3,7 +3,9 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import { toast } from 'sonner';
 import { useApiClient } from '@/core/hooks';
 import { createClientApiService } from '../services/client-api';
+import type { EmergencyContactInput } from '../services/client-api';
 import type {
+  Client,
   ClientSearchFilters,
   CreateClientInput,
   UpdateClientInput,
@@ -71,6 +73,46 @@ export const useUpdateClient = () => {
     },
   });
 };
+
+const useEmergencyContactMutation = <TVars,>(
+  run: (api: ReturnType<typeof useClientApi>, vars: TVars) => Promise<Client>,
+  successMessage: string
+) => {
+  const clientApi = useClientApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: TVars) => run(clientApi, vars),
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: ['clients'] });
+      void queryClient.invalidateQueries({ queryKey: ['clients', data.id] });
+      toast.success(successMessage);
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to update emergency contact');
+    },
+  });
+};
+
+export const useAddEmergencyContact = () =>
+  useEmergencyContactMutation(
+    (api, v: { clientId: string; input: EmergencyContactInput }) =>
+      api.addEmergencyContact(v.clientId, v.input),
+    'Emergency contact added'
+  );
+
+export const useUpdateEmergencyContact = () =>
+  useEmergencyContactMutation(
+    (api, v: { clientId: string; contactId: string; input: Partial<EmergencyContactInput> }) =>
+      api.updateEmergencyContact(v.clientId, v.contactId, v.input),
+    'Emergency contact updated'
+  );
+
+export const useRemoveEmergencyContact = () =>
+  useEmergencyContactMutation(
+    (api, v: { clientId: string; contactId: string }) =>
+      api.removeEmergencyContact(v.clientId, v.contactId),
+    'Emergency contact removed'
+  );
 
 const MANUAL_STATUS_LABELS: Record<ManualClientStatus, string> = {
   ACTIVE: 'Active',

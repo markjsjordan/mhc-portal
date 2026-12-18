@@ -26,6 +26,9 @@ test.describe('Client Intake Visit Frequency & Duration Free-Text (wdvf3add19)',
     await page.locator('[role="listbox"]').waitFor({ state: 'visible', timeout: 5000 });
     await page.getByRole('option', { name: /Texas|TX/i }).first().click();
     await page.fill('#address-postal', '78701');
+    await page.fill('#emergency-contact-name-0', 'Jane Emergency');
+    await page.fill('#emergency-contact-rel-0', 'Daughter');
+    await page.fill('#emergency-contact-phone-0', '5125550199');
 
     // Step 1 -> Step 2 -> Step 3 (Care Plan Creation)
     await page.getByRole('button', { name: /Next/i }).click();

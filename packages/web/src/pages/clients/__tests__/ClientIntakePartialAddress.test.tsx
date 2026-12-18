@@ -30,10 +30,13 @@ vi.mock('@/verticals/client-demographics/hooks', () => ({
   useBranches: () => ({ data: [{ id: 'branch-1', name: 'Main Branch', code: 'MB' }] }),
 }));
 
+const validEmergencyContacts = [{ name: 'Sam Smith', relationship: 'Son', phone: '(512) 555-0100' }];
+
 const base = {
   firstName: 'Jane',
   lastName: 'Doe',
   dateOfBirth: '1980-05-15',
+  emergencyContacts: validEmergencyContacts,
   consents: { careAgreement: true, hipaa: true, financialResponsibility: true },
   signature: 'Jane Doe',
 };
@@ -109,14 +112,17 @@ describe('ClientIntakeWorkflow partial address safety (wdvf3acxnq)', () => {
     expect(toastError).toHaveBeenCalledWith('Street address is required');
   });
 
-  it('partial emergency contact (missing fields) does not throw', async () => {
-    renderAtReview({
-      initialData: { ...base, address: fullAddress, emergencyContacts: [{ name: 'Bob' }, { phone: '5125550100' }] },
-    });
-    submit();
-    await waitFor(() => expect(createMutateAsync).toHaveBeenCalledTimes(1));
-    const payload = createMutateAsync.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(payload['emergencyContacts']).toEqual([]);
+  it('partial emergency contact (missing fields) does not throw and blocks advancing past Step 1', () => {
+    renderWithQueryClient(
+      <BrowserRouter>
+        <ClientIntakeWorkflow
+          initialData={{ ...base, address: fullAddress, emergencyContacts: [{ name: 'Bob', relationship: '', phone: '' }] }}
+        />
+      </BrowserRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Next →/i }));
+    expect(toastError).toHaveBeenCalledWith('Emergency contact relationship is required');
+    expect(createMutateAsync).not.toHaveBeenCalled();
   });
 
   it('a server 400 rejection leaves the user on the form without an uncaught error', async () => {

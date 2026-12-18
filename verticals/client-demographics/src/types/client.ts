@@ -396,6 +396,9 @@ export interface EmergencyContact {
   notes?: string;
 }
 
+export type CreateEmergencyContactInput = Omit<EmergencyContact, 'id'>;
+export type UpdateEmergencyContactInput = Partial<Omit<EmergencyContact, 'id'>>;
+
 export interface AuthorizedContact {
   id: UUID;
   name: string;
@@ -605,7 +608,7 @@ export interface CreateClientInput {
   primaryPhone?: Phone;
   email?: string;
   primaryAddress?: Address;
-  emergencyContacts?: EmergencyContact[];
+  emergencyContacts: EmergencyContact[];
   allergies?: Allergy[];
   noKnownAllergies?: boolean;
   referralSource?: string;

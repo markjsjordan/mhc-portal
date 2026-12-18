@@ -38,6 +38,7 @@ const baseData = {
     state: 'TX',
     postalCode: '78701',
   },
+  emergencyContacts: [{ name: 'John Doe', relationship: 'Spouse', phone: '(555) 222-3333' }],
   consents: { careAgreement: true, hipaa: true, financialResponsibility: true },
   signature: 'Jane Doe',
 };

@@ -338,13 +338,27 @@ export async function createClient(
     lastName: overrides.lastName ?? `Test-${suffix}`,
     dateOfBirth: overrides.dateOfBirth ?? '1955-04-12',
     primaryAddress: {
-      street: '100 Factory Ln',
+      type: 'HOME',
+      line1: '100 Factory Ln',
       city: 'Austin',
       state: 'TX',
-      zipCode: '78701',
-      country: 'USA',
+      postalCode: '78701',
+      country: 'US',
     },
-    primaryPhone: '512-555-0199',
+    primaryPhone: {
+      number: '512-555-0199',
+      type: 'MOBILE',
+      canReceiveSMS: false,
+    },
+    emergencyContacts: [
+      {
+        name: 'Factory Emergency Contact',
+        relationship: 'Spouse',
+        phone: { number: '512-555-0198', type: 'MOBILE', canReceiveSMS: false },
+        isPrimary: true,
+        canMakeHealthcareDecisions: true,
+      },
+    ],
   };
 
   const res = await request.post('/api/clients', {

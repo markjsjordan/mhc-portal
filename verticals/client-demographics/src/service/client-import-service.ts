@@ -302,6 +302,43 @@ export class ClientImportService implements ImportService<ClientImportRow, Clien
       });
     }
 
+    const ecName = record.emergency_contact_name?.trim();
+    const ecRelationship = record.emergency_contact_relationship?.trim();
+    const ecPhone = record.emergency_contact_phone?.trim();
+    if (Boolean(ecName) || Boolean(ecRelationship) || Boolean(ecPhone)) {
+      if (!ecName) {
+        errors.push({
+          row: rowNumber,
+          field: 'emergency_contact_name',
+          message: 'Emergency contact name is required when providing an emergency contact',
+          severity: 'ERROR',
+        });
+      }
+      if (!ecRelationship) {
+        errors.push({
+          row: rowNumber,
+          field: 'emergency_contact_relationship',
+          message: 'Emergency contact relationship is required when providing an emergency contact',
+          severity: 'ERROR',
+        });
+      }
+      if (!ecPhone) {
+        errors.push({
+          row: rowNumber,
+          field: 'emergency_contact_phone',
+          message: 'Emergency contact phone is required when providing an emergency contact',
+          severity: 'ERROR',
+        });
+      } else if (!this.isValidPhone(ecPhone)) {
+        errors.push({
+          row: rowNumber,
+          field: 'emergency_contact_phone',
+          message: 'Invalid emergency contact phone number format',
+          severity: 'ERROR',
+        });
+      }
+    }
+
     return errors;
   }
 
@@ -428,6 +465,19 @@ export class ClientImportService implements ImportService<ClientImportRow, Clien
               importedIds.push(existingClient.id);
               updated++;
             } else {
+              const schemaValidation = this.validator.validateCreate(clientInput);
+              if (!schemaValidation.success) {
+                for (const err of schemaValidation.errors ?? []) {
+                  errors.push({
+                    row: rowNumber,
+                    field: err.path,
+                    message: err.message,
+                    severity: 'ERROR',
+                  });
+                }
+                skipped++;
+                continue;
+              }
               // Create new client
               const client = await this.repository.create(clientInput, context);
               importedIds.push(client.id);
@@ -476,6 +526,26 @@ export class ClientImportService implements ImportService<ClientImportRow, Clien
    * Map CSV row to CreateClientInput
    */
   private mapRowToInput(row: ClientImportRow, organizationId: string): CreateClientInput {
+    const emergencyContacts: CreateClientInput['emergencyContacts'] =
+      row.emergency_contact_name?.trim() &&
+      row.emergency_contact_relationship?.trim() &&
+      row.emergency_contact_phone?.trim()
+        ? [
+            {
+              id: uuidv4(),
+              name: row.emergency_contact_name.trim(),
+              relationship: row.emergency_contact_relationship.trim(),
+              phone: {
+                number: row.emergency_contact_phone.trim(),
+                type: 'HOME',
+                canReceiveSMS: false,
+              },
+              isPrimary: true,
+              canMakeHealthcareDecisions: false,
+            },
+          ]
+        : [];
+
     const input: CreateClientInput = {
       organizationId,
       branchId: row.branch_id.trim(),
@@ -490,6 +560,7 @@ export class ClientImportService implements ImportService<ClientImportRow, Clien
         postalCode: row.address_postal_code.trim(),
         country: 'US',
       },
+      emergencyContacts,
     };
 
     // Optional personal fields
@@ -525,24 +596,6 @@ export class ClientImportService implements ImportService<ClientImportRow, Clien
     if (row.intake_date?.trim()) {
       const intakeDate = this.parseDate(row.intake_date);
       if (intakeDate) input.intakeDate = intakeDate;
-    }
-
-    // Emergency contact
-    if (row.emergency_contact_name?.trim() && row.emergency_contact_relationship?.trim() && row.emergency_contact_phone?.trim()) {
-      input.emergencyContacts = [
-        {
-          id: uuidv4(),
-          name: row.emergency_contact_name.trim(),
-          relationship: row.emergency_contact_relationship.trim(),
-          phone: {
-            number: row.emergency_contact_phone.trim(),
-            type: 'HOME',
-            canReceiveSMS: false,
-          },
-          isPrimary: true,
-          canMakeHealthcareDecisions: false,
-        },
-      ];
     }
 
     return input;
@@ -728,7 +781,14 @@ export class ClientImportService implements ImportService<ClientImportRow, Clien
 
       try {
         const clientInput = this.mapRowToInput(record, options.organizationId);
-        const schemaValidation = this.validator.validateCreate(clientInput);
+        const isExistingUpdate = Boolean(options.updateExisting && duplicateMap.has(i));
+        const schemaValidation = isExistingUpdate
+          ? this.validator.validateUpdate({
+              ...clientInput,
+              emergencyContacts:
+                clientInput.emergencyContacts.length > 0 ? clientInput.emergencyContacts : undefined,
+            })
+          : this.validator.validateCreate(clientInput);
         if (!schemaValidation.success && schemaValidation.errors) {
           for (const err of schemaValidation.errors) {
             const fieldPath = Array.isArray(err.path) ? err.path.join('.') : String(err.path);
@@ -958,6 +1018,19 @@ export class ClientImportService implements ImportService<ClientImportRow, Clien
             importedIds.push(existingClient.id);
             updated++;
           } else {
+            const schemaValidation = this.validator.validateCreate(clientInput);
+            if (!schemaValidation.success) {
+              for (const err of schemaValidation.errors ?? []) {
+                errors.push({
+                  row: rowNumber,
+                  field: err.path,
+                  message: err.message,
+                  severity: 'ERROR',
+                });
+              }
+              skipped++;
+              continue;
+            }
             const created = await txRepo.create(clientInput, context);
             importedIds.push(created.id);
             imported++;
