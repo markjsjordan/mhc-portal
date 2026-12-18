@@ -6,8 +6,8 @@
 
 import { Request, Response, NextFunction, Router } from 'express';
 import { UserContext, Database, AuthMiddleware, getPermissionService, isValidUUID } from '@folkcare/core';
-import { ClientService } from '../service/client-service';
-import { CreateClientInput, UpdateClientInput, ClientSearchFilters, ClientStatus, RiskType } from '../types/client';
+import { ClientService } from '../service/client-service.js';
+import { CreateClientInput, UpdateClientInput, ClientSearchFilters, ClientStatus, RiskType } from '../types/client.js';
 
 /**
  * Extract user context from authenticated request
@@ -560,6 +560,38 @@ export class ClientHandlers {
   });
 
   /**
+   * PUT /api/clients/:id
+   * Full client replacement (requires core fields and >= 1 emergency contact)
+   */
+  replaceClient = asyncHandler(async (req: Request, res: Response) => {
+    const context = getUserContext(req);
+    const { id } = req.params;
+    const updates: UpdateClientInput = req.body;
+
+    if (typeof id !== 'string' || id === '') {
+      return res.status(400).json({
+        success: false,
+        error: 'Client ID is required',
+      });
+    }
+
+    if (!isValidUUID(id)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid client ID format',
+      });
+    }
+
+    const client = await this.clientService.replaceClient(id, updates, context);
+
+    return res.json({
+      success: true,
+      data: client,
+      message: 'Client replaced successfully',
+    });
+  });
+
+  /**
    * DELETE /api/clients/:id
    * Soft delete client
    */
@@ -766,7 +798,7 @@ export class ClientHandlers {
 
     const client = await this.clientService.updateClientStatus(
       id,
-      status as import('../types/client').ClientStatus,
+      status as ClientStatus,
       context,
       reason
     );
@@ -1216,6 +1248,7 @@ export function createClientRouter(clientService: ClientService, db: Database): 
   router.post('/clients/bulk-import', handlers.bulkImportClients);
   router.get('/clients/:id', handlers.getClient);
   router.post('/clients', handlers.createClient);
+  router.put('/clients/:id', handlers.replaceClient);
   router.patch('/clients/:id', handlers.updateClient);
   router.delete('/clients/:id', handlers.deleteClient);
 

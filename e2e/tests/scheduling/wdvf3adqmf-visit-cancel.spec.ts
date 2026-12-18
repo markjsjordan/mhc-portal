@@ -41,12 +41,22 @@ test.describe('Visit Cancel Confirmation Dialog (wdvf3adqmf)', () => {
           lastName: 'CancelClient',
           dateOfBirth: '1950-05-15',
           primaryAddress: {
+            type: 'HOME',
             line1: '100 Main St',
             city: 'Austin',
             state: 'TX',
             postalCode: '78701',
-            country: 'USA',
+            country: 'US',
           },
+          emergencyContacts: [
+            {
+              name: 'Cancel Emergency Contact',
+              relationship: 'Spouse',
+              phone: { number: '(512) 555-0199', type: 'MOBILE', canReceiveSMS: false },
+              isPrimary: true,
+              canMakeHealthcareDecisions: true,
+            },
+          ],
         },
       });
       expect(createClientRes.ok()).toBeTruthy();

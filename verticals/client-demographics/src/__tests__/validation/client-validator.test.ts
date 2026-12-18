@@ -3,8 +3,23 @@
  */
 
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { ClientValidator } from '../../validation/client-validator';
-import { CreateClientInput, UpdateClientInput } from '../../types/client';
+import { ClientValidator } from '../../validation/client-validator.js';
+import { CreateClientInput, UpdateClientInput } from '../../types/client.js';
+
+const defaultEmergencyContacts: CreateClientInput['emergencyContacts'] = [
+  {
+    id: 'ec-default-1',
+    name: 'Sarah Doe',
+    relationship: 'Spouse',
+    phone: {
+      number: '512-555-0100',
+      type: 'MOBILE',
+      canReceiveSMS: true,
+    },
+    isPrimary: true,
+    canMakeHealthcareDecisions: true,
+  },
+];
 
 describe('ClientValidator', () => {
   let validator: ClientValidator;
@@ -29,6 +44,7 @@ describe('ClientValidator', () => {
           postalCode: '12345',
           country: 'US',
         },
+        emergencyContacts: defaultEmergencyContacts,
       };
 
       const result = validator.validateCreate(validInput);
@@ -50,6 +66,7 @@ describe('ClientValidator', () => {
           postalCode: '78701',
           country: 'US',
         },
+        emergencyContacts: defaultEmergencyContacts,
       };
 
       const result = validator.validateCreate(inputWithoutBranch);
@@ -71,6 +88,7 @@ describe('ClientValidator', () => {
           postalCode: '78701',
           country: 'US',
         },
+        emergencyContacts: defaultEmergencyContacts,
       };
 
       const result = validator.validateCreate(demoInput);
@@ -105,6 +123,7 @@ describe('ClientValidator', () => {
           postalCode: '12345',
           country: 'US',
         } as any,
+        emergencyContacts: defaultEmergencyContacts,
       };
 
       const result = validator.validateCreate(invalidInput);
@@ -138,6 +157,7 @@ describe('ClientValidator', () => {
           country: 'US',
         },
         email: 'invalid-email',
+        emergencyContacts: defaultEmergencyContacts,
       };
 
       const result = validator.validateCreate(inputWithInvalidEmail);
@@ -164,6 +184,7 @@ describe('ClientValidator', () => {
           postalCode: '12345',
           country: 'US',
         },
+        emergencyContacts: defaultEmergencyContacts,
       };
 
       const result = validator.validateCreate(inputWithInvalidState);
@@ -190,6 +211,7 @@ describe('ClientValidator', () => {
           postalCode: 'INVALID', // Not in the format \d{5} or \d{5}-\d{4}
           country: 'US',
         },
+        emergencyContacts: defaultEmergencyContacts,
       };
 
       const result = validator.validateCreate(inputWithInvalidPostalCode);
@@ -225,6 +247,7 @@ describe('ClientValidator', () => {
           type: 'MOBILE',
           canReceiveSMS: true,
         },
+        emergencyContacts: defaultEmergencyContacts,
       };
 
       const result = validator.validateCreate(inputWithInvalidPhone);
@@ -387,6 +410,7 @@ describe('ClientValidator', () => {
           visitFrequency: '3x per week',
           visitDuration: '45-60 min',
         },
+        emergencyContacts: defaultEmergencyContacts,
       };
 
       const createResult = validator.validateCreate(createInput);
@@ -418,6 +442,7 @@ describe('ClientValidator', () => {
         postalCode: '78701',
         country: 'US',
       },
+      emergencyContacts: defaultEmergencyContacts,
     };
 
     it('should accept valid codeStatus and codeStatusNotes on create and update', () => {
@@ -544,6 +569,208 @@ describe('ClientValidator', () => {
         ],
       });
       expect(updateConflict.success).toBe(false);
+    });
+  });
+
+  describe('Emergency Contact validation (wdvf3aenar)', () => {
+    const baseCreateWithoutContacts = {
+      organizationId: '123e4567-e89b-12d3-a456-426614174000',
+      branchId: '123e4567-e89b-12d3-a456-426614174001',
+      firstName: 'Jane',
+      lastName: 'Doe',
+      dateOfBirth: new Date('1950-01-01'),
+      primaryAddress: {
+        type: 'HOME' as const,
+        line1: '123 Main St',
+        city: 'Austin',
+        state: 'TX',
+        postalCode: '78701',
+        country: 'US',
+      },
+    };
+
+    it('validateCreate rejects omitted emergencyContacts and empty array without echoing ePHI', () => {
+      const missingRes = validator.validateCreate(baseCreateWithoutContacts as CreateClientInput);
+      expect(missingRes.success).toBe(false);
+      expect(missingRes.errors).toContainEqual(
+        expect.objectContaining({
+          path: 'emergencyContacts',
+          message: expect.stringContaining('At least one emergency contact'),
+        })
+      );
+
+      const emptyRes = validator.validateCreate({
+        ...baseCreateWithoutContacts,
+        emergencyContacts: [],
+      });
+      expect(emptyRes.success).toBe(false);
+      expect(emptyRes.errors).toContainEqual(
+        expect.objectContaining({
+          path: 'emergencyContacts',
+          message: expect.stringContaining('At least one emergency contact'),
+        })
+      );
+    });
+
+    it('validateCreate rejects whitespace-only name, whitespace-only relationship, missing phone, and invalid/short phone', () => {
+      const blankName = validator.validateCreate({
+        ...baseCreateWithoutContacts,
+        emergencyContacts: [
+          {
+            ...defaultEmergencyContacts[0]!,
+            name: '   ',
+          },
+        ],
+      });
+      expect(blankName.success).toBe(false);
+      expect(blankName.errors).toContainEqual(
+        expect.objectContaining({ path: 'emergencyContacts.0.name' })
+      );
+
+      const blankRel = validator.validateCreate({
+        ...baseCreateWithoutContacts,
+        emergencyContacts: [
+          {
+            ...defaultEmergencyContacts[0]!,
+            relationship: '   ',
+          },
+        ],
+      });
+      expect(blankRel.success).toBe(false);
+      expect(blankRel.errors).toContainEqual(
+        expect.objectContaining({ path: 'emergencyContacts.0.relationship' })
+      );
+
+      const shortPhone = validator.validateCreate({
+        ...baseCreateWithoutContacts,
+        emergencyContacts: [
+          {
+            ...defaultEmergencyContacts[0]!,
+            phone: { number: '()', type: 'MOBILE', canReceiveSMS: false },
+          },
+        ],
+      });
+      expect(shortPhone.success).toBe(false);
+      expect(shortPhone.errors).toContainEqual(
+        expect.objectContaining({
+          path: 'emergencyContacts.0.phone.number',
+          message: expect.stringContaining('10 to 15 digits'),
+        })
+      );
+
+      const missingPhone = validator.validateCreate({
+        ...baseCreateWithoutContacts,
+        emergencyContacts: [
+          {
+            name: 'Sam Sensitive',
+            relationship: 'Son',
+          } as any,
+        ],
+      });
+      expect(missingPhone.success).toBe(false);
+      expect(JSON.stringify(missingPhone.errors)).not.toContain('Sam Sensitive');
+    });
+
+    it('validateCreate accepts minimal phone object { number } for emergency contact', () => {
+      const res = validator.validateCreate({
+        ...baseCreateWithoutContacts,
+        emergencyContacts: [
+          {
+            name: 'Sam',
+            relationship: 'Son',
+            phone: { number: '512-555-0100' },
+          } as any,
+        ],
+      });
+      expect(res.success).toBe(true);
+    });
+
+    it('validateFullUpdate (PUT) requires emergencyContacts and rejects omitted or empty array', () => {
+      const omitted = validator.validateFullUpdate({
+        firstName: 'Jane',
+        lastName: 'Doe',
+        dateOfBirth: new Date('1950-01-01'),
+        primaryAddress: baseCreateWithoutContacts.primaryAddress,
+      });
+      expect(omitted.success).toBe(false);
+      expect(omitted.errors).toContainEqual(
+        expect.objectContaining({ path: 'emergencyContacts' })
+      );
+
+      const empty = validator.validateFullUpdate({
+        firstName: 'Jane',
+        lastName: 'Doe',
+        dateOfBirth: new Date('1950-01-01'),
+        primaryAddress: baseCreateWithoutContacts.primaryAddress,
+        emergencyContacts: [],
+      });
+      expect(empty.success).toBe(false);
+
+      const valid = validator.validateFullUpdate({
+        firstName: 'Jane',
+        lastName: 'Doe',
+        dateOfBirth: new Date('1950-01-01'),
+        primaryAddress: baseCreateWithoutContacts.primaryAddress,
+        emergencyContacts: defaultEmergencyContacts,
+      });
+      expect(valid.success).toBe(true);
+    });
+
+    it('validateUpdate (PATCH) accepts partial non-emergency updates while rejecting [], null, or incomplete contacts', () => {
+      expect(validator.validateUpdate({ firstName: 'Updated' }).success).toBe(true);
+      expect(validator.validateUpdate({ status: 'ON_HOLD' }).success).toBe(true);
+      expect(validator.validateUpdate({ notes: 'Schedule preference updated' }).success).toBe(true);
+
+      const emptyArr = validator.validateUpdate({ emergencyContacts: [] });
+      expect(emptyArr.success).toBe(false);
+      expect(emptyArr.errors).toContainEqual(
+        expect.objectContaining({ path: 'emergencyContacts' })
+      );
+
+      const nullContacts = validator.validateUpdate({
+        emergencyContacts: null as unknown as UpdateClientInput['emergencyContacts'],
+      });
+      expect(nullContacts.success).toBe(false);
+
+      const incomplete = validator.validateUpdate({
+        emergencyContacts: [
+          {
+            id: 'ec-1',
+            name: 'Bob',
+            relationship: '',
+            phone: { number: '5125550100', type: 'MOBILE', canReceiveSMS: false },
+            isPrimary: true,
+            canMakeHealthcareDecisions: false,
+          },
+        ],
+      });
+      expect(incomplete.success).toBe(false);
+
+      expect(
+        validator.validateUpdate({ emergencyContacts: defaultEmergencyContacts }).success
+      ).toBe(true);
+    });
+
+    it('validateEmergencyContact validates single contact payload', () => {
+      expect(
+        validator.validateEmergencyContact({
+          name: 'Arthur Vance',
+          relationship: 'Son',
+          phone: { number: '5125550102' } as any,
+          isPrimary: true,
+          canMakeHealthcareDecisions: false,
+        }).success
+      ).toBe(true);
+
+      expect(
+        validator.validateEmergencyContact({
+          name: '  ',
+          relationship: 'Son',
+          phone: { number: '5125550102' } as any,
+          isPrimary: true,
+          canMakeHealthcareDecisions: false,
+        }).success
+      ).toBe(false);
     });
   });
 });

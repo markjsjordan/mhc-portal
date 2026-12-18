@@ -19,6 +19,9 @@ async function fillStep1RequiredFields(page: Page, firstName: string, lastName: 
   await page.click('#address-state');
   await page.getByRole('option', { name: 'Texas (TX)' }).click();
   await page.fill('#address-postal', '78701');
+  await page.fill('#emergency-contact-name-0', 'Emergency Contact');
+  await page.fill('#emergency-contact-rel-0', 'Spouse');
+  await page.fill('#emergency-contact-phone-0', '5125550199');
 }
 
 test.describe('Remove Initial Schedule from New Client Intake (wdvf3add1a)', () => {

@@ -11,6 +11,8 @@ import type {
   UpdateFamilyMemberInput,
 } from '../types';
 
+export type EmergencyContactInput = Omit<import('../types').EmergencyContact, 'id'> & { id?: string };
+
 export interface DashboardClient {
   id: string;
   clientNumber: string;
@@ -82,6 +84,9 @@ export interface ClientApiService {
   updateClient(id: string, input: UpdateClientInput): Promise<Client>;
   updateClientStatus(id: string, input: import('../types').UpdateClientStatusInput): Promise<Client>;
   deleteClient(id: string): Promise<void>;
+  addEmergencyContact(clientId: string, input: EmergencyContactInput): Promise<Client>;
+  updateEmergencyContact(clientId: string, contactId: string, input: Partial<EmergencyContactInput>): Promise<Client>;
+  removeEmergencyContact(clientId: string, contactId: string): Promise<Client>;
   getBranches(): Promise<Array<{ id: string; name: string; code?: string; status?: string }>>;
   getFamilyPortalAccess(clientId: string): Promise<FamilyPortalAccessRow[]>;
   createFamilyMember(clientId: string, input: CreateFamilyMemberInput): Promise<FamilyPortalAccessRow>;
@@ -183,6 +188,42 @@ export const createClientApiService = (apiClient: ApiClient): ClientApiService =
       const response = await apiClient.patch<{ success?: boolean; data?: Client } | Client>(
         `/api/clients/${id}/status`,
         input
+      );
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as Client;
+    },
+
+    async addEmergencyContact(clientId: string, input: EmergencyContactInput): Promise<Client> {
+      const response = await apiClient.post<{ success?: boolean; data?: Client } | Client>(
+        `/api/clients/${clientId}/emergency-contacts`,
+        input
+      );
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as Client;
+    },
+
+    async updateEmergencyContact(
+      clientId: string,
+      contactId: string,
+      input: Partial<EmergencyContactInput>
+    ): Promise<Client> {
+      const response = await apiClient.patch<{ success?: boolean; data?: Client } | Client>(
+        `/api/clients/${clientId}/emergency-contacts/${contactId}`,
+        input
+      );
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as Client;
+    },
+
+    async removeEmergencyContact(clientId: string, contactId: string): Promise<Client> {
+      const response = await apiClient.delete<{ success?: boolean; data?: Client } | Client>(
+        `/api/clients/${clientId}/emergency-contacts/${contactId}`
       );
       if ('data' in response && response.data) {
         return response.data;

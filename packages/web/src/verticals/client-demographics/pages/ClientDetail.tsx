@@ -14,6 +14,7 @@ import {
   VisitHistoryCard,
   ClientTimelineCard,
   ClientIntakeDetailsCards,
+  EmergencyContactsCard,
 } from '../components';
 
 export const ClientDetail: React.FC = () => {
@@ -192,48 +193,7 @@ export const ClientDetail: React.FC = () => {
             </CardContent>
           </Card>
 
-          {client.emergencyContacts.length > 0 && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-lg font-medium">Emergency Contacts</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {client.emergencyContacts.map((contact) => (
-                    <div key={contact.id} className="border-b border-gray-200 last:border-0 pb-4 last:pb-0">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <p className="font-medium text-gray-900">{contact.name}</p>
-                          <p className="text-sm text-gray-600">{contact.relationship}</p>
-                        </div>
-                        {contact.isPrimary && (
-                          <Badge variant="secondary">
-                            Primary
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="mt-2 space-y-1">
-                        <p className="text-sm text-gray-600">
-                          {formatPhone(contact.phone.number)}
-                        </p>
-                        {contact.email && (
-                          <p className="text-sm text-gray-600">{contact.email}</p>
-                        )}
-                        {contact.canMakeHealthcareDecisions && (
-                          <p className="text-xs text-gray-500">
-                            Authorized for healthcare decisions
-                          </p>
-                        )}
-                        {contact.notes && (
-                          <p className="text-xs text-gray-500">{contact.notes}</p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )}
+          <EmergencyContactsCard client={client} />
 
           {/* Intake Details: Physician, Insurance & Authorization, Assessment, Care Plan, Schedule, Consents */}
           <ClientIntakeDetailsCards client={client} />

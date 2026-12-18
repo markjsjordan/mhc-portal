@@ -3,6 +3,7 @@ import {
   blankToUndefined,
   findIntakeFormatError,
   findMissingRequiredAddressField,
+  findMissingRequiredEmergencyContactError,
   hasRequiredIntakeFields,
   shouldActivateOnEdit,
 } from '../intake-payload';
@@ -80,7 +81,7 @@ describe('hasRequiredIntakeFields / shouldActivateOnEdit', () => {
     dateOfBirth: '1950-03-04',
     email: 'j@x.com',
     phone: '5125551212',
-    emergencyContacts: [{ name: 'Sam' }],
+    emergencyContacts: [{ name: 'Sam', relationship: 'Son', phone: '(512) 555-1212' }],
   };
 
   it('passes when everything is present', () => {
@@ -149,5 +150,26 @@ describe('findMissingRequiredAddressField', () => {
       field: 'postalCode',
       message: 'ZIP code is required',
     });
+  });
+});
+
+describe('findMissingRequiredEmergencyContactError', () => {
+  it('requires at least one complete emergency contact', () => {
+    expect(findMissingRequiredEmergencyContactError([])).toMatch(/at least one/i);
+    expect(findMissingRequiredEmergencyContactError([{ name: ' ', relationship: '', phone: '' }])).toMatch(/at least one/i);
+    expect(findMissingRequiredEmergencyContactError([{ name: 'Sam', relationship: '', phone: '(512) 555-1212' }])).toMatch(/relationship/i);
+    expect(findMissingRequiredEmergencyContactError([{ name: 'Sam', relationship: 'Son', phone: '' }])).toMatch(/phone/i);
+    expect(findMissingRequiredEmergencyContactError([{ name: '', relationship: 'Son', phone: '(512) 555-1212' }])).toMatch(/name/i);
+    expect(
+      findMissingRequiredEmergencyContactError([{ name: 'Sam', relationship: 'Son', phone: '(512) 555-1212' }])
+    ).toBeNull();
+  });
+
+  it('rejects emergency contact phone with fewer than 10 digits in findIntakeFormatError', () => {
+    const result = findIntakeFormatError({
+      emergencyContacts: [{ name: 'Sam', relationship: 'Son', phone: '555-123' }],
+    });
+    expect(result?.step).toBe(1);
+    expect(result?.message).toMatch(/10 digits/i);
   });
 });

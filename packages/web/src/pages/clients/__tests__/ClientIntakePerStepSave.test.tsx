@@ -61,6 +61,7 @@ const VALID_STEP1_DATA = {
     state: 'TX',
     postalCode: '78701',
   },
+  emergencyContacts: [{ name: 'John Doe', relationship: 'Spouse', phone: '(555) 222-3333' }],
 };
 
 describe('ClientIntakeWorkflow - Per-step Save button (wdvf3adau9)', () => {

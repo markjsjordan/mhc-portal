@@ -75,6 +75,9 @@ test.describe('Client intake wizard per-step Save button (wdvf3adau9)', () => {
     await page.locator('#address-state').click();
     await page.getByRole('option', { name: /Texas \(TX\)/i }).click();
     await page.locator('#address-postal').fill('78701');
+    await page.locator('#emergency-contact-name-0').fill('Draft Emergency');
+    await page.locator('#emergency-contact-rel-0').fill('Spouse');
+    await page.locator('#emergency-contact-phone-0').fill('5125550199');
 
     // 3. First Save -> POST /api/clients creates PENDING_INTAKE draft, stays on Step 1
     await saveBtn.click();

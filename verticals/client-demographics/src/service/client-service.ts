@@ -21,11 +21,15 @@ import {
   CreateClientInput,
   UpdateClientInput,
   ClientSearchFilters,
+  EmergencyContact,
+  CreateEmergencyContactInput,
+  UpdateEmergencyContactInput,
+  Phone,
   MANUALLY_SELECTABLE_CLIENT_STATUSES,
-} from '../types/client';
-import { ClientRepository } from '../repository/client-repository';
-import { ClientValidator } from '../validation/client-validator';
-import type { ClientAuditService, AuditQuery, AuditReport } from './client-audit-service';
+} from '../types/client.js';
+import { ClientRepository } from '../repository/client-repository.js';
+import { ClientValidator } from '../validation/client-validator.js';
+import type { ClientAuditService, AuditQuery, AuditReport } from './client-audit-service.js';
 
 export interface ClientStatusHook {
   handleClientStatusChange(
@@ -144,7 +148,7 @@ export class ClientService {
       lastName: input.lastName,
       dateOfBirth: input.dateOfBirth,
       primaryAddress: input.primaryAddress,
-      emergencyContacts: input.emergencyContacts || [],
+      emergencyContacts: this.normalizeEmergencyContacts(input.emergencyContacts),
       authorizedContacts: [],
       programs: [],
       serviceEligibility: {
@@ -312,37 +316,69 @@ export class ClientService {
     return this.filterSensitiveData(client, context);
   }
 
-  /**
-   * Update client
-   */
-  async updateClient(
-    id: string,
-    updates: UpdateClientInput,
+  private normalizePhone(phone: Partial<Phone>): Phone {
+    return {
+      number: (phone.number ?? '').trim(),
+      type: phone.type ?? 'MOBILE',
+      canReceiveSMS: phone.canReceiveSMS ?? false,
+    };
+  }
+
+  private normalizeEmergencyContact(
+    contact: CreateEmergencyContactInput & { id?: string },
+    defaultPrimary: boolean
+  ): EmergencyContact {
+    const trimmedEmail = contact.email?.trim();
+    const trimmedNotes = contact.notes?.trim();
+    return {
+      id: contact.id?.trim() || uuidv4(),
+      name: contact.name.trim(),
+      relationship: contact.relationship.trim(),
+      phone: this.normalizePhone(contact.phone),
+      ...(contact.alternatePhone !== undefined
+        ? { alternatePhone: this.normalizePhone(contact.alternatePhone) }
+        : {}),
+      ...(trimmedEmail ? { email: trimmedEmail } : {}),
+      ...(contact.address !== undefined ? { address: contact.address } : {}),
+      isPrimary: contact.isPrimary ?? defaultPrimary,
+      canMakeHealthcareDecisions: contact.canMakeHealthcareDecisions ?? false,
+      ...(trimmedNotes ? { notes: trimmedNotes } : {}),
+    };
+  }
+
+  private normalizeEmergencyContacts(contacts: EmergencyContact[]): EmergencyContact[] {
+    return contacts.map((contact, index) =>
+      this.normalizeEmergencyContact(contact, index === 0)
+    );
+  }
+
+  private enforceStatusUpdatePermission(
+    existingStatus: CoreClientStatus | string,
+    nextStatus: CoreClientStatus | string | undefined,
     context: UserContext
-  ): Promise<Client> {
-    this.permissionService.requirePermission(context, 'clients:update');
-
-    // Verify client exists (internal existence check, not a PHI read — skip audit log)
-    const existing = await this.getClientById(id, context, true);
-
-    // Defense-in-depth: only administrators can manually change client status.
-    // Non-admins (e.g. COORDINATOR) may only trigger the intake auto-promotion (PENDING_INTAKE -> ACTIVE).
-    if (updates.status !== undefined && updates.status !== existing.status) {
+  ): void {
+    if (nextStatus !== undefined && nextStatus !== existingStatus) {
       const isAdmin = context.roles.some((r) => (ADMIN_ROLES as readonly string[]).includes(r));
       const isIntakeAutoPromotion =
-        existing.status === 'PENDING_INTAKE' && updates.status === 'ACTIVE';
+        existingStatus === 'PENDING_INTAKE' && nextStatus === 'ACTIVE';
       if (!isAdmin && !isIntakeAutoPromotion) {
         throw new PermissionError('Only administrators can manually update client status');
       }
     }
+  }
 
-    // Validate updates
-    const validation = this.validator.validateUpdate(updates);
-    if (!validation.success) {
-      const errorDetails = validation.errors?.map((e) => e.message).join('; ');
-      throw new ValidationError(errorDetails ? `Invalid update data: ${errorDetails}` : 'Invalid update data', {
-        errors: validation.errors,
-      });
+  private async applyClientUpdate(
+    id: string,
+    existing: Client,
+    updates: UpdateClientInput,
+    context: UserContext
+  ): Promise<Client> {
+    // Apply updates (consents are stored in client_consents, not clients table)
+    const { consents, ...rawClientUpdates } = updates;
+    const clientUpdates: Partial<Client> = { ...rawClientUpdates };
+
+    if (updates.emergencyContacts !== undefined) {
+      clientUpdates.emergencyContacts = this.normalizeEmergencyContacts(updates.emergencyContacts);
     }
 
     // If address changed, re-geocode
@@ -350,26 +386,23 @@ export class ClientService {
       try {
         const geocoded = await this.geocodingService.geocodeAddress(updates.primaryAddress);
         if (geocoded) {
-          (updates as Partial<Client>).coordinates = {
+          clientUpdates.coordinates = {
             lat: geocoded.latitude,
-            lng: geocoded.longitude
+            lng: geocoded.longitude,
           };
-          (updates as Partial<Client>).geocodingConfidence = geocoded.confidence;
-          (updates as Partial<Client>).geocodedAt = new Date();
-          (updates as Partial<Client>).geocodingFailed = false;
+          clientUpdates.geocodingConfidence = geocoded.confidence;
+          clientUpdates.geocodedAt = new Date();
+          clientUpdates.geocodingFailed = false;
         } else {
           console.warn(`Failed to geocode updated address for client ${id}`);
-          (updates as Partial<Client>).geocodingFailed = true;
+          clientUpdates.geocodingFailed = true;
         }
       } catch (error) {
         console.error('Geocoding error during client update:', error);
-        (updates as Partial<Client>).geocodingFailed = true;
+        clientUpdates.geocodingFailed = true;
       }
     }
 
-    // Apply updates (consents are stored in client_consents, not clients table)
-    const { consents, ...rawClientUpdates } = updates;
-    const clientUpdates: Partial<Client> = { ...rawClientUpdates };
     if (rawClientUpdates.noKnownAllergies === true) {
       clientUpdates.allergies = [];
     } else if (
@@ -385,6 +418,7 @@ export class ClientService {
         noKnownAllergies: clientUpdates.noKnownAllergies,
       };
     }
+
     const updated = await this.repository.update(id, clientUpdates, context);
 
     if (consents !== undefined) {
@@ -430,6 +464,59 @@ export class ClientService {
     await cache.del(CacheKeys.clientsByOrganization(existing.organizationId));
 
     return updated;
+  }
+
+  /**
+   * Update client (partial PATCH)
+   */
+  async updateClient(
+    id: string,
+    updates: UpdateClientInput,
+    context: UserContext
+  ): Promise<Client> {
+    this.permissionService.requirePermission(context, 'clients:update');
+
+    // Verify client exists (internal existence check, not a PHI read — skip audit log)
+    const existing = await this.getClientById(id, context, true);
+
+    // Defense-in-depth: only administrators can manually change client status.
+    // Non-admins (e.g. COORDINATOR) may only trigger the intake auto-promotion (PENDING_INTAKE -> ACTIVE).
+    this.enforceStatusUpdatePermission(existing.status, updates.status, context);
+
+    // Validate updates
+    const validation = this.validator.validateUpdate(updates);
+    if (!validation.success) {
+      const errorDetails = validation.errors?.map((e) => e.message).join('; ');
+      throw new ValidationError(errorDetails ? `Invalid update data: ${errorDetails}` : 'Invalid update data', {
+        errors: validation.errors,
+      });
+    }
+
+    return await this.applyClientUpdate(id, existing, updates, context);
+  }
+
+  /**
+   * Replace client (full PUT update — requires required client fields and >= 1 emergency contact)
+   */
+  async replaceClient(
+    id: string,
+    updates: UpdateClientInput,
+    context: UserContext
+  ): Promise<Client> {
+    this.permissionService.requirePermission(context, 'clients:update');
+
+    const existing = await this.getClientById(id, context, true);
+    this.enforceStatusUpdatePermission(existing.status, updates.status, context);
+
+    const validation = this.validator.validateFullUpdate(updates);
+    if (!validation.success) {
+      const errorDetails = validation.errors?.map((e) => e.message).join('; ');
+      throw new ValidationError(errorDetails ? `Invalid update data: ${errorDetails}` : 'Invalid update data', {
+        errors: validation.errors,
+      });
+    }
+
+    return await this.applyClientUpdate(id, existing, updates, context);
   }
 
   /**
@@ -544,18 +631,30 @@ export class ClientService {
    */
   async addEmergencyContact(
     clientId: string,
-    contact: Omit<import('../types/client').EmergencyContact, 'id'>,
+    contact: CreateEmergencyContactInput,
     context: UserContext
   ): Promise<Client> {
+    this.permissionService.requirePermission(context, 'clients:update');
+
+    const validation = this.validator.validateEmergencyContact(contact);
+    if (!validation.success) {
+      const errorDetails = validation.errors?.map((e) => e.message).join('; ');
+      throw new ValidationError(
+        errorDetails ? `Invalid emergency contact: ${errorDetails}` : 'Invalid emergency contact',
+        { errors: validation.errors }
+      );
+    }
+
     // Internal existence check feeding a mutation, not a standalone PHI read — skip audit log
     const client = await this.getClientById(clientId, context, true);
+    const existingContacts = client.emergencyContacts ?? [];
+    const newContact = this.normalizeEmergencyContact(contact, existingContacts.length === 0);
 
-    const newContact = {
-      ...contact,
-      id: uuidv4(),
-    };
+    const updatedExisting = newContact.isPrimary
+      ? existingContacts.map((existing) => ({ ...existing, isPrimary: false }))
+      : existingContacts;
 
-    const emergencyContacts = [...client.emergencyContacts, newContact];
+    const emergencyContacts = [...updatedExisting, newContact];
 
     return await this.updateClient(
       clientId,
@@ -570,15 +669,69 @@ export class ClientService {
   async updateEmergencyContact(
     clientId: string,
     contactId: string,
-    updates: Partial<Omit<import('../types/client').EmergencyContact, 'id'>>,
+    updates: UpdateEmergencyContactInput,
     context: UserContext
   ): Promise<Client> {
+    this.permissionService.requirePermission(context, 'clients:update');
+
     // Internal existence check feeding a mutation, not a standalone PHI read — skip audit log
     const client = await this.getClientById(clientId, context, true);
+    const existingContacts = client.emergencyContacts ?? [];
 
-    const emergencyContacts = client.emergencyContacts.map((contact) =>
-      contact.id === contactId ? { ...contact, ...updates } : contact
+    const targetIndex = existingContacts.findIndex((c) => c.id === contactId);
+    if (targetIndex === -1) {
+      throw new NotFoundError('Emergency contact');
+    }
+
+    const targetContact = existingContacts[targetIndex]!;
+    const mergedPhone: Phone = updates.phone
+      ? {
+          number: updates.phone.number ?? targetContact.phone?.number ?? '',
+          type: updates.phone.type ?? targetContact.phone?.type ?? 'MOBILE',
+          canReceiveSMS: updates.phone.canReceiveSMS ?? targetContact.phone?.canReceiveSMS ?? false,
+        }
+      : targetContact.phone;
+
+    const mergedAlternatePhone =
+      updates.alternatePhone !== undefined
+        ? {
+            number: updates.alternatePhone.number ?? targetContact.alternatePhone?.number ?? '',
+            type: updates.alternatePhone.type ?? targetContact.alternatePhone?.type ?? 'MOBILE',
+            canReceiveSMS:
+              updates.alternatePhone.canReceiveSMS ??
+              targetContact.alternatePhone?.canReceiveSMS ??
+              false,
+          }
+        : targetContact.alternatePhone;
+
+    const mergedCandidate = {
+      ...targetContact,
+      ...updates,
+      id: targetContact.id,
+      phone: mergedPhone,
+      ...(mergedAlternatePhone !== undefined ? { alternatePhone: mergedAlternatePhone } : {}),
+    };
+
+    const validation = this.validator.validateEmergencyContact(mergedCandidate);
+    if (!validation.success) {
+      const errorDetails = validation.errors?.map((e) => e.message).join('; ');
+      throw new ValidationError(
+        errorDetails ? `Invalid emergency contact: ${errorDetails}` : 'Invalid emergency contact',
+        { errors: validation.errors }
+      );
+    }
+
+    const normalizedUpdated = this.normalizeEmergencyContact(
+      mergedCandidate,
+      targetContact.isPrimary
     );
+
+    const emergencyContacts = existingContacts.map((contact, idx) => {
+      if (idx === targetIndex) {
+        return normalizedUpdated;
+      }
+      return updates.isPrimary === true ? { ...contact, isPrimary: false } : contact;
+    });
 
     return await this.updateClient(
       clientId,
@@ -595,16 +748,34 @@ export class ClientService {
     contactId: string,
     context: UserContext
   ): Promise<Client> {
+    this.permissionService.requirePermission(context, 'clients:update');
+
     // Internal existence check feeding a mutation, not a standalone PHI read — skip audit log
     const client = await this.getClientById(clientId, context, true);
+    const existingContacts = client.emergencyContacts ?? [];
 
-    const emergencyContacts = client.emergencyContacts.filter(
+    const target = existingContacts.find((contact) => contact.id === contactId);
+    if (!target) {
+      throw new NotFoundError('Emergency contact');
+    }
+
+    const remaining = existingContacts.filter(
       (contact) => contact.id !== contactId
     );
 
+    if (remaining.length === 0) {
+      throw new ValidationError(
+        'At least one emergency contact is required on a client record'
+      );
+    }
+
+    if (target.isPrimary && !remaining.some((contact) => contact.isPrimary)) {
+      remaining[0] = { ...remaining[0]!, isPrimary: true };
+    }
+
     return await this.updateClient(
       clientId,
-      { emergencyContacts },
+      { emergencyContacts: remaining },
       context
     );
   }

@@ -130,3 +130,37 @@ describe('clientApi family portal access (wdvf3acun8)', () => {
     expect(result).toEqual(mockClient);
   });
 });
+
+describe('clientApi emergency contact endpoints (wdvf3aenar)', () => {
+  it('calls POST/PATCH/DELETE /api/clients/:id/emergency-contacts(/:contactId)', async () => {
+    const mockClient = { id: 'client-1', emergencyContacts: [] };
+    const mockApiClient: ApiClient = {
+      get: vi.fn(),
+      post: vi.fn().mockResolvedValue({ success: true, data: mockClient }),
+      put: vi.fn(),
+      patch: vi.fn().mockResolvedValue({ success: true, data: mockClient }),
+      delete: vi.fn().mockResolvedValue({ success: true, data: mockClient }),
+    };
+
+    const service = createClientApiService(mockApiClient);
+    const input = {
+      name: 'Jane Smith',
+      relationship: 'Daughter',
+      phone: { number: '(512) 555-0101', type: 'MOBILE' as const, canReceiveSMS: false },
+      isPrimary: true,
+      canMakeHealthcareDecisions: true,
+    };
+
+    await service.addEmergencyContact('client-1', input);
+    expect(mockApiClient.post).toHaveBeenCalledWith('/api/clients/client-1/emergency-contacts', input);
+
+    await service.updateEmergencyContact('client-1', 'ec-1', { relationship: 'Sister' });
+    expect(mockApiClient.patch).toHaveBeenCalledWith(
+      '/api/clients/client-1/emergency-contacts/ec-1',
+      { relationship: 'Sister' }
+    );
+
+    await service.removeEmergencyContact('client-1', 'ec-1');
+    expect(mockApiClient.delete).toHaveBeenCalledWith('/api/clients/client-1/emergency-contacts/ec-1');
+  });
+});
