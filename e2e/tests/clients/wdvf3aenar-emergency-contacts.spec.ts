@@ -1,12 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { getPersonaAuth } from '../../fixtures/auth';
 
 test.describe('Client Emergency Contacts (wdvf3aenar)', () => {
   test('enforces emergency contact on intake Step 1, displays/edits on Client Detail, and enforces partial PATCH contract', async ({
     page,
   }) => {
-    const admin = getPersonaAuth('admin');
-
     await page.goto('/login');
     await page.locator('input[type="email"]').fill('admin@folkcare.example');
     await page.locator('input[type="password"]').fill('Admin123!');
@@ -36,14 +33,33 @@ test.describe('Client Emergency Contacts (wdvf3aenar)', () => {
     await expect(page.getByText('Care Assessment')).toBeVisible();
 
     // 2. API contract: POST requires emergencyContacts, partial PATCH without emergencyContacts succeeds, PATCH [] fails
+    const loginRes = await page.request.post('/api/auth/login', {
+      data: {
+        email: 'admin@folkcare.example',
+        password: 'Admin123!',
+      },
+    });
+    expect(loginRes.status()).toBe(200);
+    const loginBody = (await loginRes.json()) as {
+      data?: {
+        tokens?: { accessToken?: string };
+        user?: { organizationId?: string };
+      };
+    };
+    const accessToken = loginBody.data?.tokens?.accessToken;
+    const organizationId = loginBody.data?.user?.organizationId;
+    expect(accessToken).toBeTruthy();
+    expect(organizationId).toBeTruthy();
+
     const headers = {
-      Authorization: `Bearer ${admin.token}`,
+      Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     };
     const suffix = Date.now().toString().slice(-6);
     const createRes = await page.request.post('/api/clients', {
       headers,
       data: {
+        organizationId,
         firstName: 'ApiEC',
         lastName: `Test${suffix}`,
         dateOfBirth: '1955-06-15',
