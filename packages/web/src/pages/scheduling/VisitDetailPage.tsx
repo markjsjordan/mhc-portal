@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { formatCalendarDate } from '@/core/utils';
 import {
   ArrowLeft,
@@ -76,6 +76,7 @@ const getStatusSubtitle = (status: string) => {
 export const VisitDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const { data: apiVisit, isLoading, isError, error, refetch } = useVisit(id);
 
@@ -116,6 +117,15 @@ export const VisitDetailPage: React.FC = () => {
     hasAnyRole(VISIT_CANCEL_DELETE_ROLES);
 
   const visit: Visit | null = apiVisit ?? null;
+
+  useEffect(() => {
+    if (location.hash === '#visit-notes' && visit) {
+      const el = document.getElementById('visit-notes');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [location.hash, visit]);
 
   // null patternId = standalone visit; only a truthy patternId is a series member.
   const handleInitiateAction = (action: VisitSeriesScopeAction) => {

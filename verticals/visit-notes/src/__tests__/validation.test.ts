@@ -21,6 +21,48 @@ import {
 
 describe('Visit Notes Validation', () => {
   describe('createVisitNoteSchema', () => {
+    describe('visibility (wdvf3aenan)', () => {
+      const base = {
+        visitId: '123e4567-e89b-12d3-a456-426614174000',
+        organizationId: '123e4567-e89b-12d3-a456-426614174001',
+        caregiverId: '123e4567-e89b-12d3-a456-426614174002',
+        noteText: 'Enjoyed a walk.',
+      };
+
+      it('defaults visibility to INTERNAL', () => {
+        const r = createVisitNoteSchema.safeParse(base);
+        expect(r.success && r.data.visibility).toBe('INTERNAL');
+      });
+
+      it('accepts FAMILY_VISIBLE', () => {
+        const r = createVisitNoteSchema.safeParse({ ...base, visibility: 'FAMILY_VISIBLE' });
+        expect(r.success).toBe(true);
+      });
+
+      it('rejects invalid visibility', () => {
+        expect(createVisitNoteSchema.safeParse({ ...base, visibility: 'PUBLIC' }).success).toBe(false);
+      });
+
+      it('rejects INCIDENT notes marked FAMILY_VISIBLE', () => {
+        expect(
+          createVisitNoteSchema.safeParse({ ...base, noteType: 'INCIDENT', visibility: 'FAMILY_VISIBLE' }).success
+        ).toBe(false);
+        expect(
+          createVisitNoteSchema.safeParse({
+            ...base,
+            isIncident: true,
+            incidentSeverity: 'MINOR',
+            incidentDescription: 'Slip',
+            visibility: 'FAMILY_VISIBLE',
+          }).success
+        ).toBe(false);
+      });
+
+      it('allows updating visibility', () => {
+        expect(updateVisitNoteSchema.safeParse({ visibility: 'FAMILY_VISIBLE' }).success).toBe(true);
+      });
+    });
+
     it('should validate a valid general note', () => {
       const validNote: CreateVisitNoteInput = {
         visitId: '123e4567-e89b-12d3-a456-426614174000',

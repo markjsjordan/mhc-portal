@@ -6,7 +6,7 @@
 
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
-import { AuthMiddleware, type Database } from '@folkcare/core';
+import { AuthMiddleware, isFamilyOrClientOnly, type Database } from '@folkcare/core';
 import { NoteSummarizationService } from '@folkcare/ai-services';
 import type { NoteContextRecord } from '@folkcare/ai-services';
 
@@ -68,6 +68,16 @@ export function createVisitNotesRouter(db: Database): Router {
    */
   router.post('/autofill-suggestions', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
+      const user = req.user;
+      if (!user || isFamilyOrClientOnly(user)) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied: AI note suggestions are not available to portal users',
+          code: 'PERMISSION_DENIED',
+        });
+        return;
+      }
+      const organizationId = user.organizationId ?? undefined;
       const parsedBody = autofillRequestSchema.parse(req.body);
       const { visitId, clientId: explicitClientId, caregiverId: explicitCaregiverId } = parsedBody;
 
@@ -75,13 +85,13 @@ export function createVisitNotesRouter(db: Database): Router {
       let effectiveCaregiverId = explicitCaregiverId;
 
       // 1. Fetch visit details if possible
-      const visitDetails = await fetchVisitAutofillContext(db, visitId);
+      const visitDetails = await fetchVisitAutofillContext(db, visitId, organizationId);
       effectiveClientId ??= visitDetails.clientId;
       effectiveCaregiverId ??= visitDetails.caregiverId;
       const { serviceTypeName, clientName, caregiverName, scheduledDate } = visitDetails;
 
       // 2. Query previous notes for this client / caregiver
-      const previousNotes = await fetchPreviousNotes(db, effectiveClientId, effectiveCaregiverId);
+      const previousNotes = await fetchPreviousNotes(db, effectiveClientId, effectiveCaregiverId, organizationId);
 
       // 3. Generate suggestions using NoteSummarizationService from @folkcare/ai-services
       const suggestions = await aiService.generateAutofillSuggestions({
@@ -124,7 +134,11 @@ interface VisitAutofillContext {
   scheduledDate?: string;
 }
 
-async function fetchVisitAutofillContext(db: Database, visitId: string): Promise<VisitAutofillContext> {
+async function fetchVisitAutofillContext(
+  db: Database,
+  visitId: string,
+  organizationId?: string
+): Promise<VisitAutofillContext> {
   const result: VisitAutofillContext = {};
   try {
     const visitResult = await db.query(
@@ -143,8 +157,9 @@ async function fetchVisitAutofillContext(db: Database, visitId: string): Promise
        FROM visits v
        LEFT JOIN clients c ON v.client_id = c.id
        LEFT JOIN caregivers cg ON v.assigned_caregiver_id = cg.id
-       WHERE v.id = $1 AND v.deleted_at IS NULL`,
-      [visitId]
+       WHERE v.id = $1 AND v.deleted_at IS NULL
+         AND ($2::uuid IS NULL OR v.organization_id = $2)`,
+      [visitId, organizationId ?? null]
     );
 
     if (visitResult.rows.length > 0) {
@@ -183,7 +198,8 @@ async function fetchVisitAutofillContext(db: Database, visitId: string): Promise
 async function fetchPreviousNotes(
   db: Database,
   clientId?: string,
-  caregiverId?: string
+  caregiverId?: string,
+  organizationId?: string
 ): Promise<NoteContextRecord[]> {
   const previousNotes: NoteContextRecord[] = [];
   if (clientId === undefined) return previousNotes;
@@ -204,9 +220,10 @@ async function fetchPreviousNotes(
        WHERE v.client_id = $1
          AND ($2::uuid IS NULL OR vn.caregiver_id = $2)
          AND vn.deleted_at IS NULL
+         AND ($3::uuid IS NULL OR v.organization_id = $3)
        ORDER BY vn.created_at DESC
        LIMIT 15`,
-      [clientId, caregiverId ?? null]
+      [clientId, caregiverId ?? null, organizationId ?? null]
     );
 
     for (const row of notesResult.rows as unknown as VisitNoteRow[]) {

@@ -16,6 +16,11 @@ import {
   UUID,
   PermissionService,
   projectVisitForRole,
+  projectVisitsForRole,
+  projectVisitNotesForRole,
+  isFamilyOrClientOnly,
+  VISIT_NOTE_VISIBILITIES,
+  type VisitNoteVisibility,
 } from '@folkcare/core';
 import {
   ScheduleRepository,
@@ -116,7 +121,197 @@ function checkVisitReadScope(
   return null;
 }
 
+const updateVisitNoteBodySchema = z
+  .object({
+    noteText: z.string().min(1).max(50000).optional(),
+    noteType: z.enum(['GENERAL', 'CLINICAL', 'INCIDENT', 'TASK']).optional(),
+    visibility: z.enum(VISIT_NOTE_VISIBILITIES).optional(),
+    isIncident: z.boolean().optional(),
+    incidentSeverity: z.string().min(1).max(50).optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, {
+    message: 'At least one field is required',
+  });
+
+function isVisitNoteVisibility(value: unknown): value is VisitNoteVisibility {
+  return typeof value === 'string' && (VISIT_NOTE_VISIBILITIES as readonly string[]).includes(value);
+}
+
+function isElevatedSchedulingStaff(context: UserContext): boolean {
+  return context.roles.some((r) => SCHEDULING_ROLES.includes(r));
+}
+
+/** Note-write authority: staff with scheduling update, caregivers, clinical roles, or notes:create. Never portal users. */
+function canWriteVisitNotes(context: UserContext): boolean {
+  if (isFamilyOrClientOnly(context)) return false;
+  return (
+    hasSchedulingAccess(context, 'update') ||
+    context.roles.some((r) => ['CAREGIVER', 'NURSE', 'NURSE_RN', 'NURSE_LPN', 'CLINICAL'].includes(r)) ||
+    context.permissions.some(
+      (p) => p === 'notes:create' || p === 'notes:*' || p === 'visit_notes:create' || p === 'visit_notes:*'
+    )
+  );
+}
+
+function isCaregiverOutOfScope(context: UserContext, assignedCaregiverId: string | null): boolean {
+  return (
+    !isElevatedSchedulingStaff(context) &&
+    context.roles.includes('CAREGIVER') &&
+    context.caregiverId !== undefined &&
+    context.caregiverId !== '' &&
+    assignedCaregiverId !== context.caregiverId
+  );
+}
+
+function isVisitOrgMismatch(context: UserContext, visitOrgId: string): boolean {
+  return (
+    !context.roles.includes('SUPER_ADMIN') &&
+    Boolean(context.organizationId) &&
+    visitOrgId !== context.organizationId
+  );
+}
+
+function canReadStaffNotes(context: UserContext): boolean {
+  return (
+    hasSchedulingAccess(context, 'read') ||
+    context.roles.includes('CAREGIVER') ||
+    context.permissions.some(
+      (p) => p === 'notes:read' || p === 'notes:*' || p === 'visit_notes:read' || p === 'visit_notes:*'
+    )
+  );
+}
+
+function isNoteImmutable(row: Record<string, unknown>): boolean {
+  if (row.is_locked === true) return true;
+  const createdAtMs = row.created_at ? new Date(String(row.created_at)).getTime() : NaN;
+  return !Number.isNaN(createdAtMs) && Date.now() - createdAtMs >= 24 * 60 * 60 * 1000;
+}
+
+function validateCreateNoteInput(body: Record<string, unknown>): { status: number; error: string; code?: string } | null {
+  const { noteType = 'GENERAL', visibility = 'INTERNAL', noteText, isIncident = false, incidentSeverity } = body;
+  if (typeof noteText !== 'string' || noteText.trim() === '') {
+    return { status: 400, error: 'noteText is required' };
+  }
+  const allowedNoteTypes = ['GENERAL', 'CLINICAL', 'INCIDENT', 'TASK'];
+  if (typeof noteType !== 'string' || !allowedNoteTypes.includes(noteType)) {
+    return { status: 400, error: `Invalid noteType. Must be one of: ${allowedNoteTypes.join(', ')}` };
+  }
+  if (!isVisitNoteVisibility(visibility)) {
+    return { status: 400, error: `Invalid visibility. Must be one of: ${VISIT_NOTE_VISIBILITIES.join(', ')}` };
+  }
+  if ((isIncident === true || noteType === 'INCIDENT') && visibility === 'FAMILY_VISIBLE') {
+    return { status: 400, error: 'Incident notes must remain INTERNAL', code: 'INCIDENT_NOTES_MUST_BE_INTERNAL' };
+  }
+  if (isIncident === true && incidentSeverity === undefined) {
+    return { status: 400, error: 'incidentSeverity is required when isIncident is true' };
+  }
+  return null;
+}
+
+function buildPatchNoteSets(
+  body: z.infer<typeof updateVisitNoteBodySchema>,
+  noteId: string,
+  visitId: string,
+  userId: string
+): { sets: string[]; values: unknown[] } {
+  const sets: string[] = [];
+  const values: unknown[] = [noteId, visitId];
+  const addSet = (column: string, value: unknown): void => {
+    values.push(value);
+    sets.push(`${column} = $${values.length}`);
+  };
+  if (body.noteText !== undefined) addSet('note_text', body.noteText.trim());
+  if (body.noteType !== undefined) addSet('note_type', body.noteType);
+  if (body.visibility !== undefined) addSet('visibility', body.visibility);
+  if (body.isIncident !== undefined) addSet('is_incident', body.isIncident);
+  if (body.incidentSeverity !== undefined) addSet('incident_severity', body.incidentSeverity);
+  addSet('updated_by', userId);
+  sets.push('updated_at = NOW()');
+  return { sets, values };
+}
+
+async function logVisitNoteAudit(
+  db: Database,
+  context: UserContext,
+  req: Request,
+  action: 'READ' | 'CREATE' | 'UPDATE',
+  visitId: string,
+  metadata: Record<string, unknown>
+): Promise<void> {
+  try {
+    const auditService = new AuditService(db);
+    await auditService.logEvent(context, {
+      eventType: action === 'READ' ? 'DATA_ACCESS' : 'DATA_MODIFICATION',
+      resource: 'VISIT_NOTES',
+      resourceId: visitId,
+      action,
+      result: 'SUCCESS',
+      metadata,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+    });
+  } catch {
+    console.error(`Audit trail logging failed for visit notes ${action.toLowerCase()}`);
+  }
+}
+
+async function resolveNoteCaregiverId(
+  db: Database,
+  assignedCaregiverId: string | null,
+  isAdminOrCoordinator: boolean
+): Promise<{ caregiverId: string | null } | { status: number; error: string }> {
+  if (assignedCaregiverId != null) {
+    const caregiverCheck = await db.query(
+      `SELECT id FROM caregivers WHERE id = $1 AND deleted_at IS NULL`,
+      [assignedCaregiverId]
+    );
+    if (caregiverCheck.rows.length === 0 && !isAdminOrCoordinator) {
+      return { status: 403, error: 'Access denied' };
+    }
+    return {
+      caregiverId: caregiverCheck.rows.length > 0 ? (caregiverCheck.rows[0] as { id: string }).id : null,
+    };
+  }
+  if (!isAdminOrCoordinator) {
+    return { status: 400, error: 'Visit is not assigned to a caregiver' };
+  }
+  return { caregiverId: null };
+}
+
+function mapVisitNoteRow(r: Record<string, unknown>): Record<string, unknown> {
+  const firstName = typeof r.author_first_name === 'string' ? r.author_first_name : '';
+  const lastName = typeof r.author_last_name === 'string' ? r.author_last_name : '';
+  const fullName = `${firstName} ${lastName}`.trim();
+  const authorEmail = typeof r.author_email === 'string' ? r.author_email : null;
+  const authorRoles = Array.isArray(r.author_roles) ? (r.author_roles as string[]) : [];
+
+  return {
+    id: r.id,
+    visitId: r.visit_id,
+    caregiverId: r.caregiver_id ?? null,
+    noteType: r.note_type ?? 'GENERAL',
+    visibility: r.visibility === 'FAMILY_VISIBLE' ? 'FAMILY_VISIBLE' : 'INTERNAL',
+    noteText: r.note_text ?? '',
+    noteHtml: r.note_html ?? null,
+    activitiesPerformed: r.activities_performed ?? [],
+    clientMood: r.client_mood ?? null,
+    clientConditionNotes: r.client_condition_notes ?? null,
+    isIncident: Boolean(r.is_incident),
+    incidentSeverity: r.incident_severity ?? null,
+    incidentDescription: r.incident_description ?? null,
+    isLocked: Boolean(r.is_locked),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    createdBy: r.created_by,
+    authorName: fullName || authorEmail || 'Staff Member',
+    authorEmail,
+    authorRole: authorRoles[0] ?? null,
+  };
+}
+
 export function hasSchedulingAccess(context: UserContext, action: 'read' | 'update'): boolean {
+  // Portal users (FAMILY / FAMILY_MEMBER / CLIENT) never pass scheduling guards even if they hold visits:read
+  if (isFamilyOrClientOnly(context)) return false;
   const hasRole = context.roles.some((role) => SCHEDULING_ROLES.includes(role));
   const hasPerm = context.permissions.some((perm) => {
     if (perm === '*:*' || perm === 'schedules:*' || perm === 'visits:*') return true;
@@ -706,7 +901,7 @@ export function createVisitRouter(db: Database): Router {
    * GET /api/visits/calendar
    * Get visits for calendar view (optimized for month/week display)
    */
-  router.get('/calendar', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/calendar', requireSchedulingAccess('read'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const context = getUserContext(req);
 
@@ -783,7 +978,7 @@ export function createVisitRouter(db: Database): Router {
 
       res.json({
         success: true,
-        data: visits,
+        data: projectVisitsForRole(visits as unknown as Record<string, unknown>[], context),
         meta: {
           startDate: startDateStr,
           endDate: endDateStr,
@@ -2743,6 +2938,15 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
+      if (isFamilyOrClientOnly(context)) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied: visit completion records are internal',
+          code: 'PERMISSION_DENIED',
+        });
+        return;
+      }
+
       const visitId = req.params.id;
       if (!visitId || !isValidUUID(visitId)) {
         res.status(400).json({ success: false, error: 'Invalid visit ID format' });
@@ -3948,124 +4152,345 @@ export function createVisitRouter(db: Database): Router {
 
   /**
    * GET /api/visits/:id/notes
-   * List all non-deleted notes/comments for a visit, newest first
+   * List all non-deleted notes for a visit, newest first.
+   * FAMILY / FAMILY_MEMBER / CLIENT callers only ever receive FAMILY_VISIBLE notes (redacted).
    */
   router.get('/:id/notes', async (req: Request, res: Response, next: NextFunction) => {
     try {
       const context = getUserContext(req);
       const { id: visitId } = req.params;
 
-      const isSuperAdmin = context.roles.includes('SUPER_ADMIN');
+      if (!visitId) {
+        res.status(400).json({ success: false, error: 'Visit ID is required' });
+        return;
+      }
+
       const visitCheck = await db.query(
-        `SELECT id, assigned_caregiver_id, organization_id, status
+        `SELECT id, client_id, assigned_caregiver_id, organization_id, status
          FROM visits
          WHERE id = $1 AND deleted_at IS NULL`,
         [visitId]
       );
-
-      if (visitCheck.rows.length === 0) {
-        res.status(404).json({
-          success: false,
-          error: 'Visit not found',
-        });
-        return;
-      }
-
       const visit = visitCheck.rows[0] as {
         id: string;
+        client_id: string;
         assigned_caregiver_id: string | null;
         organization_id: string;
         status: string;
-      };
+      } | undefined;
 
-      if (!isSuperAdmin && context.organizationId && visit.organization_id !== context.organizationId) {
-        res.status(404).json({
-          success: false,
-          error: 'Visit not found',
-        });
+      if (!visit || isVisitOrgMismatch(context, visit.organization_id)) {
+        res.status(404).json({ success: false, error: 'Visit not found' });
         return;
       }
 
-      const canReadNotes =
-        hasSchedulingAccess(context, 'read') ||
-        context.roles.includes('CAREGIVER') ||
-        context.permissions.some((p) => p === 'visit_notes:read' || p === 'visit_notes:*');
-
-      if (!canReadNotes) {
+      const familyOrClient = isFamilyOrClientOnly(context);
+      if (familyOrClient) {
+        const scopeError = checkVisitReadScope(
+          { clientId: visit.client_id, assignedCaregiverId: visit.assigned_caregiver_id },
+          context
+        );
+        if (scopeError) {
+          res.status(scopeError.status).json({
+            success: false,
+            error: scopeError.error,
+            ...(scopeError.code ? { code: scopeError.code } : {}),
+          });
+          return;
+        }
+      } else if (!canReadStaffNotes(context)) {
         res.status(403).json({
           success: false,
           error: 'Access denied: insufficient permissions to view visit notes',
           code: 'PERMISSION_DENIED',
         });
         return;
+      } else if (isCaregiverOutOfScope(context, visit.assigned_caregiver_id)) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied: Caregivers can only view notes for their own assigned visits',
+          code: 'CAREGIVER_SCOPE_VIOLATION',
+        });
+        return;
       }
 
       const result = await db.query(
         `SELECT
-           vn.id,
-           vn.visit_id,
-           vn.caregiver_id,
-           vn.note_type,
-           vn.note_text,
-           vn.note_html,
-           vn.activities_performed,
-           vn.client_mood,
-           vn.client_condition_notes,
-           vn.is_incident,
-           vn.incident_severity,
-           vn.incident_description,
-           vn.created_at,
-           vn.updated_at,
-           vn.created_by,
-           u.first_name AS author_first_name,
-           u.last_name AS author_last_name,
-           u.email AS author_email,
-           u.roles AS author_roles
+           vn.id, vn.visit_id, vn.caregiver_id, vn.note_type, vn.visibility,
+           vn.note_text, vn.note_html, vn.activities_performed, vn.client_mood,
+           vn.client_condition_notes, vn.is_incident, vn.incident_severity,
+           vn.incident_description, vn.is_locked, vn.created_at, vn.updated_at,
+           vn.created_by, u.first_name AS author_first_name, u.last_name AS author_last_name,
+           u.email AS author_email, u.roles AS author_roles
          FROM visit_notes vn
          LEFT JOIN users u ON vn.created_by = u.id
          WHERE vn.visit_id = $1 AND vn.deleted_at IS NULL
+           ${familyOrClient ? "AND vn.visibility = 'FAMILY_VISIBLE' AND vn.is_incident = false" : ''}
          ORDER BY vn.created_at DESC`,
         [visitId]
       );
 
-      const notes = result.rows.map((row) => {
-        const r = row as Record<string, unknown>;
-        const firstName = typeof r.author_first_name === 'string' ? r.author_first_name : '';
-        const lastName = typeof r.author_last_name === 'string' ? r.author_last_name : '';
-        const fullName = `${firstName} ${lastName}`.trim();
-        const authorEmail = typeof r.author_email === 'string' ? r.author_email : null;
-        const authorRoles = Array.isArray(r.author_roles) ? (r.author_roles as string[]) : [];
+      const notes = result.rows.map((row) => mapVisitNoteRow(row as Record<string, unknown>));
+      const visibleNotes = familyOrClient ? projectVisitNotesForRole(notes, context) : notes;
 
-        return {
-          id: r.id,
-          visitId: r.visit_id,
-          caregiverId: r.caregiver_id ?? null,
-          noteType: r.note_type ?? 'GENERAL',
-          noteText: r.note_text ?? '',
-          noteHtml: r.note_html ?? null,
-          activitiesPerformed: r.activities_performed ?? [],
-          clientMood: r.client_mood ?? null,
-          clientConditionNotes: r.client_condition_notes ?? null,
-          isIncident: Boolean(r.is_incident),
-          incidentSeverity: r.incident_severity ?? null,
-          incidentDescription: r.incident_description ?? null,
-          createdAt: r.created_at,
-          updatedAt: r.updated_at,
-          createdBy: r.created_by,
-          authorName: fullName || authorEmail || 'Staff Member',
-          authorEmail,
-          authorRole: authorRoles[0] ?? null,
-        };
+      await logVisitNoteAudit(db, context, req, 'READ', visitId, {
+        count: visibleNotes.length,
+        visibilityScope: familyOrClient ? 'FAMILY_VISIBLE' : 'ALL',
       });
 
-      res.json({
+      res.json({ success: true, data: visibleNotes });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * POST /api/visits/:id/notes
+   * Create a new note for a visit. Visibility defaults to INTERNAL; incident notes are always INTERNAL.
+   */
+  router.post('/:id/notes', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      const { id: visitId } = req.params;
+
+      if (!canWriteVisitNotes(context)) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied: insufficient permissions to write visit notes',
+          code: 'PERMISSION_DENIED',
+        });
+        return;
+      }
+
+      const validationErr = validateCreateNoteInput(req.body as Record<string, unknown>);
+      if (validationErr) {
+        res.status(validationErr.status).json({
+          success: false,
+          error: validationErr.error,
+          ...(validationErr.code ? { code: validationErr.code } : {}),
+        });
+        return;
+      }
+
+      const {
+        noteType = 'GENERAL',
+        visibility = 'INTERNAL',
+        noteText,
+        noteHtml,
+        activitiesPerformed = [],
+        clientMood,
+        clientConditionNotes,
+        isIncident = false,
+        incidentSeverity,
+        incidentDescription,
+        isVoiceNote = false,
+        audioFileUri,
+        transcriptionConfidence,
+      } = req.body;
+
+      const visitCheck = await db.query(
+        `SELECT id, assigned_caregiver_id, organization_id, status
+         FROM visits
+         WHERE id = $1 AND deleted_at IS NULL`,
+        [visitId]
+      );
+      const visit = visitCheck.rows[0] as {
+        id: string;
+        assigned_caregiver_id: string | null;
+        organization_id: string;
+        status: string;
+      } | undefined;
+
+      if (!visit || isVisitOrgMismatch(context, visit.organization_id)) {
+        res.status(404).json({ success: false, error: 'Visit not found' });
+        return;
+      }
+
+      if (isCaregiverOutOfScope(context, visit.assigned_caregiver_id)) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied: Caregivers can only add notes to their own assigned visits',
+          code: 'CAREGIVER_SCOPE_VIOLATION',
+        });
+        return;
+      }
+
+      const cgResolved = await resolveNoteCaregiverId(
+        db,
+        visit.assigned_caregiver_id,
+        hasSchedulingAccess(context, 'update')
+      );
+      if ('error' in cgResolved) {
+        res.status(cgResolved.status).json({ success: false, error: cgResolved.error });
+        return;
+      }
+      const { caregiverId } = cgResolved;
+
+      const result = await db.query(
+        `INSERT INTO visit_notes (
+          visit_id, organization_id, caregiver_id, note_type, visibility, note_text, note_html,
+          activities_performed, client_mood, client_condition_notes, is_incident, incident_severity,
+          incident_description, incident_reported_at, is_voice_note, audio_file_uri,
+          transcription_confidence, is_synced, sync_pending, created_by, updated_by
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+          TRUE, FALSE, $18, $18
+        ) RETURNING *`,
+        [
+          visitId, visit.organization_id, caregiverId, noteType, visibility, noteText.trim(),
+          noteHtml ?? null, JSON.stringify(activitiesPerformed), clientMood ?? null,
+          clientConditionNotes ?? null, isIncident, incidentSeverity ?? null,
+          incidentDescription ?? null, isIncident === true ? new Date() : null,
+          isVoiceNote, audioFileUri ?? null, transcriptionConfidence ?? null, context.userId,
+        ]
+      );
+
+      const created = result.rows[0] as Record<string, unknown>;
+      await logVisitNoteAudit(db, context, req, 'CREATE', visit.id, {
+        noteId: created.id,
+        noteType,
+        visibility,
+        isIncident: isIncident === true,
+      });
+
+      res.status(201).json({
         success: true,
-        data: notes,
+        data: {
+          ...created,
+          visitId: created.visit_id,
+          caregiverId: created.caregiver_id ?? null,
+          noteType: created.note_type ?? 'GENERAL',
+          visibility: created.visibility === 'FAMILY_VISIBLE' ? 'FAMILY_VISIBLE' : 'INTERNAL',
+          isLocked: Boolean(created.is_locked),
+          noteText: created.note_text ?? '',
+          createdAt: created.created_at,
+          updatedAt: created.updated_at,
+          createdBy: created.created_by,
+        },
       });
     } catch (error) {
       next(error);
     }
   });
+
+  /**
+   * PATCH /api/visits/:id/notes/:noteId
+   * Edit an unlocked note and/or toggle its visibility (INTERNAL <-> FAMILY_VISIBLE).
+   * Notes are immutable once locked or older than 24 hours.
+   */
+  router.patch('/:id/notes/:noteId', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = getUserContext(req);
+      const { id: visitId, noteId } = req.params;
+
+      if (!canWriteVisitNotes(context)) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied: insufficient permissions to edit visit notes',
+          code: 'PERMISSION_DENIED',
+        });
+        return;
+      }
+
+      if (!visitId || !isValidUUID(visitId) || !noteId || !isValidUUID(noteId)) {
+        res.status(400).json({ success: false, error: 'Invalid visit or note ID format' });
+        return;
+      }
+
+      const parsed = updateVisitNoteBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: 'Invalid request body', code: 'VALIDATION_ERROR' });
+        return;
+      }
+      const body = parsed.data;
+
+      const existing = await db.query(
+        `SELECT vn.*, v.organization_id AS visit_org_id, v.assigned_caregiver_id AS visit_caregiver_id
+         FROM visit_notes vn
+         INNER JOIN visits v ON vn.visit_id = v.id
+         WHERE vn.id = $1 AND vn.visit_id = $2 AND vn.deleted_at IS NULL AND v.deleted_at IS NULL`,
+        [noteId, visitId]
+      );
+      const row = existing.rows[0] as Record<string, unknown> | undefined;
+      if (!row || isVisitOrgMismatch(context, String(row.visit_org_id ?? ''))) {
+        res.status(404).json({ success: false, error: 'Note not found' });
+        return;
+      }
+
+      if (
+        !isElevatedSchedulingStaff(context) &&
+        (isCaregiverOutOfScope(context, (row.visit_caregiver_id as string | null) ?? null) ||
+          row.created_by !== context.userId)
+      ) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied: you can only edit your own notes on your assigned visits',
+          code: 'CAREGIVER_SCOPE_VIOLATION',
+        });
+        return;
+      }
+
+      if (isNoteImmutable(row)) {
+        res.status(409).json({
+          success: false,
+          error: 'Locked notes cannot be edited after 24 hours',
+          code: 'NOTE_LOCKED',
+        });
+        return;
+      }
+
+      const previousVisibility: VisitNoteVisibility = row.visibility === 'FAMILY_VISIBLE' ? 'FAMILY_VISIBLE' : 'INTERNAL';
+      const nextNoteType = body.noteType ?? String(row.note_type ?? 'GENERAL');
+      const nextIsIncident = body.isIncident ?? (Boolean(row.is_incident) || nextNoteType === 'INCIDENT');
+      const nextVisibility: VisitNoteVisibility = body.visibility ?? previousVisibility;
+
+      if ((nextIsIncident || nextNoteType === 'INCIDENT') && nextVisibility === 'FAMILY_VISIBLE') {
+        res.status(400).json({
+          success: false,
+          error: 'Incident notes must remain INTERNAL',
+          code: 'INCIDENT_NOTES_MUST_BE_INTERNAL',
+        });
+        return;
+      }
+      if (nextIsIncident && !(body.incidentSeverity ?? row.incident_severity)) {
+        res.status(400).json({ success: false, error: 'incidentSeverity is required when isIncident is true' });
+        return;
+      }
+
+      const { sets, values } = buildPatchNoteSets(body, noteId, visitId, context.userId);
+      const updated = await db.query(
+        `UPDATE visit_notes SET ${sets.join(', ')}
+         WHERE id = $1 AND visit_id = $2 AND deleted_at IS NULL AND is_locked = false
+         RETURNING *`,
+        values
+      );
+      const updatedRow = updated.rows[0] as Record<string, unknown> | undefined;
+      if (!updatedRow) {
+        res.status(409).json({
+          success: false,
+          error: 'Locked notes cannot be edited after 24 hours',
+          code: 'NOTE_LOCKED',
+        });
+        return;
+      }
+
+      await logVisitNoteAudit(db, context, req, 'UPDATE', visitId, {
+        noteId,
+        previousVisibility,
+        visibility: nextVisibility,
+        noteType: nextNoteType,
+        noteTextEdited: body.noteText !== undefined,
+      });
+
+      res.json({
+        success: true,
+        data: mapVisitNoteRow({ ...updatedRow, author_first_name: row.author_first_name }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
 
   /**
    * POST /api/visits/:id/notes

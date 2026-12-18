@@ -14,7 +14,7 @@ import type {
   NotFoundError,
   IUserRepository
 } from '@folkcare/core';
-import { PermissionService, getNotificationService } from '@folkcare/core';
+import { PermissionService, getNotificationService, isFamilyOrClientOnly } from '@folkcare/core';
 import type { AuditService } from '@folkcare/core';
 import type { NotificationChannel } from '@folkcare/core';
 import type {
@@ -40,6 +40,7 @@ import {
   ActivityFeedRepository,
   MessageRepository
 } from '../repositories/family-engagement-repository';
+import type { FamilyVisitSummaryRepository } from '../repositories/family-visit-summary-repository';
 import type { ClientService } from '@folkcare/client-demographics';
 import type { CarePlanService } from '@folkcare/care-plans-tasks';
 
@@ -56,7 +57,8 @@ export class FamilyEngagementService {
     private userRepository: IUserRepository,
     private clientService: ClientService,
     private carePlanService: CarePlanService,
-    private auditService?: AuditService
+    private auditService?: AuditService,
+    private readonly visitSummaryRepo?: FamilyVisitSummaryRepository
   ) {}
 
   // ============================================================================
@@ -725,10 +727,60 @@ export class FamilyEngagementService {
   // ============================================================================
 
   /**
+   * Resolve the caller's linked, active family member id (users.id -> family_members.id)
+   */
+  private async resolveLinkedFamilyMemberId(context: UserContext): Promise<UUID | null> {
+    const fromContext = context.familyMemberIds?.[0];
+    if (fromContext) {
+      return fromContext;
+    }
+    const linked = await this.familyMemberRepo.findByUserId(context.userId);
+    const active = linked.find((fm) => fm.portalAccessStatus === 'ACTIVE');
+    return active ? active.id : null;
+  }
+
+  /**
+   * Client self-portal dashboard (CLIENT role with an ACTIVE portal link)
+   */
+  private async getClientSelfDashboard(
+    clientId: UUID,
+    context: UserContext
+  ): Promise<FamilyDashboard> {
+    let clientName = 'Unknown Client';
+    try {
+      const client = await this.clientService.getClientById(clientId, context);
+      clientName = `${client.firstName} ${client.lastName}`;
+    } catch {
+      // Name is non-essential; never log client details
+    }
+    const upcomingVisits =
+      this.visitSummaryRepo && context.organizationId
+        ? await this.visitSummaryRepo.getVisitSummariesForClient(clientId, context.organizationId)
+        : [];
+    const names = Array.from(
+      new Set(upcomingVisits.map((v) => v.caregiverName).filter((n) => n !== ''))
+    );
+    return {
+      client: { id: clientId, name: clientName, photoUrl: undefined },
+      upcomingVisits,
+      recentActivity: [],
+      unreadNotifications: 0,
+      unreadMessages: 0,
+      careTeam: names.map((name, index) => ({
+        id: `caregiver-${index}` as UUID,
+        name,
+        role: index === 0 ? 'Primary Caregiver' : 'Caregiver',
+        isPrimary: index === 0,
+        photoUrl: undefined,
+      })),
+    };
+  }
+
+  /**
    * Get family dashboard data
    */
   async getFamilyDashboard(
-    familyMemberId: UUID,
+    requestedFamilyMemberId: UUID,
     context: UserContext
   ): Promise<FamilyDashboard> {
     // Validate permissions
@@ -736,7 +788,20 @@ export class FamilyEngagementService {
       throw new Error('Insufficient permissions to view dashboard') as PermissionError;
     }
 
-    const profile = await this.familyMemberRepo.getFamilyMemberProfile(familyMemberId);
+    let familyMemberId = requestedFamilyMemberId;
+    let profile = await this.familyMemberRepo.getFamilyMemberProfile(familyMemberId);
+
+    // Portal callers pass their users.id; resolve it to the linked family member record.
+    if (!profile && isFamilyOrClientOnly(context) && requestedFamilyMemberId === context.userId) {
+      const linkedId = await this.resolveLinkedFamilyMemberId(context);
+      if (linkedId) {
+        familyMemberId = linkedId;
+        profile = await this.familyMemberRepo.getFamilyMemberProfile(linkedId);
+      } else if (context.directClientId && context.organizationId) {
+        return await this.getClientSelfDashboard(context.directClientId, context);
+      }
+    }
+
     if (!profile) {
       // Return demo data
       return {
@@ -834,163 +899,14 @@ export class FamilyEngagementService {
       ];
     }
 
-    // Get upcoming visits for the client
-    // Note: Visit summaries are published to the family portal separately
-    // via the publishVisitSummary feature. This queries the visit_summaries table
-    // which is populated when visits are completed and approved for family viewing.
-    // For now, returning mock data for demo purposes
-    const upcomingVisits: VisitSummary[] = [
-      {
-        id: 'visit-summary-1' as UUID,
-        clientId: profile.clientId,
-        visitId: 'visit-1' as UUID,
-        familyMemberIds: [familyMemberId],
-        scheduledStartTime: new Date(Date.now() + 2 * 60 * 60 * 1000), // 2 hours from now
-        scheduledEndTime: new Date(Date.now() + 4 * 60 * 60 * 1000), // 4 hours from now
-        caregiverName: 'Sarah Johnson',
-        caregiverPhotoUrl: undefined,
-        status: 'SCHEDULED',
-        tasksCompleted: [],
-        visibleToFamily: true,
-        viewedByFamily: false,
-        organizationId: context.organizationId!,
-        branchId: context.branchIds[0] || context.organizationId!,
-        createdBy: context.userId,
-        updatedBy: context.userId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        version: 1,
-      },
-      {
-        id: 'visit-summary-2' as UUID,
-        clientId: profile.clientId,
-        visitId: 'visit-2' as UUID,
-        familyMemberIds: [familyMemberId],
-        scheduledStartTime: new Date(Date.now() + 26 * 60 * 60 * 1000), // Tomorrow morning
-        scheduledEndTime: new Date(Date.now() + 28 * 60 * 60 * 1000),
-        caregiverName: 'Sarah Johnson',
-        caregiverPhotoUrl: undefined,
-        status: 'SCHEDULED',
-        tasksCompleted: [],
-        visibleToFamily: true,
-        viewedByFamily: false,
-        organizationId: context.organizationId!,
-        branchId: context.branchIds[0] || context.organizationId!,
-        createdBy: context.userId,
-        updatedBy: context.userId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        version: 1,
-      },
-      {
-        id: 'visit-summary-3' as UUID,
-        clientId: profile.clientId,
-        visitId: 'visit-3' as UUID,
-        familyMemberIds: [familyMemberId],
-        scheduledStartTime: new Date(Date.now() + 50 * 60 * 60 * 1000), // 2 days from now
-        scheduledEndTime: new Date(Date.now() + 52 * 60 * 60 * 1000),
-        caregiverName: 'Michael Chen',
-        caregiverPhotoUrl: undefined,
-        status: 'SCHEDULED',
-        tasksCompleted: [],
-        visibleToFamily: true,
-        viewedByFamily: false,
-        organizationId: context.organizationId!,
-        branchId: context.branchIds[0] || context.organizationId!,
-        createdBy: context.userId,
-        updatedBy: context.userId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        version: 1,
-      },
-      {
-        id: 'visit-summary-4' as UUID,
-        clientId: profile.clientId,
-        visitId: 'visit-4' as UUID,
-        familyMemberIds: [familyMemberId],
-        scheduledStartTime: new Date(Date.now() - 6 * 60 * 60 * 1000), // 6 hours ago (completed)
-        scheduledEndTime: new Date(Date.now() - 4 * 60 * 60 * 1000),
-        actualStartTime: new Date(Date.now() - 6 * 60 * 60 * 1000),
-        actualEndTime: new Date(Date.now() - 4 * 60 * 60 * 1000),
-        caregiverName: 'Sarah Johnson',
-        caregiverPhotoUrl: undefined,
-        status: 'COMPLETED',
-        tasksCompleted: [
-          {
-            taskId: 'task-1' as UUID,
-            taskName: 'Personal Care',
-            category: 'ADL',
-            status: 'COMPLETED',
-            completedAt: new Date(Date.now() - 5 * 60 * 60 * 1000),
-          },
-          {
-            taskId: 'task-2' as UUID,
-            taskName: 'Medication Assistance',
-            category: 'Medical',
-            status: 'COMPLETED',
-            completedAt: new Date(Date.now() - 5 * 60 * 60 * 1000),
-          },
-        ],
-        visitNotes: 'Visit went well. Patient was in good spirits and took all medications as prescribed.',
-        visibleToFamily: true,
-        viewedByFamily: false,
-        publishedAt: new Date(Date.now() - 4 * 60 * 60 * 1000),
-        organizationId: context.organizationId!,
-        branchId: context.branchIds[0] || context.organizationId!,
-        createdBy: context.userId,
-        updatedBy: context.userId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        version: 1,
-      },
-      {
-        id: 'visit-summary-5' as UUID,
-        clientId: profile.clientId,
-        visitId: 'visit-5' as UUID,
-        familyMemberIds: [familyMemberId],
-        scheduledStartTime: new Date(Date.now() - 30 * 60 * 60 * 1000), // Yesterday (completed)
-        scheduledEndTime: new Date(Date.now() - 28 * 60 * 60 * 1000),
-        actualStartTime: new Date(Date.now() - 30 * 60 * 60 * 1000),
-        actualEndTime: new Date(Date.now() - 28 * 60 * 60 * 1000),
-        caregiverName: 'Sarah Johnson',
-        caregiverPhotoUrl: undefined,
-        status: 'COMPLETED',
-        tasksCompleted: [
-          {
-            taskId: 'task-3' as UUID,
-            taskName: 'Personal Care',
-            category: 'ADL',
-            status: 'COMPLETED',
-            completedAt: new Date(Date.now() - 29 * 60 * 60 * 1000),
-          },
-          {
-            taskId: 'task-4' as UUID,
-            taskName: 'Meal Preparation',
-            category: 'Nutrition',
-            status: 'COMPLETED',
-            completedAt: new Date(Date.now() - 29 * 60 * 60 * 1000),
-          },
-          {
-            taskId: 'task-5' as UUID,
-            taskName: 'Light Housekeeping',
-            category: 'Homemaking',
-            status: 'COMPLETED',
-            completedAt: new Date(Date.now() - 29 * 60 * 60 * 1000),
-          },
-        ],
-        visitNotes: 'Completed all planned tasks. Patient had a good appetite and enjoyed the meal.',
-        visibleToFamily: true,
-        viewedByFamily: false,
-        publishedAt: new Date(Date.now() - 28 * 60 * 60 * 1000),
-        organizationId: context.organizationId!,
-        branchId: context.branchIds[0] || context.organizationId!,
-        createdBy: context.userId,
-        updatedBy: context.userId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        version: 1,
-      },
-    ];
+    // Real visits for the client; only FAMILY_VISIBLE visit notes are ever included
+    const upcomingVisits: VisitSummary[] =
+      this.visitSummaryRepo && context.organizationId
+        ? await this.visitSummaryRepo.getVisitSummariesForClient(
+            profile.clientId,
+            context.organizationId
+          )
+        : [];
 
     // Get unread counts
     const unreadNotifications = profile.statistics.unreadNotifications;

@@ -296,7 +296,7 @@ describe('Visit Routes', () => {
       mockRequest.query = { start_date: '2025-01-01', end_date: '2025-04-01' };
 
       const router = createVisitRouter(mockDb);
-      const handler = router.stack.find((layer: any) => layer.route?.path === '/calendar')?.route?.stack[0]?.handle;
+      const handler = router.stack.find((layer: any) => layer.route?.path === '/calendar')?.route?.stack.at(-1)?.handle;
 
       if (!handler) {
         throw new Error('Handler not found');
@@ -325,7 +325,7 @@ describe('Visit Routes', () => {
       };
 
       const router = createVisitRouter(mockDb);
-      const handler = router.stack.find((layer: any) => layer.route?.path === '/calendar')?.route?.stack[0]?.handle;
+      const handler = router.stack.find((layer: any) => layer.route?.path === '/calendar')?.route?.stack.at(-1)?.handle;
 
       if (!handler) {
         throw new Error('Handler not found');
@@ -354,7 +354,7 @@ describe('Visit Routes', () => {
       };
 
       const router = createVisitRouter(mockDb);
-      const handler = router.stack.find((layer: any) => layer.route?.path === '/calendar')?.route?.stack[0]?.handle;
+      const handler = router.stack.find((layer: any) => layer.route?.path === '/calendar')?.route?.stack.at(-1)?.handle;
 
       if (!handler) {
         throw new Error('Handler not found');
@@ -645,7 +645,7 @@ describe('Visit Routes', () => {
           rows: [{
             id: 'visit-123',
             assigned_caregiver_id: 'caregiver-456',
-            organization_id: '550e8400-e29b-41d4-a716-446655440000',
+            organization_id: 'org-123',
             status: 'COMPLETED',
           }],
         } as any)

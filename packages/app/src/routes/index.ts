@@ -47,7 +47,8 @@ import {
   FamilyMemberRepository,
   NotificationRepository,
   ActivityFeedRepository,
-  MessageRepository
+  MessageRepository,
+  FamilyVisitSummaryRepository
 } from '@folkcare/family-engagement';
 import { createVisitRouter } from './visits.js';
 import { createScheduleSnapshotsRouter } from './schedule-snapshots.js';
@@ -493,7 +494,8 @@ export async function setupRoutes(app: Express, db: Database): Promise<void> {
     userRepository,
     clientService,
     carePlanService,
-    new CoreAuditService(db)
+    new CoreAuditService(db),
+    new FamilyVisitSummaryRepository(db)
   );
   const familyEngagementHandlers = createFamilyEngagementHandlers(familyEngagementService);
   const familyEngagementRouter = createFamilyEngagementRouter(familyEngagementHandlers, db);

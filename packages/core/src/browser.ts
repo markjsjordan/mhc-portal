@@ -21,6 +21,11 @@ export {
   AuthenticationError,
 } from './types/base';
 
+export {
+  VISIT_NOTE_VISIBILITIES,
+  type VisitNoteVisibility,
+} from './permissions/data-projections';
+
 // Utils that are browser-compatible
 export * from './utils/date.utils';
 export * from './utils/timezone.utils';

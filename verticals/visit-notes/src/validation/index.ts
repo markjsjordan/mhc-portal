@@ -17,6 +17,8 @@ export const visitNoteTypeSchema = z.enum([
   'TASK',
 ]);
 
+export const visitNoteVisibilitySchema = z.enum(['INTERNAL', 'FAMILY_VISIBLE']);
+
 export const clientMoodSchema = z.enum([
   'EXCELLENT',
   'GOOD',
@@ -96,6 +98,7 @@ export const createVisitNoteSchema = z.object({
   organizationId: z.guid(),
   caregiverId: z.guid(),
   noteType: visitNoteTypeSchema.optional().default('GENERAL'),
+  visibility: visitNoteVisibilitySchema.optional().default('INTERNAL'),
   noteText: z.string().min(1).max(50000),
   noteHtml: z.string().max(100000).optional(),
   templateId: z.guid().optional(),
@@ -133,6 +136,12 @@ export const createVisitNoteSchema = z.object({
     message: 'Voice notes require audio file URI',
     path: ['isVoiceNote'],
   }
+).refine(
+  (data) => !((data.isIncident || data.noteType === 'INCIDENT') && data.visibility === 'FAMILY_VISIBLE'),
+  {
+    message: 'Incident notes must remain INTERNAL',
+    path: ['visibility'],
+  }
 );
 
 export type CreateVisitNoteInput = z.infer<typeof createVisitNoteSchema>;
@@ -142,6 +151,7 @@ export type CreateVisitNoteInput = z.infer<typeof createVisitNoteSchema>;
  */
 
 export const updateVisitNoteSchema = z.object({
+  visibility: visitNoteVisibilitySchema.optional(),
   noteText: z.string().min(1).max(50000).optional(),
   noteHtml: z.string().max(100000).optional(),
   activitiesPerformed: z.array(z.string().max(200)).optional(),
@@ -237,6 +247,7 @@ export const visitNoteSearchFiltersSchema = z.object({
   organizationId: z.guid().optional(),
   branchId: z.guid().optional(),
   noteType: z.array(visitNoteTypeSchema).optional(),
+  visibility: z.array(visitNoteVisibilitySchema).optional(),
   isIncident: z.boolean().optional(),
   incidentSeverity: z.array(incidentSeveritySchema).optional(),
   isLocked: z.boolean().optional(),

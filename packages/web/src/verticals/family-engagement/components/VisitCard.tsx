@@ -61,8 +61,12 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, onClick }) => {
     },
   };
 
-  const config = statusConfig[visit.status];
+  const config = statusConfig[visit.status] ?? statusConfig.SCHEDULED;
   const StatusIcon = config.icon;
+  const caregiverDisplayName = visit.caregiverName || 'Assigned Caregiver';
+  const caregiverInitial = (visit.caregiverName || 'U').charAt(0);
+  const familyNotes = visit.familyNotes ?? [];
+  const hasFamilySummaryNotes = familyNotes.length > 0 || Boolean(visit.visitNotes);
 
   const completedTasks = visit.tasksCompleted?.filter(t => t.status === 'COMPLETED').length || 0;
   const totalTasks = visit.tasksCompleted?.length || 0;
@@ -78,12 +82,12 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, onClick }) => {
           {visit.caregiverPhotoUrl ? (
             <img
               src={visit.caregiverPhotoUrl}
-              alt={visit.caregiverName}
+              alt={caregiverDisplayName}
               className="h-14 w-14 rounded-full object-cover"
             />
           ) : (
             <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary-100 text-lg font-semibold text-primary-700">
-              {visit.caregiverName.charAt(0)}
+              {caregiverInitial}
             </div>
           )}
         </div>
@@ -92,10 +96,10 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, onClick }) => {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-2">
             <h3 className="text-base font-semibold text-gray-900">
-              {visit.caregiverName}
+              {caregiverDisplayName}
             </h3>
             <Badge variant="outline" className={`text-xs font-medium ${config.color}`}>
-              {visit.status.replace('_', ' ')}
+              {(visit.status || 'SCHEDULED').replace('_', ' ')}
             </Badge>
           </div>
 
@@ -126,10 +130,29 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, onClick }) => {
             </div>
           )}
 
-          {/* Visit Notes */}
-          {visit.visitNotes && visit.status === 'COMPLETED' && (
-            <div className="mt-3 p-3 bg-gray-50 rounded-lg">
-              <p className="text-sm text-gray-700">{visit.visitNotes}</p>
+          {/* Visit Summary Notes */}
+          {hasFamilySummaryNotes && (
+            <div
+              data-testid="family-visit-summary-notes"
+              className="mt-3 p-3 bg-gray-50 rounded-lg border border-gray-100 space-y-2"
+            >
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Visit Summary
+              </p>
+              {familyNotes.length > 0 ? (
+                <ul className="space-y-2">
+                  {familyNotes.map((note) => (
+                    <li key={note.id} className="text-sm text-gray-700">
+                      <p className="whitespace-pre-wrap">{note.noteText}</p>
+                      {note.authorName && (
+                        <p className="text-xs text-gray-500 mt-0.5">— {note.authorName}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-gray-700 whitespace-pre-wrap">{visit.visitNotes}</p>
+              )}
             </div>
           )}
 

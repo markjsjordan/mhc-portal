@@ -8,6 +8,7 @@
 export type {
   VisitNote,
   VisitNoteType,
+  VisitNoteVisibility,
   ClientMood,
   IncidentSeverity,
   SignerRelationship,
@@ -29,6 +30,7 @@ export type {
 // Validation
 export {
   visitNoteTypeSchema,
+  visitNoteVisibilitySchema,
   clientMoodSchema,
   incidentSeveritySchema,
   signerRelationshipSchema,

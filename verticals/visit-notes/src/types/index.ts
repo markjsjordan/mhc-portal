@@ -22,6 +22,7 @@ export interface VisitNote extends Entity, SoftDeletable {
 
   // Note details
   noteType: VisitNoteType;
+  visibility: VisitNoteVisibility;
   noteText: string; // Plain text version
   noteHtml?: string; // Rich text HTML version
   templateId?: UUID; // Template used (if any)
@@ -84,6 +85,8 @@ export interface VisitNote extends Entity, SoftDeletable {
   syncPending: boolean;
   syncedAt?: Timestamp;
 }
+
+export type VisitNoteVisibility = 'INTERNAL' | 'FAMILY_VISIBLE';
 
 export type VisitNoteType =
   | 'GENERAL'
@@ -203,6 +206,7 @@ export interface CreateVisitNoteInput {
   organizationId: UUID;
   caregiverId: UUID;
   noteType?: VisitNoteType;
+  visibility?: VisitNoteVisibility;
   noteText: string;
   noteHtml?: string;
   templateId?: UUID;
@@ -219,6 +223,7 @@ export interface CreateVisitNoteInput {
 }
 
 export interface UpdateVisitNoteInput {
+  visibility?: VisitNoteVisibility;
   noteText?: string;
   noteHtml?: string;
   activitiesPerformed?: string[];
@@ -282,6 +287,7 @@ export interface VisitNoteSearchFilters {
   organizationId?: UUID;
   branchId?: UUID;
   noteType?: VisitNoteType[];
+  visibility?: VisitNoteVisibility[];
   isIncident?: boolean;
   incidentSeverity?: IncidentSeverity[];
   isLocked?: boolean;

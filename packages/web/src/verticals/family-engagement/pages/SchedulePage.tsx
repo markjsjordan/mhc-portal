@@ -209,6 +209,37 @@ export const SchedulePage: React.FC = () => {
                       </div>
                     </div>
 
+                    {/* Visit Summary Notes */}
+                    <div
+                      className="mb-6"
+                      data-testid="family-schedule-visit-notes"
+                    >
+                      <h4 className="font-semibold text-gray-900 mb-3">Visit Summary Notes</h4>
+                      {selectedVisit.familyNotes && selectedVisit.familyNotes.length > 0 ? (
+                        <ul className="space-y-2.5">
+                          {selectedVisit.familyNotes.map((note) => (
+                            <li
+                              key={note.id}
+                              className="p-3 rounded-lg bg-gray-50 border border-gray-200 text-sm text-gray-800 space-y-1"
+                            >
+                              <p className="whitespace-pre-wrap">{note.noteText}</p>
+                              {note.authorName && (
+                                <p className="text-xs text-gray-500">— {note.authorName}</p>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : selectedVisit.visitNotes ? (
+                        <div className="p-3 rounded-lg bg-gray-50 border border-gray-200 text-sm text-gray-800 whitespace-pre-wrap">
+                          {selectedVisit.visitNotes}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-gray-500">
+                          No family-visible summary notes have been shared for this visit yet.
+                        </p>
+                      )}
+                    </div>
+
                     {/* Visit Timeline */}
                     <div>
                       <h4 className="font-semibold text-gray-900 mb-4">Visit Timeline</h4>

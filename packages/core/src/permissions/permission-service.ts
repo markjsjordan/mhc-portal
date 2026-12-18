@@ -148,6 +148,7 @@ export class PermissionService {
         'tasks:update',
         'tasks:complete',
         'notes:create',
+        'notes:read',
         // Caregivers only see threads explicitly assigned to them (enforced in service)
         'messages:view',
         'messages:send',
