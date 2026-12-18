@@ -119,6 +119,7 @@ export interface EndPatternResult {
 }
 
 export type VisitNoteType = 'GENERAL' | 'CLINICAL' | 'INCIDENT' | 'TASK';
+export type VisitNoteVisibility = 'INTERNAL' | 'FAMILY_VISIBLE';
 
 export interface VisitNoteItem {
   id: string;
@@ -126,6 +127,8 @@ export interface VisitNoteItem {
   caregiverId?: string | null;
   noteType: VisitNoteType;
   noteText: string;
+  visibility: VisitNoteVisibility;
+  isLocked?: boolean;
   createdAt: string;
   updatedAt?: string;
   createdBy?: string;
@@ -139,8 +142,17 @@ export interface VisitNoteItem {
 export interface CreateVisitNotePayload {
   noteText: string;
   noteType?: VisitNoteType;
+  visibility?: VisitNoteVisibility;
   isIncident?: boolean;
   incidentSeverity?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+}
+
+export interface UpdateVisitNotePayload {
+  noteText?: string;
+  noteType?: VisitNoteType;
+  visibility?: VisitNoteVisibility;
+  isIncident?: boolean;
+  incidentSeverity?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | null;
 }
 
 export interface VisitApiService {
@@ -158,6 +170,11 @@ export interface VisitApiService {
   getVisitById(visitId: string): Promise<Visit>;
   getVisitNotes(visitId: string): Promise<VisitNoteItem[]>;
   createVisitNote(visitId: string, payload: CreateVisitNotePayload): Promise<VisitNoteItem>;
+  updateVisitNote(
+    visitId: string,
+    noteId: string,
+    payload: UpdateVisitNotePayload
+  ): Promise<VisitNoteItem>;
   createVisit(data: CreateVisitPayload): Promise<Visit>;
   updateVisit(visitId: string, data: UpdateVisitPayload): Promise<Visit>;
   updateVisitStatus(
@@ -390,6 +407,18 @@ export const createVisitApiService = (apiClient: ApiClient): VisitApiService => 
     async createVisitNote(visitId: string, payload: CreateVisitNotePayload): Promise<VisitNoteItem> {
       const response = await apiClient.post<{ success: boolean; data: VisitNoteItem }>(
         `/api/visits/${visitId}/notes`,
+        payload
+      );
+      return response.data;
+    },
+
+    async updateVisitNote(
+      visitId: string,
+      noteId: string,
+      payload: UpdateVisitNotePayload
+    ): Promise<VisitNoteItem> {
+      const response = await apiClient.patch<{ success: boolean; data: VisitNoteItem }>(
+        `/api/visits/${visitId}/notes/${noteId}`,
         payload
       );
       return response.data;

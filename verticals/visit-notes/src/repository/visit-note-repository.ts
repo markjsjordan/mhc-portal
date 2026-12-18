@@ -34,7 +34,7 @@ export class VisitNoteRepository {
     const query = `
       INSERT INTO visit_notes (
         visit_id, evv_record_id, organization_id, caregiver_id,
-        note_type, note_text, note_html, template_id,
+        note_type, visibility, note_text, note_html, template_id,
         activities_performed, client_mood, client_condition_notes,
         is_incident, incident_severity, incident_description,
         is_voice_note, audio_file_uri, transcription_confidence,
@@ -42,8 +42,8 @@ export class VisitNoteRepository {
         created_at, created_by, updated_at, updated_by
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-        $15, $16, $17, $18, false, false, true,
-        NOW(), $19, NOW(), $19
+        $15, $16, $17, $18, $19, false, false, true,
+        NOW(), $20, NOW(), $20
       )
       RETURNING *
     `;
@@ -54,6 +54,7 @@ export class VisitNoteRepository {
       input.organizationId,
       input.caregiverId,
       input.noteType ?? 'GENERAL',
+      input.visibility ?? 'INTERNAL',
       (() => {
         const s = resolveFieldEncryptionService();
         return s && input.noteText ? s.encrypt(input.noteText) : input.noteText;
@@ -136,6 +137,12 @@ export class VisitNoteRepository {
       });
     }
 
+    const nextIsIncident = note.isIncident || note.noteType === 'INCIDENT';
+    const nextVisibility = input.visibility ?? note.visibility;
+    if (nextIsIncident && nextVisibility === 'FAMILY_VISIBLE') {
+      throw new ValidationError('Incident notes must remain INTERNAL', { noteId: id });
+    }
+
     const updates: string[] = [];
     const values: unknown[] = [];
     let paramCount = 1;
@@ -155,6 +162,10 @@ export class VisitNoteRepository {
     if (input.clientMood !== undefined) {
       updates.push(`client_mood = $${paramCount++}`);
       values.push(input.clientMood);
+    }
+    if (input.visibility !== undefined) {
+      updates.push(`visibility = $${paramCount++}`);
+      values.push(input.visibility);
     }
     if (input.clientConditionNotes !== undefined) {
       updates.push(`client_condition_notes = $${paramCount++}`);
@@ -436,6 +447,11 @@ export class VisitNoteRepository {
       values.push(filters.noteType);
     }
 
+    if (filters.visibility && filters.visibility.length > 0) {
+      conditions.push(`visibility = ANY($${paramCount++})`);
+      values.push(filters.visibility);
+    }
+
     if (filters.isIncident !== undefined) {
       conditions.push(`is_incident = $${paramCount++}`);
       values.push(filters.isIncident);
@@ -496,6 +512,7 @@ export class VisitNoteRepository {
       organizationId: row.organization_id,
       caregiverId: row.caregiver_id,
       noteType: row.note_type,
+      visibility: row.visibility === 'FAMILY_VISIBLE' ? 'FAMILY_VISIBLE' : 'INTERNAL',
       noteText: (() => {
         const v = row.note_text;
         if (v && isEncryptedEnvelope(v)) {

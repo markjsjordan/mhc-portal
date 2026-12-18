@@ -124,6 +124,12 @@ describe('CaregiverDashboard', () => {
     expect(screen.queryByText('TX Nurse Aide License')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /update credentials/i })).not.toBeInTheDocument();
 
+    // Verify Visit Notes button navigates to /visits/<id>#visit-notes
+    const visitNotesBtns = screen.getAllByTestId('caregiver-visit-notes-btn');
+    expect(visitNotesBtns.length).toBeGreaterThan(0);
+    fireEvent.click(visitNotesBtns[0]);
+    expect(mockNavigate).toHaveBeenCalledWith('/visits/visit-live-1#visit-notes');
+
     // Ensure no hardcoded mock data is rendered
     expect(screen.queryByText('John Smith')).not.toBeInTheDocument();
     expect(screen.queryByText('CPR Certification')).not.toBeInTheDocument();

@@ -4,6 +4,8 @@ import { PermissionService } from '../../permissions/permission-service';
 import {
   projectVisitForRole,
   projectVisitsForRole,
+  projectVisitNoteForRole,
+  projectVisitNotesForRole,
   projectCaregiverForRole,
   projectClientForRole,
 } from '../../permissions/data-projections';
@@ -58,11 +60,13 @@ describe('E5 RBAC — Role Matrix & PermissionService.check', () => {
     expect(permService.check(coordinator, 'audit-logs', 'read')).toBe(false);
   });
 
-  it('grants CAREGIVER assigned visits, visit completion, and own profile, but denies admin/billing/client mutation', () => {
+  it('grants CAREGIVER assigned visits, visit completion, notes:read/create, and own profile, but denies admin/billing/client mutation', () => {
     const caregiver = makeContext({ roles: ['CAREGIVER'], caregiverId: CAREGIVER_ID });
     expect(permService.check(caregiver, 'visits', 'read')).toBe(true);
     expect(permService.check(caregiver, 'visits', 'update')).toBe(true);
     expect(permService.check(caregiver, 'visits', 'complete')).toBe(true);
+    expect(permService.check(caregiver, 'notes', 'read')).toBe(true);
+    expect(permService.check(caregiver, 'notes', 'create')).toBe(true);
     expect(permService.check(caregiver, 'caregivers', 'read-own')).toBe(true);
     expect(permService.check(caregiver, 'profile', 'read')).toBe(true);
 
@@ -180,27 +184,62 @@ describe('E5 RBAC — Minimum-Necessary Data Projections', () => {
     },
     status: 'COMPLETED',
     internalNotes: 'Staff-only note',
+    completionNotes: 'Clinical completion summary',
+    billingNotes: 'Medicaid unit override',
+    caregiverInstructions: 'Key under mat',
+    locationVerification: { lat: 30.1, lng: -97.7 },
+    verificationData: { evvToken: 'abc' },
+    signatureData: 'base64sig',
+    statusHistory: [
+      {
+        id: 'sh-1',
+        fromStatus: 'SCHEDULED',
+        toStatus: 'COMPLETED',
+        timestamp: '2026-01-10T10:00:00Z',
+        automatic: false,
+        changedBy: 'user-staff-1',
+        reason: 'Caregiver finished shift',
+        notes: 'Internal dispatch reason',
+      },
+    ],
     billingInfo: { rate: 45 },
     hourlyRate: 28,
   };
 
-  it('strips caregiver phone, email, internal notes, and billing from visits for FAMILY_MEMBER', () => {
-    const family = makeContext({ roles: ['FAMILY_MEMBER'], familyClientIds: [CLIENT_ID] });
-    const projected = projectVisitForRole(sampleVisit, family);
+  it('strips caregiver phone, email, internal/completion/billing notes, instructions, verification, and statusHistory reasons from visits for FAMILY_MEMBER and CLIENT', () => {
+    for (const roles of [['FAMILY_MEMBER'], ['FAMILY'], ['CLIENT']]) {
+      const portalUser = makeContext({ roles, familyClientIds: [CLIENT_ID], directClientId: CLIENT_ID });
+      const projected = projectVisitForRole(sampleVisit, portalUser);
 
-    expect(projected.id).toBe('visit-1');
-    expect(projected.caregiverName).toBe('Jane Doe');
-    expect(projected.status).toBe('COMPLETED');
-    expect(projected.caregiverPhone).toBeUndefined();
-    expect(projected.caregiverEmail).toBeUndefined();
-    expect(projected.internalNotes).toBeUndefined();
-    expect(projected.billingInfo).toBeUndefined();
-    expect(projected.hourlyRate).toBeUndefined();
-    expect(projected.caregiver).toEqual({
-      id: CAREGIVER_ID,
-      firstName: 'Jane',
-      lastName: 'Doe',
-    });
+      expect(projected.id).toBe('visit-1');
+      expect(projected.caregiverName).toBe('Jane Doe');
+      expect(projected.status).toBe('COMPLETED');
+      expect(projected.caregiverPhone).toBeUndefined();
+      expect(projected.caregiverEmail).toBeUndefined();
+      expect(projected.internalNotes).toBeUndefined();
+      expect(projected.completionNotes).toBeUndefined();
+      expect(projected.billingNotes).toBeUndefined();
+      expect(projected.caregiverInstructions).toBeUndefined();
+      expect(projected.locationVerification).toBeUndefined();
+      expect(projected.verificationData).toBeUndefined();
+      expect(projected.signatureData).toBeUndefined();
+      expect(projected.billingInfo).toBeUndefined();
+      expect(projected.hourlyRate).toBeUndefined();
+      expect(projected.caregiver).toEqual({
+        id: CAREGIVER_ID,
+        firstName: 'Jane',
+        lastName: 'Doe',
+      });
+      expect(projected.statusHistory).toEqual([
+        {
+          id: 'sh-1',
+          fromStatus: 'SCHEDULED',
+          toStatus: 'COMPLETED',
+          timestamp: '2026-01-10T10:00:00Z',
+          automatic: false,
+        },
+      ]);
+    }
   });
 
   it('projects visit arrays consistently via projectVisitsForRole', () => {
@@ -208,6 +247,7 @@ describe('E5 RBAC — Minimum-Necessary Data Projections', () => {
     const projectedList = projectVisitsForRole([sampleVisit], family);
     expect(projectedList).toHaveLength(1);
     expect(projectedList[0]?.caregiverPhone).toBeUndefined();
+    expect(projectedList[0]?.completionNotes).toBeUndefined();
   });
 
   it('strips billing/payroll from visits for CAREGIVER while keeping operational fields', () => {
@@ -216,6 +256,7 @@ describe('E5 RBAC — Minimum-Necessary Data Projections', () => {
 
     expect(projected.id).toBe('visit-1');
     expect(projected.internalNotes).toBe('Staff-only note');
+    expect(projected.completionNotes).toBe('Clinical completion summary');
     expect(projected.billingInfo).toBeUndefined();
   });
 
@@ -224,8 +265,120 @@ describe('E5 RBAC — Minimum-Necessary Data Projections', () => {
     const coordinator = makeContext({ roles: ['COORDINATOR'] });
 
     expect(projectVisitForRole(sampleVisit, admin).caregiverPhone).toBe('555-0199');
+    expect(projectVisitForRole(sampleVisit, admin).completionNotes).toBe('Clinical completion summary');
     expect(projectVisitForRole(sampleVisit, coordinator).caregiverPhone).toBe('555-0199');
     expect(projectVisitForRole(sampleVisit, coordinator).billingInfo).toEqual({ rate: 45 });
+    expect((projectVisitForRole(sampleVisit, coordinator).statusHistory as Array<Record<string, unknown>>)[0]?.notes).toBe('Internal dispatch reason');
+  });
+
+  it('projects visit notes so FAMILY, FAMILY_MEMBER, and CLIENT only see FAMILY_VISIBLE non-incident notes with sensitive fields stripped', () => {
+    const internalNote = {
+      id: 'note-internal',
+      visitId: 'visit-1',
+      caregiverId: CAREGIVER_ID,
+      noteType: 'CLINICAL',
+      noteText: 'Internal clinical handoff: check edema',
+      noteHtml: '<p>Internal</p>',
+      clientConditionNotes: 'BP 130/85',
+      visibility: 'INTERNAL',
+      isIncident: false,
+      isLocked: false,
+      createdBy: 'user-cg-1',
+      authorName: 'Jane Doe',
+      authorEmail: 'jane@example.com',
+      authorRole: 'CAREGIVER',
+    };
+    const missingVisibilityNote = {
+      id: 'note-legacy',
+      visitId: 'visit-1',
+      noteType: 'GENERAL',
+      noteText: 'Legacy note without visibility column',
+    };
+    const incidentMarkedVisible = {
+      id: 'note-incident',
+      visitId: 'visit-1',
+      noteType: 'INCIDENT',
+      noteText: 'Incident report',
+      isIncident: true,
+      incidentSeverity: 'HIGH',
+      incidentDescription: 'Slipped in kitchen',
+      visibility: 'FAMILY_VISIBLE',
+    };
+    const familyVisibleNote = {
+      id: 'note-family',
+      visitId: 'visit-1',
+      caregiverId: CAREGIVER_ID,
+      noteType: 'GENERAL',
+      noteText: 'Enjoyed afternoon walk and hydrated well',
+      noteHtml: '<p>Walk</p>',
+      activitiesPerformed: ['Walking', 'Hydration'],
+      clientMood: 'GOOD',
+      clientConditionNotes: 'Sensitive internal observation',
+      isIncident: false,
+      incidentDescription: null,
+      incidentSeverity: null,
+      visibility: 'FAMILY_VISIBLE',
+      isLocked: false,
+      lockedAt: null,
+      lockedBy: null,
+      lockReason: null,
+      createdBy: 'user-cg-1',
+      updatedBy: 'user-cg-1',
+      createdAt: '2026-01-10T10:00:00Z',
+      updatedAt: '2026-01-10T10:05:00Z',
+      authorName: 'Jane Doe',
+      authorEmail: 'jane@example.com',
+      authorRole: 'CAREGIVER',
+      supervisorComments: 'Reviewed',
+      supervisorSignedBy: 'sup-1',
+      caregiverSignatureData: 'sig',
+    };
+
+    for (const roles of [['FAMILY'], ['FAMILY_MEMBER'], ['CLIENT']]) {
+      const portalCtx = makeContext({ roles, familyClientIds: [CLIENT_ID], directClientId: CLIENT_ID });
+      const projected = projectVisitNotesForRole(
+        [internalNote, missingVisibilityNote, incidentMarkedVisible, familyVisibleNote],
+        portalCtx
+      );
+
+      expect(projected).toHaveLength(1);
+      const item = projected[0]!;
+      expect(item).toEqual({
+        id: 'note-family',
+        visitId: 'visit-1',
+        noteType: 'GENERAL',
+        noteText: 'Enjoyed afternoon walk and hydrated well',
+        activitiesPerformed: ['Walking', 'Hydration'],
+        clientMood: 'GOOD',
+        visibility: 'FAMILY_VISIBLE',
+        createdAt: '2026-01-10T10:00:00Z',
+        updatedAt: '2026-01-10T10:05:00Z',
+        authorName: 'Jane Doe',
+        authorRole: 'CAREGIVER',
+      });
+      expect(item.clientConditionNotes).toBeUndefined();
+      expect(item.incidentDescription).toBeUndefined();
+      expect(item.incidentSeverity).toBeUndefined();
+      expect(item.isIncident).toBeUndefined();
+      expect(item.authorEmail).toBeUndefined();
+      expect(item.caregiverId).toBeUndefined();
+      expect(item.createdBy).toBeUndefined();
+      expect(item.updatedBy).toBeUndefined();
+      expect(item.noteHtml).toBeUndefined();
+      expect(item.isLocked).toBeUndefined();
+      expect(item.supervisorComments).toBeUndefined();
+      expect(item.supervisorSignedBy).toBeUndefined();
+      expect(item.caregiverSignatureData).toBeUndefined();
+    }
+
+    const caregiverCtx = makeContext({ roles: ['CAREGIVER'], caregiverId: CAREGIVER_ID });
+    const cgNotes = projectVisitNotesForRole([internalNote, missingVisibilityNote, familyVisibleNote], caregiverCtx);
+    expect(cgNotes).toHaveLength(3);
+    expect(cgNotes[0]?.visibility).toBe('INTERNAL');
+    expect(cgNotes[0]?.clientConditionNotes).toBe('BP 130/85');
+    expect(cgNotes[1]?.visibility).toBe('INTERNAL');
+    expect(cgNotes[2]?.visibility).toBe('FAMILY_VISIBLE');
+    expect(projectVisitNoteForRole(internalNote, makeContext({ roles: ['ADMIN'] }))?.visibility).toBe('INTERNAL');
   });
 
   it('projects caregiver records so CAREGIVER sees full own profile but restricted peer profile', () => {

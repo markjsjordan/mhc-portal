@@ -6,6 +6,7 @@ import {
   type UpdateVisitPayload,
   type UpdatePatternPayload,
   type CreateVisitNotePayload,
+  type UpdateVisitNotePayload,
 } from '../services/visit-api';
 import type { VisitSearchFilters } from '../types';
 
@@ -273,6 +274,29 @@ export const useCreateVisitNote = () => {
   return useMutation({
     mutationFn: ({ visitId, payload }: { visitId: string; payload: CreateVisitNotePayload }) =>
       visitApi.createVisitNote(visitId, payload),
+    onSuccess: async (_, { visitId }) => {
+      await queryClient.invalidateQueries({ queryKey: ['visits', 'notes', visitId] });
+    },
+  });
+};
+
+/**
+ * Hook to update an existing note/comment on a visit (e.g., text, category, or visibility)
+ */
+export const useUpdateVisitNote = () => {
+  const queryClient = useQueryClient();
+  const visitApi = useVisitApi();
+
+  return useMutation({
+    mutationFn: ({
+      visitId,
+      noteId,
+      payload,
+    }: {
+      visitId: string;
+      noteId: string;
+      payload: UpdateVisitNotePayload;
+    }) => visitApi.updateVisitNote(visitId, noteId, payload),
     onSuccess: async (_, { visitId }) => {
       await queryClient.invalidateQueries({ queryKey: ['visits', 'notes', visitId] });
     },

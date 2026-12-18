@@ -69,6 +69,7 @@ interface VisitCardProps {
   onCheckIn?: () => Promise<void>;
   onCheckOut?: () => Promise<void>;
   onViewDetails?: () => void;
+  onVisitNotes?: () => void;
   onCall?: () => void;
   isOptimistic?: boolean;
 }
@@ -86,6 +87,7 @@ const VisitCard: React.FC<VisitCardProps> = ({
   onCheckIn,
   onCheckOut,
   onViewDetails,
+  onVisitNotes,
   onCall,
   isOptimistic = false,
 }) => {
@@ -258,6 +260,17 @@ const VisitCard: React.FC<VisitCardProps> = ({
               >
                 <Phone className="h-5 w-5" />
                 Call Client
+              </Button>
+            )}
+            {onVisitNotes && (
+              <Button
+                variant="outline"
+                size={isMobile ? 'lg' : 'sm'}
+                onClick={onVisitNotes}
+                data-testid="caregiver-visit-notes-btn"
+                className={isMobile ? 'w-full min-h-[44px]' : ''}
+              >
+                Visit Notes
               </Button>
             )}
             {onViewDetails && (
@@ -1106,6 +1119,9 @@ export const CaregiverDashboard: React.FC = () => {
                 }
                 onCheckIn={async () => handleCheckIn(index)}
                 onCheckOut={async () => handleCheckOut(index)}
+                onVisitNotes={() => {
+                  Promise.resolve(navigate(`/visits/${visit.id}#visit-notes`)).catch(() => {});
+                }}
                 onViewDetails={() => {
                   Promise.resolve(navigate(`/visits/${visit.id}`)).catch(() => {});
                 }}

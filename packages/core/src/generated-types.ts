@@ -5061,6 +5061,7 @@ export interface VisitNotes {
   organizationId: string;
   caregiverId: string;
   noteType?: string;
+  visibility?: string;
   noteText: string;
   noteHtml?: string;
   templateId?: string;

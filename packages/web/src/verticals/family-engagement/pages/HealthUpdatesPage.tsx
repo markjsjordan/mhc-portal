@@ -21,8 +21,13 @@ export const HealthUpdatesPage: React.FC = () => {
   const visits = dashboardData?.upcomingVisits || [];
   const recentActivity = dashboardData?.recentActivity || [];
 
-  // Filter for completed visits
-  const completedVisits = visits.filter(v => v.status === 'COMPLETED');
+  // Include completed visits or any visit with family-visible summary notes
+  const summaryVisits = visits.filter(
+    (v) =>
+      v.status === 'COMPLETED' ||
+      Boolean(v.familyNotes && v.familyNotes.length > 0) ||
+      Boolean(v.visitNotes)
+  );
 
   if (isLoading) {
     return (
@@ -51,7 +56,7 @@ export const HealthUpdatesPage: React.FC = () => {
               <FileText className="h-6 w-6 text-blue-600" />
             </div>
             <div>
-              <div className="text-2xl font-bold text-gray-900">{completedVisits.length}</div>
+              <div className="text-2xl font-bold text-gray-900">{summaryVisits.length}</div>
               <div className="text-sm text-gray-600">Recent Visits</div>
             </div>
           </CardContent>
@@ -90,9 +95,9 @@ export const HealthUpdatesPage: React.FC = () => {
           <FileText className="h-5 w-5" />
           Recent Visit Summaries
         </h2>
-        {completedVisits.length > 0 ? (
+        {summaryVisits.length > 0 ? (
           <div className="space-y-4">
-            {completedVisits.slice(0, 5).map((visit) => (
+            {summaryVisits.slice(0, 5).map((visit) => (
               <VisitCard key={visit.id} visit={visit} />
             ))}
           </div>
@@ -100,9 +105,9 @@ export const HealthUpdatesPage: React.FC = () => {
           <Card>
             <CardContent className="text-center py-8">
               <FileText className="h-12 w-12 mx-auto mb-3 text-gray-300" />
-              <p className="text-gray-500">No completed visits yet</p>
+              <p className="text-gray-500">No visit summaries shared yet</p>
               <p className="text-sm text-gray-400 mt-1">
-                Visit summaries will appear here after visits are completed
+                Family-visible visit summaries will appear here once shared by the care team
               </p>
             </CardContent>
           </Card>

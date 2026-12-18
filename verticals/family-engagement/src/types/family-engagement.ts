@@ -330,6 +330,16 @@ export interface Message extends Entity {
 /**
  * Visit summary shared with family
  */
+export interface FamilyVisibleVisitNote {
+  id: UUID;
+  noteType: 'GENERAL' | 'CLINICAL' | 'TASK';
+  noteText: string;
+  activitiesPerformed?: string[];
+  clientMood?: string | null;
+  authorName: string;
+  createdAt: Timestamp | string;
+}
+
 export interface VisitSummary extends Entity {
   visitId: UUID;
   clientId: UUID;
@@ -346,6 +356,7 @@ export interface VisitSummary extends Entity {
   caregiverPhotoUrl?: string;
   tasksCompleted: VisitTaskSummary[];
   visitNotes?: string; // Family-friendly summary
+  familyNotes?: FamilyVisibleVisitNote[]; // FAMILY_VISIBLE visit notes only
 
   // Status
   status: 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
