@@ -12,12 +12,16 @@ import {
   GeocodingService,
   ClientStatus as CoreClientStatus,
   ADMIN_ROLES,
+  isFamilyOrClientOnly,
 } from '@folkcare/core';
 import { getPermissionService } from '@folkcare/core';
 import { getCacheService } from '@folkcare/core/service/cache.service';
 import { CacheKeys, CacheTTL } from '@folkcare/core/constants/cache-keys';
 import {
   Client,
+  ClientImportantNote,
+  CreateClientImportantNoteInput,
+  UpdateClientImportantNoteInput,
   CreateClientInput,
   UpdateClientInput,
   ClientSearchFilters,
@@ -1068,5 +1072,128 @@ export class ClientService {
       branches = await this.repository.listBranchesByOrganization(organizationId);
     }
     return branches;
+  }
+
+  /**
+   * List important notes on a client file (internal staff only; denied for FAMILY/CLIENT roles)
+   */
+  async listImportantNotes(
+    clientId: string,
+    context: UserContext
+  ): Promise<ClientImportantNote[]> {
+    this.permissionService.requirePermission(context, 'clients:read');
+
+    if (isFamilyOrClientOnly(context)) {
+      throw new PermissionError('Family and client portal users cannot access internal client notes');
+    }
+
+    const client = await this.getClientById(clientId, context, true);
+    const notes = await this.repository.listImportantNotes(clientId, client.organizationId);
+
+    if (this.auditService) {
+      await this.auditService.logAccess({
+        clientId,
+        accessedBy: context.userId,
+        accessType: 'VIEW',
+        accessTimestamp: new Date(),
+        accessReason: 'Viewed client important notes',
+      });
+    }
+
+    return notes;
+  }
+
+  /**
+   * Add a new important note on a client file
+   */
+  async addImportantNote(
+    clientId: string,
+    input: CreateClientImportantNoteInput,
+    context: UserContext
+  ): Promise<ClientImportantNote> {
+    this.permissionService.requirePermission(context, 'clients:update');
+
+    if (isFamilyOrClientOnly(context)) {
+      throw new PermissionError('Family and client portal users cannot access internal client notes');
+    }
+
+    const validation = this.validator.validateImportantNote(input);
+    if (!validation.success || !validation.data) {
+      const errorDetails = validation.errors?.map((e) => e.message).join('; ');
+      throw new ValidationError(
+        errorDetails ? `Invalid important note: ${errorDetails}` : 'Invalid important note',
+        { errors: validation.errors }
+      );
+    }
+
+    const client = await this.getClientById(clientId, context, true);
+    const note = await this.repository.createImportantNote(
+      clientId,
+      client.organizationId,
+      validation.data.content,
+      context.userId
+    );
+
+    if (this.auditService) {
+      await this.auditService.logAccess({
+        clientId,
+        accessedBy: context.userId,
+        accessType: 'CREATE',
+        accessTimestamp: new Date(),
+        accessReason: 'Added important note on client file',
+      });
+    }
+
+    return note;
+  }
+
+  /**
+   * Update an existing important note on a client file
+   */
+  async updateImportantNote(
+    clientId: string,
+    noteId: string,
+    input: UpdateClientImportantNoteInput,
+    context: UserContext
+  ): Promise<ClientImportantNote> {
+    this.permissionService.requirePermission(context, 'clients:update');
+
+    if (isFamilyOrClientOnly(context)) {
+      throw new PermissionError('Family and client portal users cannot access internal client notes');
+    }
+
+    const validation = this.validator.validateImportantNote(input);
+    if (!validation.success || !validation.data) {
+      const errorDetails = validation.errors?.map((e) => e.message).join('; ');
+      throw new ValidationError(
+        errorDetails ? `Invalid important note: ${errorDetails}` : 'Invalid important note',
+        { errors: validation.errors }
+      );
+    }
+
+    const client = await this.getClientById(clientId, context, true);
+    const updated = await this.repository.updateImportantNote(
+      clientId,
+      client.organizationId,
+      noteId,
+      validation.data.content,
+      context.userId
+    );
+
+    if (!updated) {
+      throw new NotFoundError('Important note');
+    }
+
+    if (this.auditService) {
+      await this.auditService.logAccess({
+        clientId,
+        accessedBy: context.userId,
+        accessType: 'UPDATE',
+        accessTimestamp: new Date(),
+        accessReason: 'Updated important note on client file',
+      });
+    }
+
+    return updated;
   }
 }

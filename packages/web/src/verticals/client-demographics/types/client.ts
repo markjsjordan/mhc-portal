@@ -332,3 +332,24 @@ export interface ClientPortalAccess {
   inviteUrl?: string;
   linked: boolean;
 }
+
+export interface ClientImportantNote {
+  id: string;
+  clientId: string;
+  organizationId: string;
+  content: string;
+  createdBy: string;
+  authorName: string;
+  updatedBy?: string | null;
+  updatedByName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateClientImportantNoteInput {
+  content: string;
+}
+
+export interface UpdateClientImportantNoteInput {
+  content: string;
+}

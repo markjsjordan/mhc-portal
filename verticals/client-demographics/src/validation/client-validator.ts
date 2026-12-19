@@ -164,6 +164,14 @@ export const allergySchema = z.object({
   notes: z.string().max(1000).optional(),
 });
 
+export const clientImportantNoteSchema = z.object({
+  content: z
+    .string({ error: 'Note content is required' })
+    .trim()
+    .min(1, 'Note content is required')
+    .max(5000, 'Note must be 5000 characters or fewer'),
+});
+
 export const assessmentDataSchema = z
   .object({
     adls: z
@@ -504,6 +512,29 @@ export class ClientValidator {
         errors: [{ path: 'unknown', message: 'Validation failed' }],
       };
     }
+  }
+
+  /**
+   * Validate client important note input (create or update)
+   */
+  validateImportantNote(
+    input: unknown
+  ): {
+    success: boolean;
+    data?: { content: string };
+    errors?: Array<{ path: string; message: string }>;
+  } {
+    const parsed = clientImportantNoteSchema.safeParse(input);
+    if (parsed.success) {
+      return { success: true, data: parsed.data };
+    }
+    return {
+      success: false,
+      errors: parsed.error.issues.map((e) => ({
+        path: e.path.join('.'),
+        message: e.message,
+      })),
+    };
   }
 
   /**
