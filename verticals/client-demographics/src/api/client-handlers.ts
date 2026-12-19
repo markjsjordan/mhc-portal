@@ -1207,6 +1207,67 @@ export class ClientHandlers {
       data: branches,
     });
   });
+
+  /**
+   * GET /api/clients/:id/important-notes
+   */
+  listImportantNotes = asyncHandler(async (req: Request, res: Response) => {
+    const context = getUserContext(req);
+    const clientId = String(req.params.id);
+    const notes = await this.clientService.listImportantNotes(clientId, context);
+
+    res.json({
+      success: true,
+      data: notes,
+    });
+  });
+
+  /**
+   * POST /api/clients/:id/important-notes
+   */
+  addImportantNote = asyncHandler(async (req: Request, res: Response) => {
+    const context = getUserContext(req);
+    const clientId = String(req.params.id);
+    const note = await this.clientService.addImportantNote(
+      clientId,
+      { content: req.body?.content },
+      context
+    );
+
+    res.status(201).json({
+      success: true,
+      data: note,
+    });
+  });
+
+  /**
+   * PATCH /api/clients/:id/important-notes/:noteId
+   */
+  updateImportantNote = asyncHandler(async (req: Request, res: Response) => {
+    const context = getUserContext(req);
+    const clientId = String(req.params.id);
+    const noteId = String(req.params.noteId);
+
+    if (!isValidUUID(noteId)) {
+      res.status(400).json({
+        success: false,
+        error: 'Invalid note ID format',
+      });
+      return;
+    }
+
+    const note = await this.clientService.updateImportantNote(
+      clientId,
+      noteId,
+      { content: req.body?.content },
+      context
+    );
+
+    res.json({
+      success: true,
+      data: note,
+    });
+  });
 }
 
 /**
@@ -1257,6 +1318,11 @@ export function createClientRouter(clientService: ClientService, db: Database): 
   router.patch('/clients/:id/status', handlers.updateClientStatus);
   router.get('/clients/:id/audit-trail', handlers.getClientAuditTrail);
   router.post('/clients/:id/geocode', handlers.geocodeClientAddress);
+
+  // Important notes
+  router.get('/clients/:id/important-notes', handlers.listImportantNotes);
+  router.post('/clients/:id/important-notes', handlers.addImportantNote);
+  router.patch('/clients/:id/important-notes/:noteId', handlers.updateImportantNote);
 
   // Emergency contacts
   router.post('/clients/:id/emergency-contacts', handlers.addEmergencyContact);

@@ -9,6 +9,9 @@ import type {
   ClientPortalAccess,
   CreateFamilyMemberInput,
   UpdateFamilyMemberInput,
+  ClientImportantNote,
+  CreateClientImportantNoteInput,
+  UpdateClientImportantNoteInput,
 } from '../types';
 
 export type EmergencyContactInput = Omit<import('../types').EmergencyContact, 'id'> & { id?: string };
@@ -103,6 +106,9 @@ export interface ClientApiService {
   inviteClientPortal(clientId: string): Promise<void>;
   revokeClientPortal(clientId: string, reason: string): Promise<void>;
   suspendClientPortal(clientId: string, reason: string): Promise<void>;
+  getClientImportantNotes(clientId: string): Promise<ClientImportantNote[]>;
+  addClientImportantNote(clientId: string, input: CreateClientImportantNoteInput): Promise<ClientImportantNote>;
+  updateClientImportantNote(clientId: string, noteId: string, input: UpdateClientImportantNoteInput): Promise<ClientImportantNote>;
 }
 
 export const createClientApiService = (apiClient: ApiClient): ClientApiService => {
@@ -359,6 +365,46 @@ export const createClientApiService = (apiClient: ApiClient): ClientApiService =
 
     async suspendClientPortal(clientId: string, reason: string): Promise<void> {
       await apiClient.post(`/api/clients/${clientId}/portal-suspend`, { reason });
+    },
+
+    async getClientImportantNotes(clientId: string): Promise<ClientImportantNote[]> {
+      const response = await apiClient.get<
+        { success?: boolean; data?: ClientImportantNote[] } | ClientImportantNote[]
+      >(`/api/clients/${clientId}/important-notes`);
+      if ('data' in response && Array.isArray(response.data)) {
+        return response.data;
+      }
+      if (Array.isArray(response)) {
+        return response;
+      }
+      return [];
+    },
+
+    async addClientImportantNote(
+      clientId: string,
+      input: CreateClientImportantNoteInput
+    ): Promise<ClientImportantNote> {
+      const response = await apiClient.post<
+        { success?: boolean; data?: ClientImportantNote } | ClientImportantNote
+      >(`/api/clients/${clientId}/important-notes`, input);
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as ClientImportantNote;
+    },
+
+    async updateClientImportantNote(
+      clientId: string,
+      noteId: string,
+      input: UpdateClientImportantNoteInput
+    ): Promise<ClientImportantNote> {
+      const response = await apiClient.patch<
+        { success?: boolean; data?: ClientImportantNote } | ClientImportantNote
+      >(`/api/clients/${clientId}/important-notes/${noteId}`, input);
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as ClientImportantNote;
     },
   };
 };

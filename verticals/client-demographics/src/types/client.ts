@@ -681,3 +681,27 @@ export interface ClientSearchFilters {
   sortBy?: ClientSortField;
   sortOrder?: ClientSortOrder;
 }
+
+/**
+ * Free-text important note recorded by authorized staff on a client file
+ */
+export interface ClientImportantNote {
+  id: string;
+  clientId: string;
+  organizationId: string;
+  content: string;
+  createdBy: string;
+  authorName: string;
+  updatedBy?: string | null;
+  updatedByName?: string | null;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+}
+
+export interface CreateClientImportantNoteInput {
+  content: string;
+}
+
+export interface UpdateClientImportantNoteInput {
+  content: string;
+}
