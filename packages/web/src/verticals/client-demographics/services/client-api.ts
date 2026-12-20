@@ -111,6 +111,8 @@ export interface ClientApiService {
   getClientImportantNotes(clientId: string): Promise<ClientImportantNote[]>;
   addClientImportantNote(clientId: string, input: CreateClientImportantNoteInput): Promise<ClientImportantNote>;
   updateClientImportantNote(clientId: string, noteId: string, input: UpdateClientImportantNoteInput): Promise<ClientImportantNote>;
+  getClientPreferredSchedule(clientId: string): Promise<ClientPreferredSchedule>;
+  updateClientPreferredSchedule(clientId: string, input: UpdateClientPreferredScheduleInput): Promise<ClientPreferredSchedule>;
 }
 
 export const createClientApiService = (apiClient: ApiClient): ClientApiService => {
