@@ -16,7 +16,7 @@ vi.mock('@folkcare/core', async () => {
     ...actual,
     AuthMiddleware: class {
       requireAuth = (req: Request, _res: Response, next: NextFunction) => {
-        (req as Request & { user?: typeof mockAuthUser }).user = mockAuthUser;
+        (req as unknown as { user?: typeof mockAuthUser }).user = mockAuthUser;
         next();
       };
     },
