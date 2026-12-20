@@ -1268,6 +1268,44 @@ export class ClientHandlers {
       data: note,
     });
   });
+
+  /**
+   * GET /api/clients/:id/preferred-schedule
+   * Retrieve reference-only preferred schedule for a client (CLI-06)
+   */
+  getPreferredSchedule = this.asyncHandler(async (req: Request, res: Response) => {
+    const clientId = req.params.id;
+    const context = this.getAccessContext(req);
+    const schedule = await this.clientService.getPreferredSchedule(clientId, context);
+
+    res.json({
+      success: true,
+      data: schedule,
+    });
+  });
+
+  /**
+   * PUT /api/clients/:id/preferred-schedule
+   * Save reference-only preferred schedule on a client record (CLI-06).
+   * Does NOT create visits (preserves wdvf3add1a).
+   */
+  updatePreferredSchedule = this.asyncHandler(async (req: Request, res: Response) => {
+    const clientId = req.params.id;
+    const context = this.getAccessContext(req);
+    const schedule = await this.clientService.updatePreferredSchedule(
+      clientId,
+      {
+        windows: req.body?.windows,
+        notes: req.body?.notes,
+      },
+      context
+    );
+
+    res.json({
+      success: true,
+      data: schedule,
+    });
+  });
 }
 
 /**
@@ -1323,6 +1361,10 @@ export function createClientRouter(clientService: ClientService, db: Database): 
   router.get('/clients/:id/important-notes', handlers.listImportantNotes);
   router.post('/clients/:id/important-notes', handlers.addImportantNote);
   router.patch('/clients/:id/important-notes/:noteId', handlers.updateImportantNote);
+
+  // Preferred schedule (reference only — does NOT create visits)
+  router.get('/clients/:id/preferred-schedule', handlers.getPreferredSchedule);
+  router.put('/clients/:id/preferred-schedule', handlers.updatePreferredSchedule);
 
   // Emergency contacts
   router.post('/clients/:id/emergency-contacts', handlers.addEmergencyContact);

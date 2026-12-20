@@ -16,6 +16,7 @@ import {
   ClientIntakeDetailsCards,
   EmergencyContactsCard,
   ClientImportantNotesCard,
+  ClientPreferredScheduleCard,
 } from '../components';
 
 export const ClientDetail: React.FC = () => {
@@ -197,6 +198,8 @@ export const ClientDetail: React.FC = () => {
           <EmergencyContactsCard client={client} />
 
           <ClientImportantNotesCard clientId={client.id} />
+
+          <ClientPreferredScheduleCard clientId={client.id} />
 
           {/* Intake Details: Physician, Insurance & Authorization, Assessment, Care Plan, Schedule, Consents */}
           <ClientIntakeDetailsCards client={client} />

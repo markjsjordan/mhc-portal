@@ -13,6 +13,7 @@ import {
   type CreateVisitPayload,
 } from '@/verticals/scheduling-visits/services/visit-api.js';
 import type { VisitType } from '@/verticals/scheduling-visits/types/index.js';
+import { ClientPreferredScheduleCard } from '@/verticals/client-demographics/components/ClientPreferredScheduleCard.js';
 
 function getSafeReturnTo(raw: string | null, fallback: string): string {
   if (raw && raw.startsWith('/') && !raw.startsWith('//')) {
@@ -104,6 +105,10 @@ export const CreateVisitPage: React.FC = () => {
           </p>
         </div>
       </div>
+
+      {clientId && (
+        <ClientPreferredScheduleCard clientId={clientId} readOnly compact />
+      )}
 
       <div className="rounded-lg border border-border bg-card p-6 shadow-sm">
         <VisitForm

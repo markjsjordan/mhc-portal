@@ -7,6 +7,7 @@ import {
   Client,
   ClientConsents,
   ClientImportantNote,
+  ClientPreferredSchedule,
   ClientSearchFilters,
   Gender,
   ContactMethod,
@@ -953,5 +954,69 @@ export class ClientRepository extends Repository<Client> {
       return null;
     }
     return this.mapImportantNoteRow(result.rows[0] as Record<string, unknown>);
+  }
+
+  /**
+   * Read reference-only preferred schedule from clients.preferred_schedule.
+   */
+  async getPreferredSchedule(
+    clientId: string,
+    organizationId: string
+  ): Promise<ClientPreferredSchedule | null> {
+    const query = `
+      SELECT preferred_schedule
+      FROM clients
+      WHERE id = $1
+        AND organization_id = $2
+        AND deleted_at IS NULL
+    `;
+    const result = await this.database.query(query, [clientId, organizationId]);
+    if (!result.rows || result.rows.length === 0) {
+      return null;
+    }
+    const row = result.rows[0] as { preferred_schedule?: ClientPreferredSchedule | string | null };
+    if (!row.preferred_schedule) {
+      return null;
+    }
+    if (typeof row.preferred_schedule === 'string') {
+      return JSON.parse(row.preferred_schedule) as ClientPreferredSchedule;
+    }
+    return row.preferred_schedule;
+  }
+
+  /**
+   * Persist reference-only preferred schedule on clients.preferred_schedule.
+   * Does NOT create or modify any visits or service patterns (preserves wdvf3add1a).
+   */
+  async updatePreferredSchedule(
+    clientId: string,
+    organizationId: string,
+    schedule: ClientPreferredSchedule
+  ): Promise<ClientPreferredSchedule | null> {
+    const query = `
+      UPDATE clients
+      SET preferred_schedule = $1::jsonb,
+          updated_at = NOW()
+      WHERE id = $2
+        AND organization_id = $3
+        AND deleted_at IS NULL
+      RETURNING preferred_schedule
+    `;
+    const result = await this.database.query(query, [
+      JSON.stringify(schedule),
+      clientId,
+      organizationId,
+    ]);
+    if (!result.rows || result.rows.length === 0) {
+      return null;
+    }
+    const row = result.rows[0] as { preferred_schedule?: ClientPreferredSchedule | string | null };
+    if (!row.preferred_schedule) {
+      return null;
+    }
+    if (typeof row.preferred_schedule === 'string') {
+      return JSON.parse(row.preferred_schedule) as ClientPreferredSchedule;
+    }
+    return row.preferred_schedule;
   }
 }

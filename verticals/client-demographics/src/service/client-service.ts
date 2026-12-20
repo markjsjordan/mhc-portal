@@ -22,6 +22,8 @@ import {
   ClientImportantNote,
   CreateClientImportantNoteInput,
   UpdateClientImportantNoteInput,
+  ClientPreferredSchedule,
+  UpdateClientPreferredScheduleInput,
   CreateClientInput,
   UpdateClientInput,
   ClientSearchFilters,
@@ -1191,6 +1193,81 @@ export class ClientService {
         accessType: 'UPDATE',
         accessTimestamp: new Date(),
         accessReason: 'Updated important note on client file',
+      });
+    }
+
+    return updated;
+  }
+
+  /**
+   * Read reference-only preferred schedule for a client (CLI-06).
+   */
+  async getPreferredSchedule(
+    clientId: string,
+    context: ClientAccessContext
+  ): Promise<ClientPreferredSchedule> {
+    const client = await this.getClientById(clientId, context, true);
+    const schedule = await this.repository.getPreferredSchedule(
+      clientId,
+      client.organizationId
+    );
+    if (this.auditService) {
+      await this.auditService.logAccess({
+        clientId,
+        accessedBy: context.userId,
+        accessType: 'VIEW',
+        accessTimestamp: new Date(),
+        accessReason: 'Viewed preferred schedule on client file',
+      });
+    }
+    return schedule ?? { windows: [] };
+  }
+
+  /**
+   * Save reference-only preferred schedule on a client record (CLI-06).
+   * Explicitly does NOT create visits or service patterns (preserves wdvf3add1a).
+   */
+  async updatePreferredSchedule(
+    clientId: string,
+    input: UpdateClientPreferredScheduleInput,
+    context: ClientAccessContext
+  ): Promise<ClientPreferredSchedule> {
+    const validation = this.validator.validatePreferredSchedule(input);
+    if (!validation.success || !validation.data) {
+      const errorDetails = validation.errors?.map((e) => e.message).join('; ');
+      throw new ValidationError(
+        errorDetails
+          ? `Invalid preferred schedule: ${errorDetails}`
+          : 'Invalid preferred schedule',
+        { errors: validation.errors }
+      );
+    }
+
+    const client = await this.getClientById(clientId, context, true);
+    const payload: ClientPreferredSchedule = {
+      windows: validation.data.windows,
+      ...(validation.data.notes !== undefined ? { notes: validation.data.notes } : {}),
+      updatedAt: new Date().toISOString(),
+      updatedBy: context.userId,
+    };
+
+    const updated = await this.repository.updatePreferredSchedule(
+      clientId,
+      client.organizationId,
+      payload
+    );
+
+    if (!updated) {
+      throw new NotFoundError('Client');
+    }
+
+    if (this.auditService) {
+      await this.auditService.logAccess({
+        clientId,
+        accessedBy: context.userId,
+        accessType: 'UPDATE',
+        accessTimestamp: new Date(),
+        accessReason: 'Updated preferred schedule on client file (reference only)',
       });
     }
 
