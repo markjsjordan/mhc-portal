@@ -23,6 +23,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog.js';
 import { Button } from '@/components/ui/button.js';
+import { isRoleEligibleForVisitType } from '../utils/visitRoleEligibility.js';
 import { Input } from '@/components/ui/input.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
@@ -212,6 +213,9 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
         };
       })
       .filter((row) => {
+        if (!isRoleEligibleForVisitType(visit?.visitType, row.caregiver.role)) {
+          return false;
+        }
         if (
           availableOnly &&
           (row.hasConflict ||

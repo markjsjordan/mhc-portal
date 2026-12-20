@@ -7,6 +7,10 @@
 import { randomUUID } from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import {
+  isRoleEligibleForVisitType,
+  getRoleIneligibilityMessage,
+} from '../utils/visit-role-eligibility.js';
+import {
   Database,
   isValidUUID,
   ComplianceAutopilotService,
@@ -3476,7 +3480,7 @@ export function createVisitRouter(db: Database): Router {
 
       // Verify visit exists
       const visitCheck = await db.query(
-        `SELECT id, organization_id, scheduled_date, scheduled_start_time, scheduled_end_time
+        `SELECT id, organization_id, visit_type, scheduled_date, scheduled_start_time, scheduled_end_time
          FROM visits
          WHERE id = $1 AND deleted_at IS NULL`,
         [visitId]
@@ -3493,6 +3497,7 @@ export function createVisitRouter(db: Database): Router {
       const visit = visitCheck.rows[0] as {
         id: string;
         organization_id: string;
+        visit_type: string | null;
         scheduled_date: Date;
         scheduled_start_time: string;
         scheduled_end_time: string;
@@ -3507,10 +3512,12 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
-      // Get caregiver info
+      // Get caregiver info (including user role if linked)
       const caregiverCheck = await db.query(
-        `SELECT id, first_name, last_name, status FROM caregivers
-         WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
+        `SELECT c.id, c.first_name, c.last_name, c.status, u.role AS user_role
+         FROM caregivers c
+         LEFT JOIN users u ON u.id = c.user_id
+         WHERE c.id = $1 AND c.organization_id = $2 AND c.deleted_at IS NULL`,
         [caregiverId, organizationId]
       );
 
@@ -3527,13 +3534,30 @@ export function createVisitRouter(db: Database): Router {
         first_name: string;
         last_name: string;
         status: string;
+        user_role?: string | null;
       };
+
+      const caregiverRole =
+        typeof req.body?.caregiverRole === 'string' && req.body.caregiverRole.trim() !== ''
+          ? req.body.caregiverRole
+          : caregiver.user_role ?? null;
+      const roleEligible = isRoleEligibleForVisitType(visit.visit_type, caregiverRole);
+      const roleReason =
+        !roleEligible && visit.visit_type
+          ? getRoleIneligibilityMessage(visit.visit_type, caregiverRole)
+          : null;
 
       // Build eligibility result
       const result: {
         canAssign: boolean;
         caregiverName: string;
         caregiverStatus: string;
+        roleEligibility: {
+          isEligible: boolean;
+          visitType: string | null;
+          caregiverRole: string | null;
+          reason: string | null;
+        };
         complianceStatus: {
           isCompliant: boolean;
           blockingIssues: string[];
@@ -3548,6 +3572,12 @@ export function createVisitRouter(db: Database): Router {
         canAssign: true,
         caregiverName: `${caregiver.first_name} ${caregiver.last_name}`,
         caregiverStatus: caregiver.status,
+        roleEligibility: {
+          isEligible: roleEligible,
+          visitType: visit.visit_type,
+          caregiverRole,
+          reason: roleReason,
+        },
         complianceStatus: {
           isCompliant: true,
           blockingIssues: [],
@@ -3559,6 +3589,11 @@ export function createVisitRouter(db: Database): Router {
         },
         warnings: [],
       };
+
+      if (!roleEligible && roleReason) {
+        result.canAssign = false;
+        result.warnings.push(roleReason);
+      }
 
       // Check if caregiver is active
       if (caregiver.status !== 'ACTIVE') {
