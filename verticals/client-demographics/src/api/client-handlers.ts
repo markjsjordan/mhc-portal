@@ -1273,9 +1273,9 @@ export class ClientHandlers {
    * GET /api/clients/:id/preferred-schedule
    * Retrieve reference-only preferred schedule for a client (CLI-06)
    */
-  getPreferredSchedule = this.asyncHandler(async (req: Request, res: Response) => {
-    const clientId = req.params.id;
-    const context = this.getAccessContext(req);
+  getPreferredSchedule = asyncHandler(async (req: Request, res: Response) => {
+    const context = getUserContext(req);
+    const clientId = String(req.params.id);
     const schedule = await this.clientService.getPreferredSchedule(clientId, context);
 
     res.json({
@@ -1289,9 +1289,9 @@ export class ClientHandlers {
    * Save reference-only preferred schedule on a client record (CLI-06).
    * Does NOT create visits (preserves wdvf3add1a).
    */
-  updatePreferredSchedule = this.asyncHandler(async (req: Request, res: Response) => {
-    const clientId = req.params.id;
-    const context = this.getAccessContext(req);
+  updatePreferredSchedule = asyncHandler(async (req: Request, res: Response) => {
+    const context = getUserContext(req);
+    const clientId = String(req.params.id);
     const schedule = await this.clientService.updatePreferredSchedule(
       clientId,
       {
