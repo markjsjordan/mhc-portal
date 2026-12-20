@@ -18,6 +18,9 @@ vi.mock('../../hooks', () => ({
   useUpdateEmergencyContact: () => ({ mutateAsync: vi.fn() }),
   useRemoveEmergencyContact: () => ({ mutateAsync: vi.fn() }),
   useUpdateClient: () => ({ mutateAsync: vi.fn() }),
+  useClientImportantNotes: () => ({ data: [], isLoading: false, error: null, refetch: vi.fn() }),
+  useAddClientImportantNote: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateClientImportantNote: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 vi.mock('../../components', async () => {
@@ -82,6 +85,7 @@ describe('ClientDetail EmergencyContactsCard integration (wdvf3aenar)', () => {
   it('renders EmergencyContactsCard with contacts and keeps header Edit/Delete buttons unambiguous', () => {
     renderPage();
     expect(screen.getByTestId('client-emergency-contacts-card')).toBeInTheDocument();
+    expect(screen.getByTestId('client-important-notes-card')).toBeInTheDocument();
     expect(screen.getByText('Jane Smith')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^edit$/i })).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: /^delete$/i })).toHaveLength(1);

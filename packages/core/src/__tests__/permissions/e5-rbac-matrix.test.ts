@@ -397,10 +397,13 @@ describe('E5 RBAC — Minimum-Necessary Data Projections', () => {
       firstName: 'Alice',
       ssn: '123-45-6789',
       internalNotes: 'Coordinator note',
+      importantNotes: [{ id: 'note-1', content: 'Gate code 1234' }],
+      important_notes: [{ id: 'note-1', content: 'Gate code 1234' }],
       billingInfo: { payer: 'Medicaid' },
     };
     const caregiver = makeContext({ roles: ['CAREGIVER'], caregiverId: CAREGIVER_ID });
     const family = makeContext({ roles: ['FAMILY_MEMBER'], familyClientIds: [CLIENT_ID] });
+    const clientUser = makeContext({ roles: ['CLIENT'], directClientId: CLIENT_ID });
 
     const cgClient = projectClientForRole(client, caregiver);
     expect(cgClient.firstName).toBe('Alice');
@@ -411,6 +414,13 @@ describe('E5 RBAC — Minimum-Necessary Data Projections', () => {
     expect(famClient.firstName).toBe('Alice');
     expect(famClient.ssn).toBeUndefined();
     expect(famClient.internalNotes).toBeUndefined();
+    expect(famClient.importantNotes).toBeUndefined();
+    expect(famClient.important_notes).toBeUndefined();
     expect(famClient.billingInfo).toBeUndefined();
+
+    const selfClient = projectClientForRole(client, clientUser);
+    expect(selfClient.firstName).toBe('Alice');
+    expect(selfClient.importantNotes).toBeUndefined();
+    expect(selfClient.important_notes).toBeUndefined();
   });
 });

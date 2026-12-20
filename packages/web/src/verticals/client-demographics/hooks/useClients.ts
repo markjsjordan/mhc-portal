@@ -12,6 +12,8 @@ import type {
   ManualClientStatus,
   CreateFamilyMemberInput,
   UpdateFamilyMemberInput,
+  CreateClientImportantNoteInput,
+  UpdateClientImportantNoteInput,
 } from '../types';
 import type { SearchParams } from '@/core/types';
 
@@ -374,6 +376,66 @@ export const useRevokeClientPortal = (clientId: string | undefined) => {
     },
     onError: (error: Error) => {
       toast.error(error.message || 'Failed to update portal access');
+    },
+  });
+};
+
+export const useClientImportantNotes = (clientId: string | undefined) => {
+  const clientApi = useClientApi();
+
+  return useQuery({
+    queryKey: ['clients', clientId, 'important-notes'],
+    queryFn: () => clientApi.getClientImportantNotes(clientId!),
+    enabled: !!clientId,
+  });
+};
+
+export const useAddClientImportantNote = () => {
+  const clientApi = useClientApi();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      clientId,
+      input,
+    }: {
+      clientId: string;
+      input: CreateClientImportantNoteInput;
+    }) => clientApi.addClientImportantNote(clientId, input),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: ['clients', variables.clientId, 'important-notes'],
+      });
+      toast.success('Important note added');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to add important note');
+    },
+  });
+};
+
+export const useUpdateClientImportantNote = () => {
+  const clientApi = useClientApi();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      clientId,
+      noteId,
+      input,
+    }: {
+      clientId: string;
+      noteId: string;
+      input: UpdateClientImportantNoteInput;
+    }) => clientApi.updateClientImportantNote(clientId, noteId, input),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: ['clients', variables.clientId, 'important-notes'],
+      });
+      toast.success('Important note updated');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to update important note');
     },
   });
 };

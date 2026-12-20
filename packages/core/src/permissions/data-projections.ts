@@ -104,6 +104,8 @@ const CLIENT_FAMILY_REDACTED_FIELDS = new Set([
   'social_security_number',
   'internalNotes',
   'internal_notes',
+  'importantNotes',
+  'important_notes',
   'billingInfo',
   'billing_info',
 ]);

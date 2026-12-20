@@ -6,6 +6,7 @@ import { Repository, Database, PaginatedResult } from '@folkcare/core';
 import {
   Client,
   ClientConsents,
+  ClientImportantNote,
   ClientSearchFilters,
   Gender,
   ContactMethod,
@@ -785,5 +786,172 @@ export class ClientRepository extends Repository<Client> {
       recordedBy: row['recorded_by'] ? String(row['recorded_by']) : undefined,
       recordedAt: row['recorded_at'] ? new Date(row['recorded_at'] as string) : undefined,
     };
+  }
+
+  private mapImportantNoteRow(row: Record<string, unknown>): ClientImportantNote {
+    const rawAuthor = typeof row['author_name'] === 'string' ? row['author_name'].trim() : '';
+    const rawUpdatedByName =
+      typeof row['updated_by_name'] === 'string' ? row['updated_by_name'].trim() : '';
+
+    return {
+      id: String(row['id']),
+      clientId: String(row['client_id']),
+      organizationId: String(row['organization_id']),
+      content: String(row['content']),
+      createdBy: String(row['created_by']),
+      authorName: rawAuthor || 'Staff Member',
+      updatedBy: row['updated_by'] ? String(row['updated_by']) : null,
+      updatedByName: row['updated_by'] ? rawUpdatedByName || 'Staff Member' : null,
+      createdAt:
+        row['created_at'] instanceof Date
+          ? row['created_at']
+          : new Date(String(row['created_at'])),
+      updatedAt:
+        row['updated_at'] instanceof Date
+          ? row['updated_at']
+          : new Date(String(row['updated_at'])),
+    };
+  }
+
+  /**
+   * List active important notes for a client, newest first
+   */
+  async listImportantNotes(
+    clientId: string,
+    organizationId: string
+  ): Promise<ClientImportantNote[]> {
+    const query = `
+      SELECT
+        n.id,
+        n.client_id,
+        n.organization_id,
+        n.content,
+        n.created_by,
+        n.updated_by,
+        n.created_at,
+        n.updated_at,
+        TRIM(CONCAT(COALESCE(cu.first_name, ''), ' ', COALESCE(cu.last_name, ''))) AS author_name,
+        TRIM(CONCAT(COALESCE(uu.first_name, ''), ' ', COALESCE(uu.last_name, ''))) AS updated_by_name
+      FROM client_important_notes n
+      LEFT JOIN users cu ON cu.id = n.created_by
+      LEFT JOIN users uu ON uu.id = n.updated_by
+      WHERE n.client_id = $1
+        AND n.organization_id = $2
+        AND n.deleted_at IS NULL
+      ORDER BY n.created_at DESC
+    `;
+    const result = await this.database.query(query, [clientId, organizationId]);
+    return (result.rows as Record<string, unknown>[]).map((row) =>
+      this.mapImportantNoteRow(row)
+    );
+  }
+
+  /**
+   * Create an important note for a client and return hydrated note with authorName
+   */
+  async createImportantNote(
+    clientId: string,
+    organizationId: string,
+    content: string,
+    userId: string
+  ): Promise<ClientImportantNote> {
+    const query = `
+      WITH inserted AS (
+        INSERT INTO client_important_notes (
+          organization_id,
+          client_id,
+          content,
+          created_by
+        )
+        VALUES ($1, $2, $3, $4)
+        RETURNING
+          id,
+          client_id,
+          organization_id,
+          content,
+          created_by,
+          updated_by,
+          created_at,
+          updated_at
+      )
+      SELECT
+        i.id,
+        i.client_id,
+        i.organization_id,
+        i.content,
+        i.created_by,
+        i.updated_by,
+        i.created_at,
+        i.updated_at,
+        TRIM(CONCAT(COALESCE(cu.first_name, ''), ' ', COALESCE(cu.last_name, ''))) AS author_name,
+        NULL::text AS updated_by_name
+      FROM inserted i
+      LEFT JOIN users cu ON cu.id = i.created_by
+    `;
+    const result = await this.database.query(query, [
+      organizationId,
+      clientId,
+      content,
+      userId,
+    ]);
+    return this.mapImportantNoteRow(result.rows[0] as Record<string, unknown>);
+  }
+
+  /**
+   * Update an existing important note for a client
+   */
+  async updateImportantNote(
+    clientId: string,
+    organizationId: string,
+    noteId: string,
+    content: string,
+    userId: string
+  ): Promise<ClientImportantNote | null> {
+    const query = `
+      WITH updated AS (
+        UPDATE client_important_notes
+        SET content = $1,
+            updated_by = $2,
+            updated_at = NOW()
+        WHERE id = $3
+          AND client_id = $4
+          AND organization_id = $5
+          AND deleted_at IS NULL
+        RETURNING
+          id,
+          client_id,
+          organization_id,
+          content,
+          created_by,
+          updated_by,
+          created_at,
+          updated_at
+      )
+      SELECT
+        u.id,
+        u.client_id,
+        u.organization_id,
+        u.content,
+        u.created_by,
+        u.updated_by,
+        u.created_at,
+        u.updated_at,
+        TRIM(CONCAT(COALESCE(cu.first_name, ''), ' ', COALESCE(cu.last_name, ''))) AS author_name,
+        TRIM(CONCAT(COALESCE(uu.first_name, ''), ' ', COALESCE(uu.last_name, ''))) AS updated_by_name
+      FROM updated u
+      LEFT JOIN users cu ON cu.id = u.created_by
+      LEFT JOIN users uu ON uu.id = u.updated_by
+    `;
+    const result = await this.database.query(query, [
+      content,
+      userId,
+      noteId,
+      clientId,
+      organizationId,
+    ]);
+    if (!result.rows || result.rows.length === 0) {
+      return null;
+    }
+    return this.mapImportantNoteRow(result.rows[0] as Record<string, unknown>);
   }
 }
