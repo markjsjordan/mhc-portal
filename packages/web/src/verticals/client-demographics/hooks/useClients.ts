@@ -14,6 +14,7 @@ import type {
   UpdateFamilyMemberInput,
   CreateClientImportantNoteInput,
   UpdateClientImportantNoteInput,
+  UpdateClientPreferredScheduleInput,
 } from '../types';
 import type { SearchParams } from '@/core/types';
 
@@ -436,6 +437,40 @@ export const useUpdateClientImportantNote = () => {
     },
     onError: (error: Error) => {
       toast.error(error.message || 'Failed to update important note');
+    },
+  });
+};
+
+export const useClientPreferredSchedule = (clientId?: string) => {
+  const clientApi = useClientApi();
+
+  return useQuery({
+    queryKey: ['clients', clientId, 'preferred-schedule'],
+    queryFn: () => clientApi.getClientPreferredSchedule(clientId!),
+    enabled: Boolean(clientId),
+  });
+};
+
+export const useUpdateClientPreferredSchedule = () => {
+  const clientApi = useClientApi();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      clientId,
+      input,
+    }: {
+      clientId: string;
+      input: UpdateClientPreferredScheduleInput;
+    }) => clientApi.updateClientPreferredSchedule(clientId, input),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: ['clients', variables.clientId, 'preferred-schedule'],
+      });
+      toast.success('Preferred schedule saved (reference only — no visits created)');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to save preferred schedule');
     },
   });
 };

@@ -172,6 +172,44 @@ export const clientImportantNoteSchema = z.object({
     .max(5000, 'Note must be 5000 characters or fewer'),
 });
 
+const time24HourRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export const preferredScheduleDaySchema = z.enum([
+  'MON',
+  'TUE',
+  'WED',
+  'THU',
+  'FRI',
+  'SAT',
+  'SUN',
+]);
+
+export const preferredScheduleWindowSchema = z
+  .object({
+    dayOfWeek: preferredScheduleDaySchema,
+    startTime: z
+      .string({ error: 'Start time is required' })
+      .regex(time24HourRegex, 'Start time must be in HH:MM (24-hour) format'),
+    endTime: z
+      .string({ error: 'End time is required' })
+      .regex(time24HourRegex, 'End time must be in HH:MM (24-hour) format'),
+  })
+  .refine((w) => w.startTime < w.endTime, {
+    message: 'End time must be after start time',
+    path: ['endTime'],
+  });
+
+export const clientPreferredScheduleSchema = z.object({
+  windows: z
+    .array(preferredScheduleWindowSchema)
+    .max(21, 'At most 21 preferred time windows are allowed'),
+  notes: z
+    .string()
+    .trim()
+    .max(500, 'Preferred schedule notes must be 500 characters or fewer')
+    .optional(),
+});
+
 export const assessmentDataSchema = z
   .object({
     adls: z
@@ -525,6 +563,29 @@ export class ClientValidator {
     errors?: Array<{ path: string; message: string }>;
   } {
     const parsed = clientImportantNoteSchema.safeParse(input);
+    if (parsed.success) {
+      return { success: true, data: parsed.data };
+    }
+    return {
+      success: false,
+      errors: parsed.error.issues.map((e) => ({
+        path: e.path.join('.'),
+        message: e.message,
+      })),
+    };
+  }
+
+  /**
+   * Validate client preferred schedule input (reference only — does NOT create visits)
+   */
+  validatePreferredSchedule(
+    input: unknown
+  ): {
+    success: boolean;
+    data?: z.infer<typeof clientPreferredScheduleSchema>;
+    errors?: Array<{ path: string; message: string }>;
+  } {
+    const parsed = clientPreferredScheduleSchema.safeParse(input);
     if (parsed.success) {
       return { success: true, data: parsed.data };
     }

@@ -12,6 +12,8 @@ import type {
   ClientImportantNote,
   CreateClientImportantNoteInput,
   UpdateClientImportantNoteInput,
+  ClientPreferredSchedule,
+  UpdateClientPreferredScheduleInput,
 } from '../types';
 
 export type EmergencyContactInput = Omit<import('../types').EmergencyContact, 'id'> & { id?: string };
@@ -405,6 +407,31 @@ export const createClientApiService = (apiClient: ApiClient): ClientApiService =
         return response.data;
       }
       return response as ClientImportantNote;
+    },
+
+    async getClientPreferredSchedule(
+      clientId: string
+    ): Promise<ClientPreferredSchedule> {
+      const response = await apiClient.get<
+        { success?: boolean; data?: ClientPreferredSchedule } | ClientPreferredSchedule
+      >(`/api/clients/${clientId}/preferred-schedule`);
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as ClientPreferredSchedule;
+    },
+
+    async updateClientPreferredSchedule(
+      clientId: string,
+      input: UpdateClientPreferredScheduleInput
+    ): Promise<ClientPreferredSchedule> {
+      const response = await apiClient.put<
+        { success?: boolean; data?: ClientPreferredSchedule } | ClientPreferredSchedule
+      >(`/api/clients/${clientId}/preferred-schedule`, input);
+      if ('data' in response && response.data) {
+        return response.data;
+      }
+      return response as ClientPreferredSchedule;
     },
   };
 };

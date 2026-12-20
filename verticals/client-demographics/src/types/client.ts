@@ -705,3 +705,40 @@ export interface CreateClientImportantNoteInput {
 export interface UpdateClientImportantNoteInput {
   content: string;
 }
+
+/**
+ * Days of the week for client preferred schedule (reference only)
+ */
+export type PreferredScheduleDay =
+  | 'MON'
+  | 'TUE'
+  | 'WED'
+  | 'THU'
+  | 'FRI'
+  | 'SAT'
+  | 'SUN';
+
+/**
+ * Single preferred day + time window on a client record (reference only)
+ */
+export interface PreferredScheduleWindow {
+  dayOfWeek: PreferredScheduleDay;
+  startTime: string; // HH:MM (24-hour)
+  endTime: string; // HH:MM (24-hour)
+}
+
+/**
+ * Reference-only preferred schedule stored on the client record.
+ * Saving preferred schedule does NOT create visits.
+ */
+export interface ClientPreferredSchedule {
+  windows: PreferredScheduleWindow[];
+  notes?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface UpdateClientPreferredScheduleInput {
+  windows: PreferredScheduleWindow[];
+  notes?: string;
+}

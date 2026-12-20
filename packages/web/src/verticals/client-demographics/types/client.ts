@@ -353,3 +353,30 @@ export interface CreateClientImportantNoteInput {
 export interface UpdateClientImportantNoteInput {
   content: string;
 }
+
+export type PreferredScheduleDay =
+  | 'MON'
+  | 'TUE'
+  | 'WED'
+  | 'THU'
+  | 'FRI'
+  | 'SAT'
+  | 'SUN';
+
+export interface PreferredScheduleWindow {
+  dayOfWeek: PreferredScheduleDay;
+  startTime: string;
+  endTime: string;
+}
+
+export interface ClientPreferredSchedule {
+  windows: PreferredScheduleWindow[];
+  notes?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface UpdateClientPreferredScheduleInput {
+  windows: PreferredScheduleWindow[];
+  notes?: string;
+}

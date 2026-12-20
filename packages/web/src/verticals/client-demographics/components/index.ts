@@ -18,3 +18,4 @@ export * from './ClientStatusCard';
 
 export * from './EmergencyContactsCard';
 export * from './ClientImportantNotesCard';
+export * from './ClientPreferredScheduleCard';
