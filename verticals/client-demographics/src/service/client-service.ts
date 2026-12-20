@@ -1204,8 +1204,10 @@ export class ClientService {
    */
   async getPreferredSchedule(
     clientId: string,
-    context: ClientAccessContext
+    context: UserContext
   ): Promise<ClientPreferredSchedule> {
+    this.permissionService.requirePermission(context, 'clients:read');
+
     const client = await this.getClientById(clientId, context, true);
     const schedule = await this.repository.getPreferredSchedule(
       clientId,
@@ -1230,8 +1232,14 @@ export class ClientService {
   async updatePreferredSchedule(
     clientId: string,
     input: UpdateClientPreferredScheduleInput,
-    context: ClientAccessContext
+    context: UserContext
   ): Promise<ClientPreferredSchedule> {
+    this.permissionService.requirePermission(context, 'clients:update');
+
+    if (isFamilyOrClientOnly(context)) {
+      throw new PermissionError('Family and client portal users cannot modify client preferred schedule');
+    }
+
     const validation = this.validator.validatePreferredSchedule(input);
     if (!validation.success || !validation.data) {
       const errorDetails = validation.errors?.map((e) => e.message).join('; ');

@@ -3,7 +3,7 @@ import { ClientValidator } from '../../src/validation/client-validator.js';
 import { ClientService } from '../../src/service/client-service.js';
 import type { ClientRepository } from '../../src/repository/client-repository.js';
 import type { ClientAuditService } from '../../src/service/client-audit-service.js';
-import type { ClientAccessContext } from '../../src/types/client.js';
+import type { UserContext } from '@folkcare/core';
 
 describe('Client Preferred Schedule (CLI-06 / wdvf3aenau)', () => {
   const validator = new ClientValidator();
@@ -54,12 +54,12 @@ describe('Client Preferred Schedule (CLI-06 / wdvf3aenau)', () => {
       logAccess: ReturnType<typeof vi.fn>;
     };
     let service: ClientService;
-    const context: ClientAccessContext = {
+    const context: UserContext = {
       userId: 'user-1',
       organizationId: 'org-1',
-      role: 'admin',
-      permissions: ['clients:read', 'clients:write'],
-    };
+      roles: ['ADMIN'],
+      permissions: ['clients:read', 'clients:update'],
+    } as UserContext;
 
     beforeEach(() => {
       mockRepo = {
