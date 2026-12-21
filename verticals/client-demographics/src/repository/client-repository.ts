@@ -1019,4 +1019,24 @@ export class ClientRepository extends Repository<Client> {
     }
     return row.preferred_schedule;
   }
+
+  /**
+   * Check whether a caregiver user is assigned to at least one non-deleted visit for the client (CG-06).
+   */
+  async isCaregiverAssignedToClient(
+    clientId: string,
+    userId: string
+  ): Promise<boolean> {
+    const query = `
+      SELECT 1
+      FROM visits v
+      JOIN caregivers c ON c.id = v.assigned_caregiver_id AND c.deleted_at IS NULL
+      WHERE v.client_id = $1
+        AND c.user_id = $2
+        AND v.deleted_at IS NULL
+      LIMIT 1
+    `;
+    const result = await this.database.query(query, [clientId, userId]);
+    return Boolean(result.rows && result.rows.length > 0);
+  }
 }
