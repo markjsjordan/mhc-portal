@@ -259,6 +259,20 @@ export class ClientService {
     // Check organizational scope
     this.checkOrganizationalAccess(client, context);
 
+    // CG-06 / D3: Restrict caregiver-only reads to assigned clients only (403 otherwise)
+    const elevated = context.roles.some((r) =>
+      ['ADMIN', 'SUPER_ADMIN', 'CARE_MANAGER', 'CARE_COORDINATOR', 'SCHEDULER', 'NURSE', 'OWNER'].includes(
+        r.toUpperCase()
+      )
+    );
+    const isCaregiverRole = context.roles.some((r) => r.toUpperCase() === 'CAREGIVER');
+    if (isCaregiverRole && !elevated && typeof this.repository.isCaregiverAssignedToClient === 'function') {
+      const assigned = await this.repository.isCaregiverAssignedToClient(id, context.userId);
+      if (!assigned) {
+        throw new PermissionError('Caregivers can only view information for assigned clients');
+      }
+    }
+
     // HIPAA §164.312(b) access audit — record every genuine PHI read.
     // Best-effort: a logging failure must never block the read itself.
     if (!skipAuditLog && this.auditService) {
