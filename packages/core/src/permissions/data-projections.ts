@@ -96,6 +96,17 @@ const CLIENT_CAREGIVER_REDACTED_FIELDS = new Set([
   'payment_method',
   'financialInfo',
   'financial_info',
+  'insurance',
+  'insuranceInfo',
+  'insurance_info',
+  'insuranceNumber',
+  'insurance_number',
+  'medicaidNumber',
+  'medicaid_number',
+  'medicareNumber',
+  'medicare_number',
+  'payerInfo',
+  'payer_info',
 ]);
 
 const CLIENT_FAMILY_REDACTED_FIELDS = new Set([
