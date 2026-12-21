@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { projectClientForRole } from '../../permissions/data-projections.js';
-import type { UserContext } from '../../permissions/permission-service.js';
+import type { UserContext } from '../../index.js';
 
 describe('HIPAA Minimum-Necessary caregiver client projection (D3 / wdvf3aenam)', () => {
   const caregiverContext = {
