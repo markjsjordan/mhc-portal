@@ -2,12 +2,12 @@
  * Application version and PWA force-update URL helpers.
  */
 
-const DEFAULT_VERSION = '1.6.0';
+const DEFAULT_VERSION = '1.7.0';
 const DEFAULT_ORIGIN = 'https://mhc-family-portal.vercel.app';
 
 /**
- * Formats a raw version string (e.g. "1.6.0" or "v1.6.0") into a display badge
- * such as "v1.6.0".
+ * Formats a raw version string (e.g. "1.7.0" or "v1.7.0") into a display badge
+ * such as "v1.7.0".
  */
 export function formatAppVersion(rawVersion?: string): string {
   const trimmed = rawVersion?.trim();
