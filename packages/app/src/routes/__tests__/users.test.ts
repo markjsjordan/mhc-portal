@@ -136,7 +136,7 @@ describe('Users Routes', () => {
   });
 
   describe('Route Count', () => {
-    it('should have exactly 4 user routes configured', () => {
+    it('should have exactly 6 user routes configured', () => {
       const routes = router.stack
         .filter((layer: RouterLayer) => layer.route)
         .map((layer: RouterLayer) => ({
@@ -144,12 +144,14 @@ describe('Users Routes', () => {
           methods: Object.keys(layer.route.methods),
         }));
 
-      // 4 endpoints:
+      // 6 endpoints:
       // GET /profile
       // PUT /profile
       // PUT /password
       // PUT /preferences
-      expect(routes.length).toBe(4);
+      // PATCH /:id/status (TEAM-01 / wdvf3aepqu)
+      // DELETE /:id (TEAM-01 / wdvf3aepqu)
+      expect(routes.length).toBe(6);
     });
   });
 
