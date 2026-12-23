@@ -21,6 +21,8 @@ vi.mock('../../hooks', () => ({
   useClientImportantNotes: () => ({ data: [], isLoading: false, error: null, refetch: vi.fn() }),
   useAddClientImportantNote: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateClientImportantNote: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useClientPreferredSchedule: () => ({ data: { windows: [] }, isLoading: false, error: null, refetch: vi.fn() }),
+  useUpdateClientPreferredSchedule: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 vi.mock('../../components', async () => {
@@ -28,6 +30,7 @@ vi.mock('../../components', async () => {
   return {
     ...actual,
     ClientStatusCard: () => <div data-testid="mock-status-card" />,
+    ClientPreferredScheduleCard: () => <div data-testid="mock-preferred-schedule" />,
     ClientIntakeDetailsCards: () => <div data-testid="mock-intake-details" />,
     ClientPortalAccessCard: () => <div data-testid="mock-client-portal" />,
     FamilyPortalAccessCard: () => <div data-testid="mock-family-portal" />,
