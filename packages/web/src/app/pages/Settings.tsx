@@ -14,7 +14,7 @@ import { useApiClient, useAuth } from '@/core/hooks';
 import { ADMIN_ROLES } from '@/core/types/auth';
 import { SectionAccessEditor } from './settings/SectionAccessEditor';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { User, Lock, Bell, Users, UserPlus, Mail, Clock, CheckCircle, XCircle, Trash2, Copy, Pencil } from 'lucide-react';
+import { User, Lock, Bell, Users, UserPlus, Mail, Clock, CheckCircle, XCircle, Trash2, Copy, Pencil, Power } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 type SettingsTab = 'profile' | 'account' | 'preferences' | 'team';
@@ -797,9 +797,26 @@ function EditMemberModal({
 const TeamMemberList: React.FC<{
   isLoading: boolean;
   teamMembers?: TeamMember[];
+  currentUserId?: string;
+  canManageTeam: boolean;
+  actorIsSuperAdmin: boolean;
+  isTogglingStatus?: boolean;
   onEditMember: (member: TeamMember) => void;
+  onToggleStatus: (member: TeamMember) => void;
+  onDeleteMember: (member: TeamMember) => void;
   onInviteFirst: () => void;
-}> = ({ isLoading, teamMembers, onEditMember, onInviteFirst }) => {
+}> = ({
+  isLoading,
+  teamMembers,
+  currentUserId,
+  canManageTeam,
+  actorIsSuperAdmin,
+  isTogglingStatus = false,
+  onEditMember,
+  onToggleStatus,
+  onDeleteMember,
+  onInviteFirst,
+}) => {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-8">
@@ -815,6 +832,12 @@ const TeamMemberList: React.FC<{
           const memberRoles = Array.isArray(member.roles)
             ? member.roles.filter((role) => Boolean(role))
             : [];
+          const isSelf = Boolean(currentUserId && member.id === currentUserId);
+          const targetIsSuperAdmin = memberRoles.some(
+            (r) => r.trim().toUpperCase() === 'SUPER_ADMIN'
+          );
+          const canMutateMember =
+            canManageTeam && !isSelf && (!targetIsSuperAdmin || actorIsSuperAdmin);
 
           return (
             <div
@@ -875,17 +898,54 @@ const TeamMemberList: React.FC<{
                     {member.status}
                   </span>
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground hover:text-primary shrink-0"
-                  onClick={() => onEditMember(member)}
-                  title="Edit member"
-                  aria-label={`Edit ${member.firstName} ${member.lastName}`}
-                >
-                  <Pencil className="h-4 w-4" />
-                </Button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground hover:text-primary shrink-0"
+                    onClick={() => onEditMember(member)}
+                    title="Edit member"
+                    aria-label={`Edit ${member.firstName} ${member.lastName}`}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  {canMutateMember && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className={
+                          member.status === 'ACTIVE'
+                            ? 'text-muted-foreground hover:text-amber-600 shrink-0'
+                            : 'text-muted-foreground hover:text-green-600 shrink-0'
+                        }
+                        onClick={() => onToggleStatus(member)}
+                        disabled={isTogglingStatus}
+                        title={member.status === 'ACTIVE' ? 'Deactivate member' : 'Activate member'}
+                        aria-label={
+                          member.status === 'ACTIVE'
+                            ? `Deactivate ${member.firstName} ${member.lastName}`
+                            : `Activate ${member.firstName} ${member.lastName}`
+                        }
+                      >
+                        <Power className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="text-muted-foreground hover:text-red-600 shrink-0"
+                        onClick={() => onDeleteMember(member)}
+                        title="Delete member"
+                        aria-label={`Delete ${member.firstName} ${member.lastName}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -914,13 +974,56 @@ const TeamMemberList: React.FC<{
 function TeamSettings({ organizationId, onSuccess, onError }: TeamSettingsProps) {
   const apiClient = useApiClient();
   const queryClient = useQueryClient();
+  const { user: currentUser } = useAuth();
+  const actorRoles = Array.isArray(currentUser?.roles)
+    ? currentUser.roles.map((r) => r.trim().toUpperCase())
+    : [];
+  const actorIsSuperAdmin = actorRoles.includes('SUPER_ADMIN');
+  const canManageTeam = actorRoles.includes('ADMIN') || actorIsSuperAdmin;
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
+  const [deletingMember, setDeletingMember] = useState<TeamMember | null>(null);
   const [generatedInviteUrl, setGeneratedInviteUrl] = useState<string | null>(null);
   const [isCopied, setIsCopied] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [editMemberError, setEditMemberError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ACTIVE');
+
+  const toggleStatusMutation = useMutation({
+    mutationFn: async ({ memberId, isActive }: { memberId: string; isActive: boolean }) => {
+      return await apiClient.patch(`/api/users/${memberId}/status`, { isActive });
+    },
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['teamMembers', organizationId] });
+      onSuccess(
+        variables.isActive
+          ? 'Team member activated successfully'
+          : 'Team member deactivated successfully'
+      );
+    },
+    onError: (err: unknown) => {
+      const message =
+        err instanceof Error ? err.message : 'Failed to update team member status';
+      setEditMemberError(message);
+    },
+  });
+
+  const deleteMemberMutation = useMutation({
+    mutationFn: async (memberId: string) => {
+      return await apiClient.delete(`/api/users/${memberId}`);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['teamMembers', organizationId] });
+      setDeletingMember(null);
+      onSuccess('Team member deleted successfully');
+    },
+    onError: (err: unknown) => {
+      const message =
+        err instanceof Error ? err.message : 'Failed to delete team member';
+      setEditMemberError(message);
+      setDeletingMember(null);
+    },
+  });
 
   // Fetch team members
   const { data: teamMembers, isLoading: isLoadingTeam } = useQuery({
@@ -1120,14 +1223,69 @@ function TeamSettings({ organizationId, onSuccess, onError }: TeamSettingsProps)
           <TeamMemberList
             isLoading={isLoading}
             teamMembers={filteredTeamMembers}
+            currentUserId={currentUser?.id}
+            canManageTeam={canManageTeam}
+            actorIsSuperAdmin={actorIsSuperAdmin}
+            isTogglingStatus={toggleStatusMutation.isPending}
             onEditMember={(member) => {
               setEditMemberError(null);
               setEditingMember(member);
+            }}
+            onToggleStatus={(member) => {
+              setEditMemberError(null);
+              toggleStatusMutation.mutate({
+                memberId: member.id,
+                isActive: member.status !== 'ACTIVE',
+              });
+            }}
+            onDeleteMember={(member) => {
+              setEditMemberError(null);
+              setDeletingMember(member);
             }}
             onInviteFirst={() => setShowInviteModal(true)}
           />
         </Card.Content>
       </Card>
+
+      {deletingMember && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-member-title"
+        >
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl space-y-4">
+            <h3 id="delete-member-title" className="text-lg font-semibold text-gray-900">
+              Delete Team Member
+            </h3>
+            <p className="text-sm text-gray-600">
+              Are you sure you want to delete{' '}
+              <span className="font-medium text-gray-900">
+                {deletingMember.firstName} {deletingMember.lastName}
+              </span>
+              ? Their account will be deactivated and soft-deleted; historical visit and compliance records will be preserved.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDeletingMember(null)}
+                disabled={deleteMemberMutation.isPending}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => deleteMemberMutation.mutate(deletingMember.id)}
+                disabled={deleteMemberMutation.isPending}
+              >
+                {deleteMemberMutation.isPending ? 'Deleting...' : 'Delete Member'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Pending Invitations Card */}
       {pendingInvitations.length > 0 && (
