@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { formatTime12Hour as formatTimeDisplay } from '@/core/utils/formatters';
 import {
   Dialog,
   DialogContent,
@@ -59,18 +60,6 @@ function parseTimeToMinutes(timeStr: string | undefined): number | null {
   const minutes = Number(parts[1]);
   if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
   return hours * 60 + minutes;
-}
-
-function formatTimeDisplay(timeStr: string | undefined): string {
-  if (!timeStr) return '--:--';
-  const parts = timeStr.split(':');
-  if (parts.length < 2) return timeStr;
-  const hour = Number(parts[0]);
-  const minute = parts[1];
-  if (Number.isNaN(hour)) return timeStr;
-  const period = hour >= 12 ? 'PM' : 'AM';
-  const displayHour = hour % 12 || 12;
-  return `${displayHour}:${minute} ${period}`;
 }
 
 function hasTimeOverlap(

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { LoadingSpinner, ErrorMessage } from '@/core/components';
 import { formatCalendarDate, parseDateOnly } from '@/core/utils';
+import { formatTimeRange12Hour } from '@/core/utils/formatters';
 import { Button } from '@/components/ui/button.js';
 import {
   Dialog,
@@ -509,7 +510,7 @@ export const VisitDetail: React.FC = () => {
             <div>
               <p className="text-xs text-gray-500 font-medium">Scheduled Window</p>
               <p className="text-sm font-semibold text-gray-900">
-                {visit.scheduledStartTime} - {visit.scheduledEndTime} ({visit.scheduledDuration} min)
+                {formatTimeRange12Hour(visit.scheduledStartTime, visit.scheduledEndTime)} ({visit.scheduledDuration} min)
               </p>
             </div>
           </div>
