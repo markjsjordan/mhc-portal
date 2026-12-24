@@ -1,5 +1,11 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { toDateKey } from '@/core/utils';
+import { useTimezone } from '@/core/hooks/useTimezone.js';
+import {
+  DEFAULT_ORG_TIMEZONE,
+  getTodayDateKey,
+  getVisitDateKey,
+  countTodayVisits,
+} from '../utils/today-visits.js';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
@@ -66,7 +72,7 @@ const matchesSummaryFilter = (
   todayStr: string
 ): boolean => {
   if (activeSummaryFilter === 'today') {
-    return scheduledDateStr === todayStr;
+    return scheduledDateStr === todayStr && v.status !== 'CANCELLED';
   }
   if (activeSummaryFilter === 'upcoming') {
     return (
@@ -202,25 +208,25 @@ export const VisitList: React.FC = () => {
   const visitList: Visit[] = useMemo(() => visits ?? [], [visits]);
   const totalVisits = visitList.length;
 
-  // Compute today's date string YYYY-MM-DD in local calendar time
-  const todayStr = useMemo(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  }, []);
+  const { timezone } = useTimezone();
+  const orgTimezone = timezone || DEFAULT_ORG_TIMEZONE;
+
+  // Compute today's date string YYYY-MM-DD in organization timezone
+  const todayStr = useMemo(() => getTodayDateKey(orgTimezone), [orgTimezone]);
 
   // Compute summary metrics across all visits
   const metrics = useMemo(() => {
-    let todayCount = 0;
+    const todayCount = countTodayVisits(visitList, {
+      timezone: orgTimezone,
+      todayKey: todayStr,
+    });
     let upcomingCount = 0;
     let unassignedCount = 0;
     let completedCount = 0;
 
     for (const v of visitList) {
-      const scheduledDateStr = toDateKey(v.scheduledDate);
+      const scheduledDateStr = getVisitDateKey(v.scheduledDate, orgTimezone);
 
-      if (scheduledDateStr === todayStr) {
-        todayCount++;
-      }
       if (
         scheduledDateStr >= todayStr &&
         v.status !== 'COMPLETED' &&
@@ -237,15 +243,12 @@ export const VisitList: React.FC = () => {
     }
 
     return { todayCount, upcomingCount, unassignedCount, completedCount };
-  }, [visitList, todayStr]);
+  }, [visitList, todayStr, orgTimezone]);
 
   // Filter visits by search, advanced filters, and active summary card filter
   const filteredVisits = useMemo(() => {
     return visitList.filter((v) => {
-      const scheduledDateStr =
-        v.scheduledDate instanceof Date
-          ? v.scheduledDate.toISOString().split('T')[0]!
-          : String(v.scheduledDate).split('T')[0]!;
+      const scheduledDateStr = getVisitDateKey(v.scheduledDate, orgTimezone);
 
       const scheduledDateObj =
         v.scheduledDate instanceof Date ? v.scheduledDate : new Date(v.scheduledDate);
@@ -293,7 +296,7 @@ export const VisitList: React.FC = () => {
 
       return true;
     });
-  }, [visitList, activeSummaryFilter, debouncedSearch, advancedFilters, todayStr]);
+  }, [visitList, activeSummaryFilter, debouncedSearch, advancedFilters, todayStr, orgTimezone]);
 
   // Active filter count for dropdown badge
   const activeAdvancedFilterCount = useMemo(() => {
