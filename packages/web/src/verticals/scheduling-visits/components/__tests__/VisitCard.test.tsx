@@ -221,6 +221,7 @@ describe('VisitCard continuity hint (wdvf3aec1x)', () => {
     expect(chip).toBeInTheDocument();
     expect(chip).toHaveTextContent('Last: Maria G.');
     expect(chip).toHaveAttribute('aria-label', 'Last caregiver: Maria G.');
+    expect(chip.className).toContain('max-w-[220px]');
   });
 
   it('does not render chip when lastCaregiverName is absent', () => {

@@ -723,17 +723,26 @@ export function createOrganizationRouter(db: Database): Router {
 
         // Batch query active caregiver links and active family client counts
         const userIds = users.map((u) => u.id);
-        const caregiverMap = new Map<string, string>();
+        const caregiverMap = new Map<string, { id: string; firstName: string | null; lastName: string | null }>();
         const familyCountMap = new Map<string, number>();
 
         if (userIds.length > 0) {
-          const cgRes = await db.query<{ id: string; user_id: string }>(
-            `SELECT id, user_id FROM caregivers
+          const cgRes = await db.query<{
+            id: string;
+            user_id: string;
+            first_name: string | null;
+            last_name: string | null;
+          }>(
+            `SELECT id, user_id, first_name, last_name FROM caregivers
              WHERE user_id = ANY($1) AND portal_access_status = 'ACTIVE' AND deleted_at IS NULL`,
             [userIds]
           );
           for (const row of cgRes.rows) {
-            caregiverMap.set(row.user_id, row.id);
+            caregiverMap.set(row.user_id, {
+              id: row.id,
+              firstName: row.first_name,
+              lastName: row.last_name,
+            });
           }
 
           const fmRes = await db.query<{ user_id: string; client_count: string | number }>(
@@ -748,11 +757,18 @@ export function createOrganizationRouter(db: Database): Router {
           }
         }
 
-        const enrichedUsers = users.map((u) => ({
-          ...u,
-          linkedCaregiverId: caregiverMap.get(u.id) ?? null,
-          linkedFamilyClientCount: familyCountMap.get(u.id) ?? 0,
-        }));
+        const enrichedUsers = users.map((u) => {
+          const linkedCaregiver = caregiverMap.get(u.id);
+          const caregiverFirstName = linkedCaregiver?.firstName?.trim();
+          const caregiverLastName = linkedCaregiver?.lastName?.trim();
+          return {
+            ...u,
+            firstName: caregiverFirstName || u.firstName,
+            lastName: caregiverLastName || u.lastName,
+            linkedCaregiverId: linkedCaregiver?.id ?? null,
+            linkedFamilyClientCount: familyCountMap.get(u.id) ?? 0,
+          };
+        });
 
         res.json({
           success: true,

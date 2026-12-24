@@ -832,6 +832,12 @@ const TeamMemberList: React.FC<{
           const memberRoles = Array.isArray(member.roles)
             ? member.roles.filter((role) => Boolean(role))
             : [];
+          const displayRoles =
+            memberRoles.length > 0
+              ? memberRoles
+              : member.linkedCaregiverId
+                ? ['CAREGIVER']
+                : [];
           const isSelf = Boolean(currentUserId && member.id === currentUserId);
           const targetIsSuperAdmin = memberRoles.some(
             (r) => r.trim().toUpperCase() === 'SUPER_ADMIN'
@@ -860,8 +866,8 @@ const TeamMemberList: React.FC<{
               <div className="flex items-center justify-between md:justify-end gap-3 md:gap-4 w-full md:w-auto">
                 <div className="flex flex-wrap items-center gap-2 md:gap-4">
                   <div className="flex flex-wrap gap-1">
-                    {memberRoles.length > 0 ? (
-                      memberRoles.map((role) => (
+                    {displayRoles.length > 0 ? (
+                      displayRoles.map((role) => (
                         <span
                           key={role}
                           className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary-100 text-primary-800"
