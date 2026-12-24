@@ -127,12 +127,13 @@ describe('FactoryBoardPage (/admin/factory)', () => {
     getMock.mockReset();
   });
 
-  it('renders quota pools, kanban columns, linked PRs, and unmatched PRs', async () => {
+  it('calls /api/admin/factory and renders quota pools, kanban columns, linked PRs, and unmatched PRs', async () => {
     getMock.mockResolvedValue({ success: true, data: MOCK_SNAPSHOT });
     renderPage();
 
     expect(screen.getByRole('heading', { name: 'Agent Factory Board' })).toBeInTheDocument();
     expect(await screen.findByText('Gemini 4 Carbon (Architect)')).toBeInTheDocument();
+    expect(getMock).toHaveBeenCalledWith('/api/admin/factory');
     expect(screen.getByText('Refactor EVV geofence check')).toBeInTheDocument();
     expect(screen.getByText('#315 fix/wdvf3a0001-geofence')).toBeInTheDocument();
     expect(screen.getByText('Hide caregiver compliance beta')).toBeInTheDocument();
@@ -151,12 +152,32 @@ describe('FactoryBoardPage (/admin/factory)', () => {
     expect(screen.queryByText('Hide caregiver compliance beta')).not.toBeInTheDocument();
   });
 
-  it('displays an alert when loading fails', async () => {
+  it('displays the actual error message when loading fails with a network error', async () => {
     getMock.mockRejectedValue(new Error('network down'));
     renderPage();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /Failed to load Factory Board status/i
-    );
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Failed to load Factory Board: network down');
+    expect(alert).not.toHaveTextContent(/verify admin access/i);
+  });
+
+  it('displays HTTP status code and server error message on API errors', async () => {
+    const httpError = Object.assign(new Error('Forbidden'), {
+      status: 403,
+      response: { data: { message: 'Admin role required' } },
+    });
+    getMock.mockRejectedValue(httpError);
+    renderPage();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Failed to load Factory Board (HTTP 403): Admin role required');
+  });
+
+  it('surfaces non-JSON response errors clearly', async () => {
+    getMock.mockRejectedValue(new SyntaxError("Unexpected token '<', \"<!doctype\" is not valid JSON"));
+    renderPage();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/received non-JSON response/i);
   });
 });
