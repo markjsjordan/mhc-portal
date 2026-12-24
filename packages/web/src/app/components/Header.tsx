@@ -86,14 +86,15 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
           <div className="flex items-center gap-3">
             <div className="text-right hidden sm:block">
               <p className="text-sm font-medium text-gray-900">{user?.name}</p>
-              <div className="flex items-center gap-1 justify-end">
-                <Shield className="h-3 w-3 text-gray-400" />
+              <div className="flex items-center justify-end">
                 <span
-                  className={`text-xs font-medium px-2 py-0.5 rounded-full ${getRoleBadgeColor(
+                  data-testid="header-role-pill"
+                  className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full ${getRoleBadgeColor(
                     primaryRole
                   )}`}
                 >
-                  {roleLabel}
+                  <Shield className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>{roleLabel}</span>
                 </span>
               </div>
             </div>

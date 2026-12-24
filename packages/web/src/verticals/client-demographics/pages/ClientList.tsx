@@ -178,7 +178,7 @@ export const ClientList: React.FC = () => {
         />
       )}
       {!(totalClients === 0 && !hasActiveFilters) && totalClients > 0 && clients.length === 0 && (
-        <div className="bg-white rounded-xl border border-gray-200 p-12 text-center">
+        <div className="bg-white rounded-xl border border-border p-12 text-center">
           <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-4 text-gray-500">
             <Search className="w-6 h-6" />
           </div>

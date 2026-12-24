@@ -70,4 +70,15 @@ describe('Header component', () => {
     expect(screen.getByText('Jane Admin')).toBeInTheDocument();
     expect(screen.getByText('Administrator')).toBeInTheDocument();
   });
+
+  it('renders the shield icon inside the header role pill container with gap spacing', () => {
+    render(<Header onMenuClick={vi.fn()} />);
+
+    const rolePill = screen.getByTestId('header-role-pill');
+    expect(rolePill).toBeInTheDocument();
+    expect(rolePill.className).toContain('inline-flex');
+    expect(rolePill.className).toContain('items-center');
+    expect(rolePill.className).toContain('gap-1');
+    expect(rolePill.querySelector('svg')).not.toBeNull();
+  });
 });
