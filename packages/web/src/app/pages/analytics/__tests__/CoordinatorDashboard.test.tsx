@@ -26,10 +26,10 @@ vi.mock('@/verticals/client-demographics/hooks/useClients', () => ({
   useClients: (...args: unknown[]) => mockUseClients(...args),
 }));
 
-function renderDashboard() {
+function renderDashboard(props: React.ComponentProps<typeof CoordinatorDashboard> = {}) {
   return render(
     <MemoryRouter>
-      <CoordinatorDashboard />
+      <CoordinatorDashboard {...props} />
     </MemoryRouter>,
   );
 }
@@ -153,5 +153,52 @@ describe('CoordinatorDashboard (CDASH-00)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Client Directory/i }));
     expect(mockNavigate).toHaveBeenCalledWith('/clients');
+  });
+
+  it('renders Recent Visit Notes (48 hrs) empty and populated states (CDASH-04)', () => {
+    renderDashboard();
+    expect(screen.getByText('Recent Visit Notes (48 hrs)')).toBeInTheDocument();
+    expect(screen.getByText('No visit notes recorded in the past 48 hours')).toBeInTheDocument();
+
+    renderDashboard({
+      recentVisitNotes: [
+        {
+          id: 'note-1',
+          author: 'Sarah Jenkins, RN',
+          timestamp: '2 hours ago',
+          clientLabel: 'Client #104',
+          summary: 'Completed medication reconciliation; vitals stable.',
+        },
+      ],
+    });
+    expect(screen.getByRole('list', { name: 'Recent visit notes' })).toBeInTheDocument();
+    expect(screen.getByText(/Sarah Jenkins, RN/)).toBeInTheDocument();
+    expect(screen.getByText('2 hours ago')).toBeInTheDocument();
+    expect(
+      screen.getByText('Completed medication reconciliation; vitals stable.'),
+    ).toBeInTheDocument();
+  });
+
+  it('renders Upcoming Care Milestones (14 days) empty and populated states (CDASH-05)', () => {
+    renderDashboard();
+    expect(screen.getByText('Upcoming Care Milestones (14 days)')).toBeInTheDocument();
+    expect(
+      screen.getByText('No upcoming care milestones in the next 14 days'),
+    ).toBeInTheDocument();
+
+    renderDashboard({
+      upcomingMilestones: [
+        {
+          id: 'ms-1',
+          title: '60-day care plan reassessment',
+          dueDate: 'Due Jan 2',
+          category: 'Care Plan',
+          clientLabel: 'Client #209',
+        },
+      ],
+    });
+    expect(screen.getByRole('list', { name: 'Upcoming care milestones' })).toBeInTheDocument();
+    expect(screen.getByText('60-day care plan reassessment')).toBeInTheDocument();
+    expect(screen.getByText('Due Jan 2')).toBeInTheDocument();
   });
 });

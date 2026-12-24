@@ -17,6 +17,8 @@ import {
   ClipboardList,
   ArrowRight,
   CalendarPlus,
+  FileText,
+  CalendarClock,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -35,6 +37,27 @@ const REAL_TIME_REFRESH_INTERVAL = 60000; // 60 seconds
 
 type AlertFilter = 'ALL' | 'HIGH' | 'MEDIUM' | 'INFO';
 
+export interface VisitNoteHighlight {
+  id: string;
+  author: string;
+  timestamp: string;
+  summary: string;
+  clientLabel?: string;
+}
+
+export interface CareMilestone {
+  id: string;
+  title: string;
+  dueDate: string;
+  category?: string;
+  clientLabel?: string;
+}
+
+export interface CoordinatorDashboardProps {
+  recentVisitNotes?: VisitNoteHighlight[];
+  upcomingMilestones?: CareMilestone[];
+}
+
 const ALERT_FILTER_OPTIONS: ReadonlyArray<{ value: AlertFilter; label: string }> = [
   { value: 'ALL', label: 'All' },
   { value: 'HIGH', label: 'Critical / High' },
@@ -49,7 +72,10 @@ function matchesAlertFilter(alert: ComplianceAlert, filter: AlertFilter): boolea
   return alert.severity === 'INFO';
 }
 
-export function CoordinatorDashboard() {
+export function CoordinatorDashboard({
+  recentVisitNotes = [],
+  upcomingMilestones = [],
+}: CoordinatorDashboardProps = {}) {
   const navigate = useNavigate();
   const [alertFilter, setAlertFilter] = useState<AlertFilter>('ALL');
 
@@ -345,6 +371,125 @@ export function CoordinatorDashboard() {
                       onAlertClick={() => safeNavigate('/compliance')}
                     />
                   </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Highlights & Lookahead: Recent Visit Notes (CDASH-04) + Upcoming Care Milestones (CDASH-05) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* CDASH-04: Recent Visit Notes (48 hrs) */}
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between pb-3">
+                <div>
+                  <CardTitle className="text-lg font-semibold text-gray-900">
+                    Recent Visit Notes (48 hrs)
+                  </CardTitle>
+                  <CardDescription className="text-sm text-gray-600">
+                    Latest shift highlights and observations
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => safeNavigate('/visits')}
+                  className="gap-1 text-sm"
+                >
+                  <span>Visits</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </CardHeader>
+              <CardContent>
+                {recentVisitNotes.length === 0 ? (
+                  <div className="text-center py-6 text-gray-500">
+                    <FileText className="h-10 w-10 mx-auto mb-2 text-gray-300" />
+                    <p className="text-sm">No visit notes recorded in the past 48 hours</p>
+                  </div>
+                ) : (
+                  <ul className="space-y-3" aria-label="Recent visit notes">
+                    {recentVisitNotes.map((note) => (
+                      <li
+                        key={note.id}
+                        className="rounded-lg border border-gray-200 p-3 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-medium text-gray-900">
+                            {note.author}
+                            {note.clientLabel ? (
+                              <span className="font-normal text-gray-500">
+                                {' '}· {note.clientLabel}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="text-xs text-gray-500 whitespace-nowrap">
+                            {note.timestamp}
+                          </span>
+                        </div>
+                        <p className="text-sm text-gray-700">{note.summary}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* CDASH-05: Upcoming Care Milestones (14 days) */}
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between pb-3">
+                <div>
+                  <CardTitle className="text-lg font-semibold text-gray-900">
+                    Upcoming Care Milestones (14 days)
+                  </CardTitle>
+                  <CardDescription className="text-sm text-gray-600">
+                    Two-week lookahead for care plan checkpoints
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => safeNavigate('/care-plans')}
+                  className="gap-1 text-sm"
+                >
+                  <span>Care Plans</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </CardHeader>
+              <CardContent>
+                {upcomingMilestones.length === 0 ? (
+                  <div className="text-center py-6 text-gray-500">
+                    <CalendarClock className="h-10 w-10 mx-auto mb-2 text-gray-300" />
+                    <p className="text-sm">No upcoming care milestones in the next 14 days</p>
+                  </div>
+                ) : (
+                  <ul className="space-y-3" aria-label="Upcoming care milestones">
+                    {upcomingMilestones.map((milestone) => (
+                      <li
+                        key={milestone.id}
+                        className="flex items-start justify-between gap-3 rounded-lg border border-gray-200 p-3"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-sm font-medium text-gray-900 truncate">
+                            {milestone.title}
+                          </p>
+                          {(milestone.clientLabel || milestone.category) && (
+                            <p className="text-xs text-gray-500">
+                              {[milestone.clientLabel, milestone.category]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </p>
+                          )}
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className="shrink-0 bg-blue-50 text-blue-800 border-blue-200"
+                        >
+                          {milestone.dueDate}
+                        </Badge>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </CardContent>
             </Card>
