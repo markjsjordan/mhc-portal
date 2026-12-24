@@ -260,15 +260,19 @@ export const MySchedulePage: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {DAYS.map(({ key, label }, index) => (
-              <DayAvailabilityEditor
+              <div
                 key={key}
-                dayName={key}
-                dayLabel={label}
-                dateLabel={getWeekDayOrdinal(weekStart, index)}
-                availability={localSchedule[key]}
-                disabled={!isEditable || isLoading || isSaving}
-                onChange={(updated) => handleDayChange(key, updated)}
-              />
+                className={key === 'sunday' ? 'md:col-span-2' : undefined}
+              >
+                <DayAvailabilityEditor
+                  dayName={key}
+                  dayLabel={label}
+                  dateLabel={getWeekDayOrdinal(weekStart, index)}
+                  availability={localSchedule[key]}
+                  disabled={!isEditable || isLoading || isSaving}
+                  onChange={(updated) => handleDayChange(key, updated)}
+                />
+              </div>
             ))}
           </div>
         </div>

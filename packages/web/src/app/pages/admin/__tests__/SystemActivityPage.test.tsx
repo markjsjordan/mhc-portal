@@ -80,4 +80,22 @@ describe('SystemActivityPage (wdvf3acxk9)', () => {
     expect(await screen.findByText(/Export blocked/i)).toBeInTheDocument();
     expect(screen.queryByText(/recorded in the audit log/i)).not.toBeInTheDocument();
   });
+
+  it('adds matching horizontal padding to table header and body cells (wdvf3aewyd)', async () => {
+    getMock.mockResolvedValue({ data: { events: [ROW], total: 1, limit: 100, offset: 0 } });
+    const { container } = renderPage();
+    await screen.findByText('VIEW_CLIENT_RECORD');
+
+    const headers = container.querySelectorAll('thead th');
+    expect(headers.length).toBe(8);
+    headers.forEach((th) => {
+      expect(th.className).toContain('px-4');
+    });
+
+    const cells = container.querySelectorAll('tbody tr td');
+    expect(cells.length).toBe(8);
+    cells.forEach((td) => {
+      expect(td.className).toContain('px-4');
+    });
+  });
 });

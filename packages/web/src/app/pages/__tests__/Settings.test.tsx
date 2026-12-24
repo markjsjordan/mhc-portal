@@ -831,4 +831,25 @@ describe('Settings - No-Role Team Member Handling (wdvf3aenay)', () => {
       );
     });
   });
+
+  it('prevents vertical overflow on the settings tab bar container (wdvf3aewyd)', async () => {
+    renderTeamSettings();
+    const tabList = await screen.findByRole('tablist');
+    const wrapper = tabList.parentElement;
+    expect(wrapper).not.toBeNull();
+    expect(wrapper?.className).toContain('overflow-x-auto');
+    expect(wrapper?.className).toContain('overflow-y-hidden');
+  });
+
+  it('reserves a fixed action-column width on Team rows so ACTIVE badges align vertically (wdvf3aewyd)', async () => {
+    renderTeamSettings();
+    await screen.findByText('Casey Rivera');
+    const actionContainers = screen.getAllByTestId('team-member-actions');
+    expect(actionContainers.length).toBeGreaterThan(0);
+    actionContainers.forEach((container) => {
+      expect(container.className).toContain('w-[116px]');
+      expect(container.className).toContain('shrink-0');
+      expect(container.className).toContain('justify-end');
+    });
+  });
 });

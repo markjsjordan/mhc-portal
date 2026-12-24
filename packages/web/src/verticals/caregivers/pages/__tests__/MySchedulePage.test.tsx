@@ -342,6 +342,13 @@ describe('MySchedulePage', () => {
     fireEvent.click(screen.getByRole('button', { name: /previous week/i }));
     expect(screen.getByTestId('day-date-monday')).toHaveTextContent('21st');
   });
+
+  it('spans Sunday across both columns on md+ viewports to balance the 7-day grid (wdvf3aewyd)', () => {
+    renderWithProviders(<MySchedulePage />);
+    const sundayHeading = screen.getByText('Sunday');
+    const spanningWrapper = sundayHeading.closest('.md\\:col-span-2');
+    expect(spanningWrapper).not.toBeNull();
+  });
 });
 
 describe('week-utils ordinal formatting', () => {
