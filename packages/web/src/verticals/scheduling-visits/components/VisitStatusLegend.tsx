@@ -1,5 +1,9 @@
 import React from 'react';
 import { Info } from 'lucide-react';
+import {
+  CALENDAR_STATUS_ORDER,
+  CALENDAR_STATUS_STYLES,
+} from './calendar/filter-constants.js';
 
 export interface VisitStatusLegendProps {
   compact?: boolean;
@@ -10,45 +14,16 @@ export const VisitStatusLegend: React.FC<VisitStatusLegendProps> = ({
   compact = false,
   showTitle = true,
 }) => {
-  const legendItems = [
-    {
-      color: 'bg-amber-500',
-      border: 'border-2 border-dashed border-amber-600',
-      label: 'Unassigned',
-      description: 'Visit needs caregiver assignment',
-    },
-    {
-      color: 'bg-blue-500',
-      border: 'border border-blue-600',
-      label: 'Assigned',
-      description: 'Visit has assigned caregiver (color-coded by caregiver)',
-    },
-    {
-      color: 'bg-cyan-500',
-      border: 'border border-cyan-600',
-      label: 'In Progress',
-      description: 'Caregiver has checked in',
-    },
-    {
-      color: 'bg-green-500',
-      border: 'border border-green-600',
-      label: 'Completed',
-      description: 'Visit successfully completed',
-    },
-    {
-      color: 'bg-purple-500',
-      border: 'border border-purple-600',
-      label: 'Needs Review',
-      description: 'Requires coordinator review',
-    },
-    {
-      color: 'bg-gray-400',
-      border: 'border border-gray-500',
-      label: 'Cancelled',
-      description: 'Visit was cancelled',
-      opacity: 'opacity-50',
-    },
-  ];
+  const legendItems = CALENDAR_STATUS_ORDER.map((statusId) => {
+    const style = CALENDAR_STATUS_STYLES[statusId];
+    return {
+      color: style.dotColor,
+      border: style.legendBorder,
+      label: style.label,
+      description: style.description,
+      opacity: style.legendOpacity,
+    };
+  });
 
   if (compact) {
     return (
