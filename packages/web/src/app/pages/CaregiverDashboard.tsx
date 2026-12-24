@@ -1263,6 +1263,90 @@ export const CaregiverDashboard: React.FC = () => {
         </CardContent>
       </Card>
 
+      {/* Your Reminders Strip (CGDASH-03) */}
+      {(() => {
+        const expiringCertsCount = SHOW_CAREGIVER_CREDENTIALS ? credentials.length : 0;
+        const completedTodayCount = visits.filter((v) => v.status === 'completed').length;
+        const needsAvailabilityUpdate = visits.length === 0 && upcomingVisits.length === 0;
+
+        const reminderItems = [
+          completedTodayCount > 0
+            ? {
+                key: 'notes',
+                label: `${completedTodayCount} completed visit${completedTodayCount === 1 ? '' : 's'} — confirm visit notes`,
+                actionLabel: 'Review Notes',
+                onClick: () => {
+                  const firstCompleted = visits.find((v) => v.status === 'completed');
+                  if (firstCompleted) {
+                    Promise.resolve(navigate(`/visits/${firstCompleted.id}#visit-notes`)).catch(() => {});
+                  } else {
+                    handleNavigateToMyWeeklySchedule();
+                  }
+                },
+              }
+            : null,
+          needsAvailabilityUpdate
+            ? {
+                key: 'availability',
+                label: 'Keep your availability up to date for upcoming shifts',
+                actionLabel: 'My Schedule',
+                onClick: handleNavigateToMyWeeklySchedule,
+              }
+            : null,
+          expiringCertsCount > 0
+            ? {
+                key: 'certs',
+                label: `${expiringCertsCount} expiring certification${expiringCertsCount === 1 ? '' : 's'} to renew`,
+                actionLabel: 'Review',
+                onClick: handleNavigateToCredentials,
+              }
+            : null,
+        ].filter((item): item is NonNullable<typeof item> => item !== null);
+
+        return (
+          <Card data-testid="caregiver-reminders-strip" className="border-gray-200 bg-gray-50/60">
+            <CardContent className="p-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 text-primary-600 flex-shrink-0" />
+                  <h2 className="text-sm font-semibold text-gray-900">Your Reminders</h2>
+                </div>
+                <span className="text-xs text-gray-500">
+                  {reminderItems.length === 0
+                    ? 'All caught up'
+                    : `${reminderItems.length} item${reminderItems.length === 1 ? '' : 's'}`}
+                </span>
+              </div>
+              {reminderItems.length > 0 ? (
+                <ul className="divide-y divide-gray-200">
+                  {reminderItems.map((item) => (
+                    <li
+                      key={item.key}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2 first:pt-1 last:pb-0"
+                    >
+                      <span className="text-sm text-gray-700">{item.label}</span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={item.onClick}
+                        className="self-start sm:self-auto h-7 px-2.5 text-xs font-medium text-primary-700"
+                      >
+                        {item.actionLabel}
+                        <ChevronRight className="ml-1 h-3.5 w-3.5" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-gray-600">
+                  No overdue visit notes, availability updates, or expiring certifications right now.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        );
+      })()}
+
       {/* Credential Alerts */}
       {SHOW_CAREGIVER_CREDENTIALS && credentials.length > 0 && (
         <div>

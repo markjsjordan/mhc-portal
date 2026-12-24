@@ -18,6 +18,8 @@ import {
   X,
   Ban,
   Trash2,
+  AlertTriangle,
+  Navigation,
 } from 'lucide-react';
 import { LoadingSpinner, ErrorMessage } from '@/core/components';
 import { formatCalendarDate, parseDateOnly } from '@/core/utils';
@@ -71,6 +73,40 @@ interface CareTaskItem {
   category: string;
   required: boolean;
   completed: boolean;
+}
+
+interface VisitOptionalExtensions {
+  safetyFlags?: string[];
+  alerts?: string[];
+  rnSignedOff?: boolean;
+  rnSignedOffAt?: string;
+}
+
+function getSafetyFlags(visit: unknown): string[] {
+  if (!visit || typeof visit !== 'object') return [];
+  const ext = visit as VisitOptionalExtensions;
+  const flags = Array.isArray(ext.safetyFlags) ? ext.safetyFlags : [];
+  const alerts = Array.isArray(ext.alerts) ? ext.alerts : [];
+  return [...flags, ...alerts].filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+}
+
+function isRnSignedOff(visit: unknown): boolean {
+  if (!visit || typeof visit !== 'object') return false;
+  const ext = visit as VisitOptionalExtensions;
+  return Boolean(ext.rnSignedOff || ext.rnSignedOffAt);
+}
+
+function buildDirectionsUrl(address: {
+  street1?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+}): string | null {
+  const parts = [address.street1, address.city, address.state, address.postalCode]
+    .map((p) => p?.trim())
+    .filter((p): p is string => Boolean(p));
+  if (parts.length === 0) return null;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parts.join(', '))}`;
 }
 
 const DEFAULT_CARE_TASKS: CareTaskItem[] = [
@@ -424,6 +460,11 @@ export const VisitDetail: React.FC = () => {
     return 'Caregiver Assigned';
   })();
 
+  const safetyFlags = getSafetyFlags(visit);
+  const directionsUrl = buildDirectionsUrl(visit.address);
+  const rnSignedOff = isRnSignedOff(visit);
+  const completedCareTasksCount = careTasks.filter((t) => t.completed).length;
+
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12">
       {/* Header Navigation */}
@@ -536,6 +577,31 @@ export const VisitDetail: React.FC = () => {
         />
       )}
 
+      {/* Safety Flags Banner (VIS-03) */}
+      {safetyFlags.length > 0 && (
+        <div
+          role="alert"
+          data-testid="safety-flags-banner"
+          className="rounded-xl p-4 bg-red-50 border border-red-200 text-red-900 flex items-start gap-3 shadow-sm"
+        >
+          <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <div className="space-y-2 min-w-0">
+            <p className="font-bold text-sm">Safety Flags &amp; Alerts</p>
+            <div className="flex flex-wrap gap-2">
+              {safetyFlags.map((flag, idx) => (
+                <Badge
+                  key={`${flag}-${idx}`}
+                  variant="outline"
+                  className="bg-white text-red-800 border-red-300 text-xs font-medium"
+                >
+                  {flag}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Visit Title Banner */}
       <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -604,11 +670,23 @@ export const VisitDetail: React.FC = () => {
 
           <div className="flex items-center gap-3">
             <MapPin className="h-5 w-5 text-gray-400 flex-shrink-0" />
-            <div className="truncate">
+            <div className="truncate min-w-0">
               <p className="text-xs text-gray-500 font-medium">Service Address</p>
               <p className="text-sm font-semibold text-gray-900 truncate">
                 {visit.address.city}, {visit.address.state} {visit.address.postalCode}
               </p>
+              {directionsUrl && (
+                <a
+                  href={directionsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="visit-directions-link"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800 hover:underline mt-0.5"
+                >
+                  <Navigation className="h-3 w-3" />
+                  Directions
+                </a>
+              )}
             </div>
           </div>
         </div>
@@ -824,6 +902,54 @@ export const VisitDetail: React.FC = () => {
           </CardContent>
         </Card>
       )}
+
+      {/* Quick Wellness Summary & RN Sign-Off (VIS-06) */}
+      <Card data-testid="quick-wellness-summary">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
+          <div>
+            <CardTitle className="text-lg font-semibold flex items-center gap-2">
+              <Stethoscope className="h-5 w-5 text-emerald-600" />
+              Quick Wellness Summary
+            </CardTitle>
+            <CardDescription>
+              Snapshot of visit wellness indicators and clinical sign-off status
+            </CardDescription>
+          </div>
+          <Badge
+            variant="outline"
+            data-testid="rn-signoff-badge"
+            className={
+              rnSignedOff
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 font-semibold flex-shrink-0'
+                : 'bg-amber-50 text-amber-800 border-amber-200 font-semibold flex-shrink-0'
+            }
+          >
+            {rnSignedOff ? 'Signed Off' : 'Pending RN Sign-Off'}
+          </Badge>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="p-3.5 bg-gray-50 rounded-lg border border-gray-200">
+              <p className="text-xs text-gray-500 font-medium">Visit Status</p>
+              <p className="text-sm font-semibold text-gray-900 mt-1">
+                {VISIT_STATUS_LABELS[visit.status]}
+              </p>
+            </div>
+            <div className="p-3.5 bg-gray-50 rounded-lg border border-gray-200">
+              <p className="text-xs text-gray-500 font-medium">Tasks Completed</p>
+              <p className="text-sm font-semibold text-gray-900 mt-1">
+                {completedCareTasksCount} / {careTasks.length}
+              </p>
+            </div>
+            <div className="p-3.5 bg-gray-50 rounded-lg border border-gray-200">
+              <p className="text-xs text-gray-500 font-medium">RN Sign-Off</p>
+              <p className="text-sm font-semibold text-gray-900 mt-1">
+                {rnSignedOff ? 'Completed' : 'Awaiting Review'}
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Interactive Care Task Checklist (VIS-05) */}
       <Card data-testid="care-task-checklist">

@@ -56,11 +56,23 @@ export interface RnScheduleVisitItem {
   route?: string;
 }
 
+export interface WatchlistItem {
+  id: string;
+  clientLabel: string;
+  category: 'fall-risk' | 'medication' | 'allergy' | 'clinical-risk';
+  badgeLabel: string;
+  severity: 'high' | 'moderate';
+  summary: string;
+  route?: string;
+}
+
 export interface NurseDashboardProps {
   /** Optional override for clinical alerts feed (useful for tests & future API wiring). */
   alerts?: ClinicalAlertItem[];
   /** Optional override for today's RN schedule panel (useful for tests & future API wiring). */
   todayVisits?: RnScheduleVisitItem[];
+  /** Optional override for safety and medication watchlist (useful for tests & future API wiring). */
+  watchlist?: WatchlistItem[];
 }
 
 const DEFAULT_ALERTS: ClinicalAlertItem[] = [
@@ -135,6 +147,49 @@ const DEFAULT_TODAY_VISITS: RnScheduleVisitItem[] = [
     route: '/scheduling',
   },
 ];
+
+const DEFAULT_WATCHLIST: WatchlistItem[] = [
+  {
+    id: 'watch-1',
+    clientLabel: 'Demo Client A',
+    category: 'fall-risk',
+    badgeLabel: 'Fall Risk',
+    severity: 'high',
+    summary: 'Recent gait instability noted; walker required for transfers.',
+    route: '/clients',
+  },
+  {
+    id: 'watch-2',
+    clientLabel: 'Demo Client B',
+    category: 'medication',
+    badgeLabel: 'High-Alert Med',
+    severity: 'high',
+    summary: 'Anticoagulant therapy monitoring; verify INR check scheduled.',
+    route: '/care-plans',
+  },
+  {
+    id: 'watch-3',
+    clientLabel: 'Demo Client C',
+    category: 'allergy',
+    badgeLabel: 'Allergy Flag',
+    severity: 'moderate',
+    summary: 'Documented penicillin allergy; confirm MAR banner before orders.',
+    route: '/clients',
+  },
+];
+
+function getWatchlistBadgeStyles(category: WatchlistItem['category']) {
+  switch (category) {
+    case 'fall-risk':
+      return 'bg-red-100 text-red-800 border-red-200';
+    case 'medication':
+      return 'bg-purple-100 text-purple-800 border-purple-200';
+    case 'allergy':
+      return 'bg-amber-100 text-amber-800 border-amber-200';
+    case 'clinical-risk':
+      return 'bg-sky-100 text-sky-800 border-sky-200';
+  }
+}
 
 const SEVERITY_RANK: Record<AlertSeverity, number> = {
   critical: 0,
@@ -248,6 +303,7 @@ const PriorityCard: React.FC<PriorityCardProps> = ({
 export const NurseDashboard: React.FC<NurseDashboardProps> = ({
   alerts = DEFAULT_ALERTS,
   todayVisits = DEFAULT_TODAY_VISITS,
+  watchlist = DEFAULT_WATCHLIST,
 }) => {
   useAuth();
   const navigate = useNavigate();
@@ -355,10 +411,16 @@ export const NurseDashboard: React.FC<NurseDashboardProps> = ({
       {/* Header with New Assessment primary CTA (RNDASH-06) */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-gray-900">
               Nurse Dashboard
             </h1>
+            <span
+              data-testid="nurse-role-badge"
+              className="inline-flex items-center px-2.5 py-0.5 text-xs font-semibold rounded-full bg-teal-100 text-teal-700 border border-teal-200"
+            >
+              Nurse
+            </span>
             <DemoBadge size="sm" />
           </div>
           <p className="mt-1 text-sm text-gray-600">
@@ -532,6 +594,78 @@ export const NurseDashboard: React.FC<NurseDashboardProps> = ({
           </CardContent>
         </Card>
       </div>
+
+      {/* Safety and Medication Watchlist card (RNDASH-05) */}
+      <Card className="border border-gray-200/80 shadow-sm">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CardTitle className="text-base font-semibold text-gray-900">
+                Safety and Medication Watchlist
+              </CardTitle>
+              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-700">
+                {watchlist.length}
+              </span>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs text-primary-700"
+              onClick={() => safeNavigate('/clients')}
+            >
+              View Clients
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {watchlist.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {watchlist.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-3.5 rounded-lg border border-gray-200/80 bg-white hover:bg-slate-50/70 transition-colors flex flex-col justify-between gap-2"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-gray-900">{item.clientLabel}</p>
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full border ${getWatchlistBadgeStyles(item.category)}`}
+                      >
+                        {item.badgeLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-600 mt-1.5">{item.summary}</p>
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <span
+                      className={`text-[11px] font-medium ${
+                        item.severity === 'high' ? 'text-red-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {item.severity === 'high' ? 'High Priority' : 'Monitor'}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => safeNavigate(item.route ?? '/clients')}
+                    >
+                      Review
+                      <ArrowRight className="h-3 w-3 ml-1" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              title="No active safety or medication flags"
+              description="Clients with fall risks, high-alert medications, or allergy flags will appear here for RN monitoring."
+              icon={<ShieldCheck className="h-10 w-10 text-teal-600" />}
+            />
+          )}
+        </CardContent>
+      </Card>
 
       {/* 2x2 Clinical Quick Actions grid (RNDASH-06) */}
       <Card className="border border-gray-200/80 shadow-sm">

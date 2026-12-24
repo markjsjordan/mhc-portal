@@ -175,4 +175,60 @@ describe('AdministratorDashboard Upgrade (DASH-00)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /Close Force Update Link modal/i }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('DASH-03: renders Care Hours Trend bar strip and Visit Status stacked progress bar', () => {
+    renderDashboard();
+
+    const card = screen.getByTestId('care-hours-and-visit-status');
+    expect(within(card).getByText('Care Hours Trend')).toBeInTheDocument();
+    expect(within(card).getByText('120 hrs (30d)')).toBeInTheDocument();
+    expect(within(card).getByLabelText('Care hours trend bars')).toBeInTheDocument();
+    expect(within(card).getByText('Visit Status')).toBeInTheDocument();
+    expect(within(card).getByText('20 total visits')).toBeInTheDocument();
+    expect(
+      within(card).getByRole('img', {
+        name: /Visit status breakdown: 5 completed, 2 in progress, 10 scheduled, 3 unassigned/i,
+      })
+    ).toBeInTheDocument();
+  });
+
+  it('DASH-05: renders Caregiver Capacity utilization bars and safe empty state', () => {
+    renderDashboard();
+
+    const capacityCard = screen.getByTestId('caregiver-capacity-card');
+    expect(within(capacityCard).getByText('Caregiver Capacity')).toBeInTheDocument();
+    expect(within(capacityCard).getByRole('progressbar', { name: 'Overall Utilization' })).toHaveAttribute(
+      'aria-valuenow',
+      '80'
+    );
+    expect(within(capacityCard).getByRole('progressbar', { name: 'Weekly Shift Coverage' })).toHaveAttribute(
+      'aria-valuenow',
+      '85'
+    );
+    expect(within(capacityCard).getByText('80%')).toBeInTheDocument();
+    expect(within(capacityCard).getByText('85%')).toBeInTheDocument();
+
+    // Safe empty state when no active caregivers
+    mockUseOperationalKPIs.mockReturnValue({
+      data: {
+        clientMetrics: { totalClients: 0, activeClients: 0, newClients: 0 },
+        staffing: { activeCaregivers: 0, utilizationRate: 0 },
+        visits: { unassigned: 0, scheduled: 0, inProgress: 0, completed: 0, total: 0 },
+        evvCompliance: { complianceRate: 0, compliantVisits: 0, totalVisits: 0 },
+        revenueMetrics: {
+          outstandingAR: 0,
+          billedAmount: 0,
+          billableHours: 0,
+          paidAmount: 0,
+          averageReimbursementRate: 0,
+        },
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderDashboard();
+    expect(
+      screen.getByText('No active caregivers available to calculate capacity.')
+    ).toBeInTheDocument();
+  });
 });
