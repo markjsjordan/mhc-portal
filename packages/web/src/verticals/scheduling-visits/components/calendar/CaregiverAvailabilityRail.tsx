@@ -124,9 +124,10 @@ export const CaregiverAvailabilityRail: React.FC<CaregiverAvailabilityRailProps>
           size="sm"
           onClick={onClose}
           title="Collapse Availability Panel"
+          className="inline-flex items-center gap-1 flex-shrink-0"
         >
           <span>Collapse</span>
-          <ChevronRight className="w-3.5 h-3.5" />
+          <ChevronRight className="w-3.5 h-3.5 flex-shrink-0" />
         </Button>
       </div>
 

@@ -241,7 +241,9 @@ describe('CalendarView', () => {
   it('renders page header and responsive KPI metrics row with status color tokens', () => {
     render(<CalendarView />);
 
-    expect(screen.getByText('Scheduling Calendar')).toBeInTheDocument();
+    const heading = screen.getByText('Scheduling Calendar');
+    expect(heading).toBeInTheDocument();
+    expect(heading.parentElement?.textContent).not.toContain('|');
 
     // Verify KPI metric chips
     expect(screen.getByTestId('kpi-unassigned')).toBeInTheDocument();
