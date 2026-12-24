@@ -40,6 +40,11 @@ import { Database, DatabaseConfig } from '../src/db/connection.js';
 import { Pool, PoolClient } from 'pg';
 import { assertSeedAllowed } from '../src/service/seed-guard.js';
 import { PasswordUtils } from '../src/utils/password-utils.js';
+import {
+  formatSyntheticMiPhone,
+  generateUniqueClientDob,
+  generateSyntheticMiAddress,
+} from '../src/service/seed-realism.js';
 
 dotenvConfig({ path: '.env', quiet: true });
 
@@ -532,32 +537,26 @@ function generateClient(
   orgId: string,
   branchId: string,
   systemUserId: string,
-  locationIndex: number
+  _locationIndex: number
 ): ClientData {
-  // Select Texas location for geographic clustering
-  const location = TEXAS_LOCATIONS[locationIndex % TEXAS_LOCATIONS.length];
+  // Generate realistic Marquette County, MI synthetic address
+  const addressData = generateSyntheticMiAddress(index);
 
-  // Generate age-appropriate date of birth (65-95 years old)
-  const age = faker.number.int({ min: 65, max: 95 });
-  const dob = new Date();
-  dob.setFullYear(dob.getFullYear() - age);
-  dob.setMonth(faker.number.int({ min: 0, max: 11 }));
-  dob.setDate(faker.number.int({ min: 1, max: 28 }));
+  // Generate unique age-appropriate date of birth (65-95 years old)
+  const dob = generateUniqueClientDob(index);
+  const age = new Date().getUTCFullYear() - dob.getUTCFullYear();
 
   // Determine gender (realistic distribution)
   const gender = secureRandom() < 0.60 ? 'FEMALE' : 'MALE'; // 60% female in elderly care
 
-  // Generate culturally diverse Texas name
+  // Generate culturally diverse synthetic name
   const { firstName, lastName } = generateTexasName(gender);
 
   // Select age-appropriate medical condition
   const medicalCondition = selectMedicalCondition(age);
 
-  // Generate realistic Texas address
-  const addressData = generateTexasAddress(location);
-
-  // Phone number with correct Texas area code
-  const phone = `${location.areaCode}-555-${String(index).padStart(4, '0')}`;
+  // Unique synthetic Upper Peninsula Michigan phone number
+  const phone = formatSyntheticMiPhone(index);
 
   // Email generation - use index to guarantee uniqueness (faker can generate duplicates)
   const emailFirstName = firstName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -574,13 +573,13 @@ function generateClient(
       : [...TEXAS_NAMES.anglo.firstNames.female]
   );
   const emergencyContactName = `${emergencyFirstName} ${lastName}`;
-  const emergencyContactPhone = `${location.areaCode}-555-${faker.string.numeric(4)}`;
+  const emergencyContactPhone = formatSyntheticMiPhone(index + 5000);
 
   // Insurance: Medicare is near-universal for 65+, some also have Medicaid
   const hasMedicare = age >= 65; // Nearly all 65+ have Medicare
   const hasMedicaid = secureRandom() < 0.35; // 35% also have Medicaid (dual-eligible)
 
-  const medicaidNumber = hasMedicaid ? `MC-TX-${faker.string.numeric(7)}` : null;
+  const medicaidNumber = hasMedicaid ? `MC-MI-${faker.string.numeric(7)}` : null;
   const medicareNumber = hasMedicare ? `MCR${faker.string.numeric(9)}${randomElement(['A', 'B', 'C', 'D'])}` : null;
 
   // Select mobility level and care type from medical condition
@@ -591,13 +590,13 @@ function generateClient(
     id: uuidv4(),
     organizationId: orgId,
     branchId,
-    clientNumber: `CL-TX-${location.city.substring(0, 3).toUpperCase()}-${String(index).padStart(4, '0')}`,
+    clientNumber: `CL-MI-${addressData.city.substring(0, 3).toUpperCase()}-${String(index).padStart(4, '0')}`,
     firstName,
     lastName,
     dateOfBirth: dob,
     gender,
-    state: 'TX',
-    city: location.city,
+    state: addressData.state,
+    city: addressData.city,
     address: addressData.street,
     zipCode: addressData.zipCode,
     phone,
@@ -1317,14 +1316,14 @@ async function seedDatabase() {
             '(TX)',
             '1985-01-01',
             'OTHER',
-            JSON.stringify({ number: '512-555-0100', type: 'MOBILE', canReceiveSMS: true }),
+            JSON.stringify({ number: '(906) 555-0100', type: 'MOBILE', canReceiveSMS: true }),
             'caregiver@tx.folkcare.example',
             JSON.stringify({
               type: 'HOME',
-              line1: '123 Demo Street',
-              city: 'Austin',
-              state: 'TX',
-              postalCode: '78701',
+              line1: '123 W Washington St',
+              city: 'Marquette',
+              state: 'MI',
+              postalCode: '49855',
               country: 'US',
             }),
             '2020-01-01',
@@ -2175,21 +2174,21 @@ async function seedDatabase() {
           'Johnson',
           new Date('1945-03-15'), // 79 years old
           'FEMALE',
-          JSON.stringify({ number: '512-555-0100', type: 'HOME', canReceiveSMS: false }),
+          JSON.stringify({ number: '(906) 555-0199', type: 'HOME', canReceiveSMS: false }),
           'margaret.johnson@example.com',
           JSON.stringify({
             type: 'HOME',
-            line1: '456 Oak Avenue',
-            city: 'Austin',
-            state: 'TX',
-            postalCode: '78701',
+            line1: '456 N Third St',
+            city: 'Marquette',
+            state: 'MI',
+            postalCode: '49855',
             country: 'US',
           }),
           JSON.stringify([{
             id: uuidv4(),
             name: 'Emily Johnson',
             relationship: 'Daughter',
-            phone: { number: '512-555-0123', type: 'MOBILE', canReceiveSMS: true },
+            phone: { number: '(906) 555-0123', type: 'MOBILE', canReceiveSMS: true },
             isPrimary: true,
             canMakeHealthcareDecisions: true,
           }]),
@@ -2409,7 +2408,7 @@ async function seedDatabase() {
           visit1Start,
           visit1End,
           120,
-          JSON.stringify({ type: 'HOME', line1: '456 Oak Avenue', city: 'Austin', state: 'TX', postalCode: '78701', country: 'US' }),
+          JSON.stringify({ type: 'HOME', line1: '456 N Third St', city: 'Marquette', state: 'MI', postalCode: '49855', country: 'US' }),
           'COMPLETED',
           'Margaret was in good spirits. Completed morning routine including bathing and meal prep.',
           systemUserId,
@@ -2454,7 +2453,7 @@ async function seedDatabase() {
           visit2Start,
           visit2End,
           120,
-          JSON.stringify({ type: 'HOME', line1: '456 Oak Avenue', city: 'Austin', state: 'TX', postalCode: '78701', country: 'US' }),
+          JSON.stringify({ type: 'HOME', line1: '456 N Third St', city: 'Marquette', state: 'MI', postalCode: '49855', country: 'US' }),
           'SCHEDULED',
           systemUserId,
           systemUserId,
