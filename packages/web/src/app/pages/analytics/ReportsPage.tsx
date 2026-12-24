@@ -4,12 +4,15 @@
  */
 
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   FileText,
   Download,
   Calendar,
   Filter,
   PlusCircle,
+  RefreshCw,
+  ArrowLeft,
 } from 'lucide-react';
 import { LoadingSpinner, ErrorMessage } from '@/core/components';
 import {
@@ -88,7 +91,7 @@ export function ReportsPage() {
   const [selectedReportType, setSelectedReportType] = useState<ReportType>('EVV_COMPLIANCE');
   const [filters, setFilters] = useState<FilterValues>(getDefaultFilters);
 
-  const { data: reports, isLoading, error } = useReports();
+  const { data: reports, isLoading, isFetching, error, refetch } = useReports();
   const generateReport = useGenerateReport();
   const exportReport = useExportReport();
 
@@ -119,14 +122,6 @@ export function ReportsPage() {
       year: 'numeric',
     });
   };
-
-  if (error) {
-    return (
-      <div className="p-6">
-        <ErrorMessage message="Failed to load reports. Please try again later." />
-      </div>
-    );
-  }
 
   return (
     <div className="p-6">
@@ -231,6 +226,28 @@ export function ReportsPage() {
         <div className="flex items-center justify-center h-64">
           <LoadingSpinner size="lg" />
         </div>
+      ) : error ? (
+        <Card>
+          <CardContent className="p-6">
+            <ErrorMessage message="Failed to load reports. Please try again later." />
+            <div className="mt-4 flex items-center gap-3">
+              <Button
+                variant="default"
+                onClick={() => { void refetch(); }}
+                disabled={isFetching}
+              >
+                <RefreshCw className={`h-4 w-4 mr-2 ${isFetching ? 'animate-spin' : ''}`} />
+                {isFetching ? 'Retrying...' : 'Retry'}
+              </Button>
+              <Button variant="outline" asChild>
+                <Link to="/analytics/admin">
+                  <ArrowLeft className="h-4 w-4 mr-2" />
+                  Back to Analytics
+                </Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       ) : (
         <div className="space-y-4">
           {reports && reports.length > 0 ? (

@@ -233,7 +233,7 @@ describe('Analytics Routes', () => {
   });
 
   describe('Route Count', () => {
-    it('should have exactly 12 analytics routes configured', () => {
+    it('should have exactly 13 analytics routes configured', () => {
       const routes = router.stack
         .filter((layer: RouterLayer) => layer.route)
         .map((layer: RouterLayer) => ({
@@ -241,7 +241,7 @@ describe('Analytics Routes', () => {
           methods: Object.keys(layer.route.methods),
         }));
 
-      // 12 endpoints total:
+      // 13 endpoints total:
       // GET /kpis
       // GET /compliance-alerts
       // GET /revenue-trends
@@ -254,7 +254,9 @@ describe('Analytics Routes', () => {
       // POST /predictive-alerts (AI predictive maintenance)
       // POST /quality-improvement (AI quality improvement suggestions)
       // POST /churn-prediction (AI churn prediction)
-      expect(routes.length).toBe(12);
+      // GET /reports
+      expect(routes.length).toBe(13);
+      expect(routes.some((r) => r.path === '/reports' && r.methods.includes('get'))).toBe(true);
     });
   });
 
