@@ -40,7 +40,6 @@ import {
   getCaregiverInitials,
   getCaregiverBadgeColor,
   formatHourRange,
-  formatTruncatedVisitId,
   shouldShowInlineTimeRange,
 } from '../utils/calendar-event-helpers.js';
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
@@ -322,7 +321,6 @@ export const CustomEvent: React.FC<CustomEventProps> = ({
   const durationText =
     duration >= 60 ? `${Math.floor(duration / 60)}h ${duration % 60}m` : `${duration}m`;
   const showInlineTimeRange = shouldShowInlineTimeRange(event.start, event.end);
-  const truncatedVisitId = formatTruncatedVisitId(event.resource.id);
   const nativeTitle = `${clientName} | ${hourRange} | ${caregiverDisplayName} | ID: ${event.resource.id}`;
 
   return (
@@ -365,16 +363,13 @@ export const CustomEvent: React.FC<CustomEventProps> = ({
             />
           )}
           {!isUltraCompact && (
-            <span className="truncate text-xs font-semibold leading-tight flex-1 min-w-0">
+            <span
+              data-testid="visit-client-name"
+              className="truncate text-xs font-semibold leading-tight flex-1 min-w-0"
+            >
               {clientName}
             </span>
           )}
-          <span
-            data-testid="visit-id-short"
-            className="font-mono text-[10px] leading-none opacity-85 flex-shrink-0"
-          >
-            #{truncatedVisitId}
-          </span>
         </div>
 
         {showInlineTimeRange && (
@@ -1334,11 +1329,10 @@ export const CalendarView: React.FC = () => {
       <header className="bg-white border-b border-gray-200 px-4 py-3 flex-shrink-0">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight whitespace-nowrap">
               Scheduling Calendar
             </h1>
-            <span className="text-gray-300 hidden md:inline">|</span>
-            <span className="text-xs md:text-sm font-medium text-gray-500 hidden md:inline">
+            <span className="text-xs md:text-sm font-medium text-gray-500 hidden md:inline whitespace-nowrap">
               Scheduling &gt; Calendar
             </span>
             {visits.length >= 500 && (
@@ -1350,7 +1344,7 @@ export const CalendarView: React.FC = () => {
           </div>
 
           {/* Action buttons (Min 44px touch targets) */}
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap xl:flex-nowrap">
             {/* Primary CTA: Schedule New Individual Visit */}
             <Button
               variant="default"
@@ -1532,10 +1526,10 @@ export const CalendarView: React.FC = () => {
         </div>
 
         {/* Date navigation and View switches */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             {/* Prev / Next / Title */}
-            <div className="flex items-center bg-muted/50 rounded-lg p-0.5 border border-border">
+            <div className="flex items-center bg-muted/50 rounded-lg p-0.5 border border-border flex-shrink-0">
               <Button
                 type="button"
                 variant="ghost"
@@ -1574,13 +1568,13 @@ export const CalendarView: React.FC = () => {
               </Button>
             </div>
 
-            <span className="text-sm sm:text-base font-bold text-foreground ml-1">
+            <span className="text-sm sm:text-base font-bold text-foreground ml-1 whitespace-nowrap truncate">
               {getCalendarPeriodTitle(view, currentDate)}
             </span>
           </div>
 
           {/* Segmented Control for Views + Density / Time Range (desktop) */}
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap xl:flex-nowrap flex-shrink-0">
             <div
               role="group"
               aria-label="Calendar view selector"

@@ -107,7 +107,8 @@ describe('CalendarView SCH-8 helpers & CustomEvent', () => {
     expect(badge).toHaveTextContent('MG');
     expect(badge).toHaveStyle({ backgroundColor: '#10B981' });
 
-    expect(screen.getByTestId('visit-id-short')).toHaveTextContent('#12345678');
+    expect(screen.getByTestId('visit-client-name')).toHaveTextContent('Eleanor Vance');
+    expect(screen.queryByTestId('visit-id-short')).not.toBeInTheDocument();
     expect(screen.getByTestId('visit-time-range')).toHaveTextContent('9:00–11:00 AM');
     expect(screen.queryByTestId('visit-block-tooltip')).not.toBeInTheDocument();
 
@@ -153,7 +154,8 @@ describe('CalendarView SCH-8 helpers & CustomEvent', () => {
     );
 
     expect(screen.queryByTestId('visit-time-range')).not.toBeInTheDocument();
-    expect(screen.getByTestId('visit-id-short')).toHaveTextContent('#abcdef12');
+    expect(screen.getByTestId('visit-client-name')).toHaveTextContent('Eleanor Vance');
+    expect(screen.queryByTestId('visit-id-short')).not.toBeInTheDocument();
 
     const block = screen.getByTestId(`calendar-visit-block-${visit.id}`);
     fireEvent.focus(block);
