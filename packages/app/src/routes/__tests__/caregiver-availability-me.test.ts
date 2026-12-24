@@ -162,7 +162,9 @@ describe('Caregiver Availability Routes - /api/caregivers/me/availability', () =
     it('allows SUPER_ADMIN role for GET and PUT /api/caregivers/me/availability', async () => {
       vi.mocked(mockDb.query).mockImplementation(async (sql: string) => {
         if (sql.includes('FROM caregivers') && sql.includes('user_id = $1')) {
-          return { rows: [mockCaregiverRow] } as any;
+          return {
+            rows: [{ id: 'cg-1', user_id: 'user-super-admin-1', organization_id: 'org-1' }],
+          } as any;
         }
         return { rows: [] } as any;
       });
