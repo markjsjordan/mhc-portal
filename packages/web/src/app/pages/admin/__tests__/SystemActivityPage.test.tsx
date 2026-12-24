@@ -61,6 +61,23 @@ describe('SystemActivityPage (wdvf3acxk9)', () => {
     expect(await screen.findByText(/Failed to load audit logs/i)).toBeInTheDocument();
   });
 
+  it('retries fetching audit logs when clicking Retry in the error banner (wdvf3aewxx)', async () => {
+    getMock
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce({ data: { events: [ROW], total: 1, limit: 100, offset: 0 } });
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText(/Failed to load audit logs/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+
+    expect(await screen.findByText('VIEW_CLIENT_RECORD')).toBeInTheDocument();
+    expect(screen.getByText('Real Actor')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(getMock).toHaveBeenCalledTimes(2);
+  });
+
   it('requests ePHI-only server-side when toggled', async () => {
     getMock.mockResolvedValue({ data: { events: [ROW], total: 1, limit: 100, offset: 0 } });
     renderPage();
