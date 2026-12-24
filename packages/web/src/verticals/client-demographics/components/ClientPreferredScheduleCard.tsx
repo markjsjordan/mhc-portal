@@ -22,13 +22,13 @@ import type {
 } from '../types';
 
 const DAYS_OF_WEEK: { value: PreferredScheduleDay; label: string }[] = [
+  { value: 'SUN', label: 'Sunday' },
   { value: 'MON', label: 'Monday' },
   { value: 'TUE', label: 'Tuesday' },
   { value: 'WED', label: 'Wednesday' },
   { value: 'THU', label: 'Thursday' },
   { value: 'FRI', label: 'Friday' },
   { value: 'SAT', label: 'Saturday' },
-  { value: 'SUN', label: 'Sunday' },
 ];
 
 const DAY_LABEL_MAP: Record<PreferredScheduleDay, string> = {

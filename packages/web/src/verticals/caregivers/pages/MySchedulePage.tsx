@@ -15,13 +15,13 @@ import { getMondayOfCurrentWeek, formatCutoffTime } from '../utils/schedule-help
 import { getWeekDayOrdinal } from '../utils/week-utils.js';
 
 const DAYS: Array<{ key: keyof WeeklyAvailability; label: string }> = [
+  { key: 'sunday', label: 'Sunday' },
   { key: 'monday', label: 'Monday' },
   { key: 'tuesday', label: 'Tuesday' },
   { key: 'wednesday', label: 'Wednesday' },
   { key: 'thursday', label: 'Thursday' },
   { key: 'friday', label: 'Friday' },
   { key: 'saturday', label: 'Saturday' },
-  { key: 'sunday', label: 'Sunday' },
 ];
 
 const EMPTY_SCHEDULE: WeeklyAvailability = {

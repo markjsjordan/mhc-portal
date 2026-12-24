@@ -49,24 +49,23 @@ export interface CaregiverWeeklyAvailability {
   days: Record<string, CaregiverDayAvailability>;
 }
 
-const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 const DAY_OF_WEEK_OPTIONS = [
   { value: '', label: 'Any day' },
+  { value: '6', label: 'Sunday' },
   { value: '0', label: 'Monday' },
   { value: '1', label: 'Tuesday' },
   { value: '2', label: 'Wednesday' },
   { value: '3', label: 'Thursday' },
   { value: '4', label: 'Friday' },
   { value: '5', label: 'Saturday' },
-  { value: '6', label: 'Sunday' },
 ] as const;
 
 export function getStartOfWeek(date: Date): Date {
   const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const day = d.getDay(); // 0 = Sun, 1 = Mon, ...
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setDate(d.getDate() + diff);
+  d.setDate(d.getDate() - day);
   return d;
 }
 
