@@ -8,7 +8,7 @@
  * - Audits access to the audit log itself
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Activity,
   Download,
@@ -53,31 +53,31 @@ export const SystemActivityPage: React.FC = () => {
   const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   // Fetch audit logs from API
-  useEffect(() => {
+  const fetchLogs = useCallback(async () => {
     const auditService = new AuditEventsApiService(apiClient);
-    const fetchLogs = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        const response = await auditService.getAuditEvents({
-          eventType: eventTypeFilter,
-          phiOnly,
-          search: searchTerm || undefined,
-          limit: 100,
-        });
-        setLogs(response.events);
-        setTotalLogs(response.total);
-      } catch (err) {
-        console.error('Failed to fetch audit logs:', err);
-        setError('Failed to load audit logs. Please try again.');
-        setLogs([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    void fetchLogs();
+    try {
+      setLoading(true);
+      setError(null);
+      const response = await auditService.getAuditEvents({
+        eventType: eventTypeFilter,
+        phiOnly,
+        search: searchTerm || undefined,
+        limit: 100,
+      });
+      setLogs(response.events);
+      setTotalLogs(response.total);
+    } catch (err) {
+      console.error('Failed to fetch audit logs:', err);
+      setError('Failed to load audit logs. Please try again.');
+      setLogs([]);
+    } finally {
+      setLoading(false);
+    }
   }, [apiClient, eventTypeFilter, phiOnly, searchTerm]);
+
+  useEffect(() => {
+    void fetchLogs();
+  }, [fetchLogs]);
 
   const filteredLogs = useMemo((): AuditLogEntry[] => {
     // Server-side filtering is already applied, so just return the logs
@@ -184,8 +184,20 @@ export const SystemActivityPage: React.FC = () => {
       )}
 
       {error && (
-        <div className="rounded-md bg-red-50 border border-red-200 p-4">
+        <div
+          role="alert"
+          className="rounded-md bg-red-50 border border-red-200 p-4 flex items-center justify-between gap-4"
+        >
           <p className="text-sm font-medium text-red-800">{error}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void fetchLogs()}
+            disabled={loading}
+          >
+            Retry
+          </Button>
         </div>
       )}
 
