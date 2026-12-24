@@ -219,4 +219,74 @@ describe('VisitDetail role-aware care sharing (VIS-00)', () => {
     const checkbox = screen.getByTestId('care-task-checkbox-task-hygiene');
     expect(checkbox).toBeDisabled();
   });
+
+  it('omits Safety Flags banner when no flags exist and renders it when safetyFlags/alerts are present (VIS-03)', () => {
+    mockUsePermissions.mockReturnValue({
+      can: () => true,
+      hasAnyRole: (roles: string[]) => roles.includes('CAREGIVER'),
+    });
+
+    const { unmount } = renderVisitDetail();
+    expect(screen.queryByTestId('safety-flags-banner')).not.toBeInTheDocument();
+    unmount();
+
+    mockUseVisit.mockReturnValue({
+      data: {
+        ...BASE_VISIT,
+        safetyFlags: ['Fall Risk', 'Oxygen in Use'],
+        alerts: ['Dog in Home'],
+      },
+      isLoading: false,
+      error: null,
+      refetch: mockRefetch,
+    });
+
+    renderVisitDetail();
+    const banner = screen.getByTestId('safety-flags-banner');
+    expect(banner).toBeInTheDocument();
+    expect(banner).toHaveTextContent('Fall Risk');
+    expect(banner).toHaveTextContent('Oxygen in Use');
+    expect(banner).toHaveTextContent('Dog in Home');
+  });
+
+  it('renders one-tap Google Maps Directions link when service address is present (VIS-03)', () => {
+    mockUsePermissions.mockReturnValue({
+      can: () => true,
+      hasAnyRole: (roles: string[]) => roles.includes('CAREGIVER'),
+    });
+
+    renderVisitDetail();
+    const link = screen.getByTestId('visit-directions-link');
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveAttribute(
+      'href',
+      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('123 Maple St, Miami, FL, 33101')}`
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('renders Quick Wellness Summary card with Pending RN Sign-Off and Signed Off states (VIS-06)', () => {
+    mockUsePermissions.mockReturnValue({
+      can: () => true,
+      hasAnyRole: (roles: string[]) => roles.includes('CAREGIVER'),
+    });
+
+    const { unmount } = renderVisitDetail();
+    expect(screen.getByTestId('quick-wellness-summary')).toBeInTheDocument();
+    expect(screen.getByTestId('rn-signoff-badge')).toHaveTextContent('Pending RN Sign-Off');
+    unmount();
+
+    mockUseVisit.mockReturnValue({
+      data: {
+        ...BASE_VISIT,
+        rnSignedOff: true,
+      },
+      isLoading: false,
+      error: null,
+      refetch: mockRefetch,
+    });
+
+    renderVisitDetail();
+    expect(screen.getByTestId('rn-signoff-badge')).toHaveTextContent('Signed Off');
+  });
 });
