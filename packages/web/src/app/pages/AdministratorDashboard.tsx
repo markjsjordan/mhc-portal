@@ -35,6 +35,9 @@ import {
   FileSpreadsheet,
   LogIn,
   X,
+  ArrowRight,
+  CheckCircle2,
+  Wrench,
 } from 'lucide-react';
 import {
   useOperationalKPIs,
@@ -42,16 +45,27 @@ import {
 } from '@/verticals/analytics-reporting/hooks/useAnalytics';
 import { LoginAsModal, ForceUpdateLinkCard } from './admin/components/index.js';
 
+type TriageFilter = 'all' | 'unassigned' | 'critical' | 'warning';
+
 interface StatCardProps {
   label: string;
   value: string | number;
   icon: React.ReactNode;
+  iconBg?: string;
   change?: string;
   trend?: 'up' | 'down' | 'neutral';
   onClick?: () => void;
 }
 
-const StatCard: React.FC<StatCardProps> = ({ label, value, icon, change, trend, onClick }) => {
+const StatCard: React.FC<StatCardProps> = ({
+  label,
+  value,
+  icon,
+  iconBg = 'bg-slate-100',
+  change,
+  trend,
+  onClick,
+}) => {
   const getTrendColor = () => {
     if (!trend) return 'text-gray-600';
     if (trend === 'up') return 'text-green-600';
@@ -59,22 +73,36 @@ const StatCard: React.FC<StatCardProps> = ({ label, value, icon, change, trend, 
     return 'text-gray-600';
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (onClick && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      onClick();
+    }
+  };
+
   return (
     <Card
-      className={`p-6 ${onClick ? 'cursor-pointer transition-all duration-200 hover:shadow-lg hover:-translate-y-1 active:scale-95' : ''}`}
+      className={`p-5 border border-gray-200/80 shadow-sm ${
+        onClick
+          ? 'cursor-pointer transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 hover:border-primary/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50'
+          : ''
+      }`}
       onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? handleKeyDown : undefined}
     >
-      <div className="flex items-center justify-between">
-        <div className="flex-1">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-gray-600">{label}</p>
-          <p className="mt-2 text-3xl font-bold text-gray-900">{value}</p>
+          <p className="mt-2 text-3xl font-bold tracking-tight text-gray-900">{value}</p>
           {change && (
-            <p className={`mt-1 text-sm ${getTrendColor()}`}>
+            <p className={`mt-1.5 text-xs font-medium ${getTrendColor()}`}>
               {change}
             </p>
           )}
         </div>
-        <div className="flex-shrink-0">{icon}</div>
+        <div className={`flex-shrink-0 rounded-xl p-2.5 ${iconBg}`}>{icon}</div>
       </div>
     </Card>
   );
@@ -85,10 +113,18 @@ interface AlertItemProps {
   description: string;
   severity: 'critical' | 'warning' | 'info';
   count: number;
+  actionLabel?: string;
   onClick?: () => void;
 }
 
-const AlertItem: React.FC<AlertItemProps> = ({ title, description, severity, count, onClick }) => {
+const AlertItem: React.FC<AlertItemProps> = ({
+  title,
+  description,
+  severity,
+  count,
+  actionLabel = 'Review',
+  onClick,
+}) => {
   const getSeverityStyles = () => {
     switch (severity) {
       case 'critical':
@@ -96,14 +132,18 @@ const AlertItem: React.FC<AlertItemProps> = ({ title, description, severity, cou
           bg: 'bg-red-50',
           border: 'border-red-200',
           icon: 'text-red-600',
-          badge: 'bg-red-500',
+          badge: 'bg-red-600',
+          pill: 'bg-red-100 text-red-800',
+          label: 'Critical',
         };
       case 'warning':
         return {
-          bg: 'bg-yellow-50',
-          border: 'border-yellow-200',
-          icon: 'text-yellow-600',
-          badge: 'bg-yellow-500',
+          bg: 'bg-amber-50',
+          border: 'border-amber-200',
+          icon: 'text-amber-600',
+          badge: 'bg-amber-500',
+          pill: 'bg-amber-100 text-amber-800',
+          label: 'Warning',
         };
       case 'info':
         return {
@@ -111,6 +151,8 @@ const AlertItem: React.FC<AlertItemProps> = ({ title, description, severity, cou
           border: 'border-blue-200',
           icon: 'text-blue-600',
           badge: 'bg-blue-500',
+          pill: 'bg-blue-100 text-blue-800',
+          label: 'Info',
         };
     }
   };
@@ -119,20 +161,37 @@ const AlertItem: React.FC<AlertItemProps> = ({ title, description, severity, cou
 
   return (
     <div
-      className={`p-4 rounded-lg border ${styles.bg} ${styles.border} ${onClick ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`}
-      onClick={onClick}
+      className={`p-4 rounded-lg border ${styles.bg} ${styles.border} ${
+        onClick ? 'hover:shadow-sm transition-shadow' : ''
+      }`}
     >
-      <div className="flex items-start justify-between">
-        <div className="flex items-start gap-3">
-          <AlertCircle className={`h-5 w-5 ${styles.icon} mt-0.5`} />
-          <div>
-            <h4 className="font-semibold text-gray-900">{title}</h4>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <AlertCircle className={`h-5 w-5 ${styles.icon} mt-0.5 flex-shrink-0`} />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="font-semibold text-gray-900">{title}</h4>
+              <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${styles.pill}`}>
+                {styles.label}
+              </span>
+              <span className={`px-2 py-0.5 text-xs font-bold text-white rounded-full ${styles.badge}`}>
+                {count}
+              </span>
+            </div>
             <p className="text-sm text-gray-600 mt-1">{description}</p>
           </div>
         </div>
-        <span className={`px-2 py-1 text-xs font-bold text-white rounded-full ${styles.badge}`}>
-          {count}
-        </span>
+        {onClick && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onClick}
+            className="flex-shrink-0 bg-white hover:bg-gray-50 self-start sm:self-center"
+          >
+            {actionLabel}
+            <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -150,15 +209,15 @@ const QuickAction: React.FC<QuickActionProps> = ({ title, description, icon, onC
     <Button
       variant="outline"
       onClick={onClick}
-      className="w-full h-auto p-4 text-left justify-start group"
+      className="w-full h-auto p-3.5 text-left justify-start group hover:border-primary/40"
     >
       <div className="flex items-center gap-3">
-        <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center group-hover:bg-primary/20 transition-colors">
+        <div className="h-9 w-9 flex-shrink-0 rounded-lg bg-primary/10 flex items-center justify-center group-hover:bg-primary/20 transition-colors">
           <div className="text-primary">{icon}</div>
         </div>
-        <div>
-          <h4 className="font-semibold text-foreground">{title}</h4>
-          <p className="text-sm text-muted-foreground">{description}</p>
+        <div className="min-w-0">
+          <h4 className="font-semibold text-sm text-foreground">{title}</h4>
+          <p className="text-xs text-muted-foreground truncate">{description}</p>
         </div>
       </div>
     </Button>
@@ -169,6 +228,8 @@ export const AdministratorDashboard: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [isLoginAsOpen, setIsLoginAsOpen] = useState(false);
+  const [isForceUpdateOpen, setIsForceUpdateOpen] = useState(false);
+  const [triageFilter, setTriageFilter] = useState<TriageFilter>('all');
 
   // Memoize filters to prevent infinite re-renders
   const kpiFilters = useMemo(() => {
@@ -248,6 +309,8 @@ export const AdministratorDashboard: React.FC = () => {
       (weeklyKpis?.visits.inProgress ?? 0) +
       (weeklyKpis?.visits.completed ?? 0);
 
+  const unassignedVisitsCount = weeklyKpis?.visits.unassigned ?? 0;
+
   const stats = [
     {
       label: 'Total Clients',
@@ -256,7 +319,8 @@ export const AdministratorDashboard: React.FC = () => {
         kpis?.clientMetrics.activeClients ??
         0
       ).toString(),
-      icon: <Users className="h-6 w-6 text-primary-600" />,
+      icon: <Users className="h-6 w-6 text-primary" />,
+      iconBg: 'bg-primary/10',
       change: `${kpis?.clientMetrics.activeClients ?? 0} active · ${kpis?.clientMetrics.newClients ?? 0} new this month`,
       trend: (kpis?.clientMetrics.newClients ?? 0) > 0 ? ('up' as const) : ('neutral' as const),
       onClick: () => navigate('/clients'),
@@ -265,6 +329,7 @@ export const AdministratorDashboard: React.FC = () => {
       label: 'Active Caregivers',
       value: kpis?.staffing.activeCaregivers.toString() ?? '0',
       icon: <Award className="h-6 w-6 text-green-600" />,
+      iconBg: 'bg-green-50',
       change: `${Math.round((kpis?.staffing.utilizationRate ?? 0) * 100)}% utilization`,
       trend: 'neutral' as const,
       onClick: () => navigate('/caregivers'),
@@ -273,6 +338,7 @@ export const AdministratorDashboard: React.FC = () => {
       label: 'Visits This Week',
       value: weeklyVisitsTotal.toString(),
       icon: <Calendar className="h-6 w-6 text-blue-600" />,
+      iconBg: 'bg-blue-50',
       change: `${weeklyKpis?.visits.completed ?? 0} completed`,
       trend: 'neutral' as const,
       onClick: () => navigate('/scheduling'),
@@ -314,9 +380,8 @@ export const AdministratorDashboard: React.FC = () => {
   ];
 
   // Map real compliance alerts
-  const complianceAlerts = (alerts ?? [])
+  const allComplianceAlerts = (alerts ?? [])
     .filter((alert) => SHOW_CAREGIVER_CREDENTIALS || !CAREGIVER_CREDENTIAL_ALERT_TYPES.has(alert.type))
-    .slice(0, 4) // Show top 4 alerts
     .map((alert) => {
       const severityMap: Record<string, 'critical' | 'warning' | 'info'> = {
         CRITICAL: 'critical',
@@ -325,7 +390,7 @@ export const AdministratorDashboard: React.FC = () => {
         WARNING: 'warning',
         INFO: 'info',
       };
-      
+
       const titleMap: Record<string, string> = {
         CREDENTIAL_EXPIRING: 'Expiring Credentials',
         AUTHORIZATION_EXPIRING: 'Authorization Expiring',
@@ -342,6 +407,7 @@ export const AdministratorDashboard: React.FC = () => {
         description: alert.message,
         severity: severityMap[alert.severity] ?? 'info',
         count: alert.count,
+        actionLabel: 'Review',
         onClick: () => {
           let path = '';
           if (alert.type.includes('CREDENTIAL') || alert.type.includes('TRAINING') || alert.type.includes('BACKGROUND')) {
@@ -359,6 +425,26 @@ export const AdministratorDashboard: React.FC = () => {
         },
       };
     });
+
+  const criticalAlertsCount = allComplianceAlerts.filter((a) => a.severity === 'critical').length;
+  const warningAlertsCount = allComplianceAlerts.filter((a) => a.severity === 'warning').length;
+  const totalAttentionCount = unassignedVisitsCount + allComplianceAlerts.length;
+
+  const complianceAlerts = allComplianceAlerts
+    .filter((alert) => {
+      if (triageFilter === 'critical') return alert.severity === 'critical';
+      if (triageFilter === 'warning') return alert.severity === 'warning';
+      if (triageFilter === 'unassigned') return false;
+      return true;
+    })
+    .slice(0, 4);
+
+  const triageFilters: Array<{ key: TriageFilter; label: string; count: number }> = [
+    { key: 'all', label: 'All', count: totalAttentionCount },
+    { key: 'unassigned', label: 'Unassigned Visits', count: unassignedVisitsCount },
+    { key: 'critical', label: 'Critical Alerts', count: criticalAlertsCount },
+    { key: 'warning', label: 'Warnings', count: warningAlertsCount },
+  ];
 
   const quickActions = [
     {
@@ -416,8 +502,8 @@ export const AdministratorDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Welcome Header with Login As Button */}
-      <div className="flex items-center justify-between">
+      {/* Welcome Header with Utility & Login As Actions */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">
             Administrator Dashboard
@@ -426,33 +512,104 @@ export const AdministratorDashboard: React.FC = () => {
             Organization-wide overview and compliance monitoring
           </p>
         </div>
-        {!user?.roles.includes('CAREGIVER') && (
+        <div className="flex items-center gap-2">
           <Button
-            onClick={() => setIsLoginAsOpen(true)}
-            variant="default"
+            onClick={() => setIsForceUpdateOpen(true)}
+            variant="outline"
             size="sm"
             className="flex items-center gap-2"
           >
-            <LogIn className="h-4 w-4" />
-            <span>Login As Caregiver</span>
+            <Wrench className="h-4 w-4" />
+            <span>Force Update Link</span>
           </Button>
-        )}
+          {!user?.roles.includes('CAREGIVER') && (
+            <Button
+              onClick={() => setIsLoginAsOpen(true)}
+              variant="default"
+              size="sm"
+              className="flex items-center gap-2"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>Login As Caregiver</span>
+            </Button>
+          )}
+        </div>
       </div>
 
-      {/* Organization Stats */}
+      {/* Needs Attention Triage Strip (DASH-01) */}
+      <Card className="border-amber-200/80 bg-amber-50/40" data-testid="needs-attention-strip">
+        <CardContent className="p-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="h-8 w-8 rounded-lg bg-amber-100 flex items-center justify-center flex-shrink-0">
+                <AlertTriangle className="h-4 w-4 text-amber-700" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-gray-900">Needs Attention</h2>
+                <p className="text-xs text-gray-600">
+                  {totalAttentionCount === 0
+                    ? 'All caught up — no urgent items right now.'
+                    : `${unassignedVisitsCount} unassigned visits · ${allComplianceAlerts.length} active compliance alerts`}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter items needing attention">
+              {triageFilters.map((filter) => {
+                const isActive = triageFilter === filter.key;
+                return (
+                  <button
+                    key={filter.key}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setTriageFilter(filter.key)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                      isActive
+                        ? 'bg-gray-900 text-white border-gray-900'
+                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    <span>{filter.label}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold ${
+                        isActive ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-700'
+                      }`}
+                    >
+                      {filter.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Organization Snapshot (DASH-02) */}
       <div>
-        <h2 className="text-lg font-semibold text-gray-900 mb-4">Organization Statistics</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <h2 className="text-lg font-semibold text-gray-900 mb-3">Organization Snapshot</h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {stats.map((stat) => (
             <StatCard key={stat.label} {...stat} />
           ))}
         </div>
       </div>
 
-      {/* Compliance Alerts */}
+      {/* Compliance Alerts (DASH-04) */}
       <div>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold text-gray-900">Compliance Alerts</h2>
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-semibold text-gray-900">Compliance Alerts</h2>
+            {triageFilter !== 'all' && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setTriageFilter('all')}
+                className="h-7 px-2 text-xs text-muted-foreground"
+              >
+                Reset filter
+              </Button>
+            )}
+          </div>
           <Button
             variant="outline"
             size="sm"
@@ -461,10 +618,55 @@ export const AdministratorDashboard: React.FC = () => {
             View All
           </Button>
         </div>
-        {complianceAlerts.length === 0 ? (
+
+        {triageFilter === 'unassigned' ? (
           <Card>
-            <CardContent className="py-6 text-center text-sm text-muted-foreground">
-              No active compliance alerts.
+            <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Calendar className="h-5 w-5 text-blue-600 mt-0.5 flex-shrink-0" />
+                <div>
+                  <h4 className="font-semibold text-gray-900">
+                    {unassignedVisitsCount === 0
+                      ? 'No unassigned visits this week'
+                      : `${unassignedVisitsCount} unassigned visit${unassignedVisitsCount === 1 ? '' : 's'} this week`}
+                  </h4>
+                  <p className="text-sm text-gray-600 mt-0.5">
+                    {unassignedVisitsCount === 0
+                      ? 'All scheduled visits for the current week have caregivers assigned.'
+                      : 'Open Scheduling to assign caregivers and prevent missed care.'}
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => { Promise.resolve(navigate('/scheduling')).catch(() => {}); }}
+                className="flex-shrink-0 self-start sm:self-center"
+              >
+                Open Scheduling
+                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+              </Button>
+            </CardContent>
+          </Card>
+        ) : allComplianceAlerts.length === 0 ? (
+          <Card>
+            <CardContent className="py-8 text-center flex flex-col items-center gap-2">
+              <CheckCircle2 className="h-8 w-8 text-green-600" />
+              <p className="text-sm font-medium text-gray-900">No active compliance alerts.</p>
+              <p className="text-xs text-muted-foreground">
+                Your organization is currently clear of flagged compliance issues.
+              </p>
+            </CardContent>
+          </Card>
+        ) : complianceAlerts.length === 0 ? (
+          <Card>
+            <CardContent className="py-6 text-center flex flex-col items-center gap-2">
+              <p className="text-sm text-muted-foreground">
+                No compliance alerts match the selected filter.
+              </p>
+              <Button variant="outline" size="sm" onClick={() => setTriageFilter('all')}>
+                Show all alerts
+              </Button>
             </CardContent>
           </Card>
         ) : (
@@ -486,18 +688,18 @@ export const AdministratorDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Quick Actions */}
+      {/* Quick Actions — compact 2x2 grid (DASH-06) */}
       <div>
-        <h2 className="text-lg font-semibold text-gray-900 mb-4">Quick Actions</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <h2 className="text-lg font-semibold text-gray-900 mb-3">Quick Actions</h2>
+        <div
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+          data-testid="quick-actions-grid"
+        >
           {quickActions.map((action, index) => (
             <QuickAction key={index} {...action} />
           ))}
         </div>
       </div>
-
-      {/* PWA Force Update Link */}
-      <ForceUpdateLinkCard />
 
       {/* Recent Activity */}
       <Card>
@@ -521,6 +723,38 @@ export const AdministratorDashboard: React.FC = () => {
           />
         </CardContent>
       </Card>
+
+      {/* Force Update Link Utility Modal (DASH-07) */}
+      {isForceUpdateOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="force-update-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsForceUpdateOpen(false);
+          }}
+        >
+          <div className="relative w-full max-w-lg rounded-xl bg-white shadow-xl border border-gray-200 overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
+              <h3 id="force-update-modal-title" className="text-sm font-semibold text-gray-900">
+                Support Utility
+              </h3>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setIsForceUpdateOpen(false)}
+                aria-label="Close Force Update Link modal"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="p-4">
+              <ForceUpdateLinkCard />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Login As Modal */}
       <LoginAsModal
