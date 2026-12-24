@@ -104,9 +104,12 @@ export interface GeneratedClientAddress {
  */
 export function generateSyntheticMiAddress(index: number): GeneratedClientAddress {
   const location = MICHIGAN_LOCATIONS[index % MICHIGAN_LOCATIONS.length];
+  if (!location) {
+    throw new Error('MICHIGAN_LOCATIONS must not be empty');
+  }
   const streetNumber = 100 + ((index * 37) % 1800);
-  const streetName = location.streets[index % location.streets.length];
-  const zipCode = location.zipCodes[index % location.zipCodes.length];
+  const streetName = location.streets[index % location.streets.length] ?? 'Main St';
+  const zipCode = location.zipCodes[index % location.zipCodes.length] ?? '49855';
 
   // Small deterministic coordinate jitter within ~2 miles
   const latOffset = (((index * 17) % 21) - 10) * 0.002;
