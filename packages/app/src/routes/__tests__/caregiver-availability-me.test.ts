@@ -159,6 +159,51 @@ describe('Caregiver Availability Routes - /api/caregivers/me/availability', () =
       expect(putRes.status).toBe(403);
     });
 
+    it('allows SUPER_ADMIN role for GET and PUT /api/caregivers/me/availability', async () => {
+      vi.mocked(mockDb.query).mockImplementation(async (sql: string) => {
+        if (sql.includes('FROM caregivers') && sql.includes('user_id = $1')) {
+          return { rows: [mockCaregiverRow] } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      vi.spyOn(CaregiverAvailabilityService.prototype, 'getAvailability').mockResolvedValueOnce({
+        schedule: { monday: { available: true } } as any,
+        editable: true,
+        cutoffAt: '2026-11-01T18:00:00Z',
+        conflicts: [],
+        version: 1,
+        source: 'TEMPLATE',
+      });
+
+      vi.spyOn(CaregiverAvailabilityService.prototype, 'saveAvailabilityOverride').mockResolvedValueOnce({
+        version: 2,
+        schedule: { monday: { available: true } } as any,
+        before: {},
+      });
+
+      const superAdminUser = {
+        userId: 'user-super-1',
+        organizationId: 'org-1',
+        roles: ['SUPER_ADMIN'],
+        permissions: ['availability:read-own', 'availability:update-own'],
+        branchIds: ['branch-1'],
+      };
+      const app = createApp(superAdminUser);
+
+      const getRes = await request(app).get('/api/caregivers/me/availability?weekStart=2026-11-02');
+      expect(getRes.status).toBe(200);
+      expect(getRes.body.editable).toBe(true);
+
+      const putRes = await request(app).put('/api/caregivers/me/availability').send({
+        weekStart: '2026-11-02',
+        schedule: { monday: { available: true } },
+        expectedVersion: 1,
+      });
+      expect(putRes.status).toBe(200);
+      expect(putRes.body.success).toBe(true);
+    });
+
     it('rejects PUT from impersonated sessions with 403', async () => {
       const impersonatedUser = {
         ...currentUser,
