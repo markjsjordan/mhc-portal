@@ -406,5 +406,17 @@ export function createAnalyticsRouter(db: Database): Router {
     }
   });
 
+  /**
+   * GET /api/analytics/reports
+   * Get list of generated analytics reports
+   */
+  router.get('/reports', (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json([]);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   return router;
 }
