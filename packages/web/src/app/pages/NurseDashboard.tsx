@@ -1,14 +1,15 @@
 /**
- * Nurse Dashboard
+ * Nurse Dashboard (RN Clinical Command Center)
  *
- * Dashboard for nurses showing:
- * - Supervision visits due this month
- * - Care plans requiring review (60-day)
- * - Medication changes requiring approval
- * - Clinical quality metrics
+ * Dedicated dashboard for Registered Nurses (RN) showing:
+ * - Header with clinical subtitle and New Assessment primary CTA (RNDASH-06)
+ * - 5-card Clinical Priorities triage row (RNDASH-02)
+ * - Prioritized Clinical Alerts and Sign-Offs feed with severity pills (RNDASH-03)
+ * - Today's RN Schedule panel with safe empty state (RNDASH-04)
+ * - 2x2 Clinical Quick Actions grid (RNDASH-06)
  */
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/core/hooks';
 import { EmptyState, DemoBadge } from '@/core/components';
@@ -19,505 +20,544 @@ import {
   ClipboardList,
   Pill,
   AlertCircle,
-  CheckCircle,
+  AlertTriangle,
+  CheckCircle2,
   FileText,
   Users,
-  Award,
+  Plus,
+  Clock,
+  ShieldCheck,
+  Stethoscope,
+  ArrowRight,
+  Info,
 } from 'lucide-react';
 
-// Type for visit/review status
-type StatusType = 'overdue' | 'due-soon' | 'upcoming';
+export type AlertSeverity = 'critical' | 'warning' | 'info';
+export type AlertFilter = 'all' | 'critical' | 'warning';
 
-// Shared helper for status styling
-const getStatusStyles = (status: StatusType) => {
-  switch (status) {
-    case 'overdue':
+export interface ClinicalAlertItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: 'supervision' | 'care-plan' | 'medication' | 'sign-off';
+  severity: AlertSeverity;
+  dueLabel: string;
+  actionLabel: string;
+  route?: string;
+}
+
+export interface RnScheduleVisitItem {
+  id: string;
+  timeRange: string;
+  clientLabel: string;
+  visitType: string;
+  location: string;
+  status: 'scheduled' | 'in-progress' | 'completed';
+  route?: string;
+}
+
+export interface NurseDashboardProps {
+  /** Optional override for clinical alerts feed (useful for tests & future API wiring). */
+  alerts?: ClinicalAlertItem[];
+  /** Optional override for today's RN schedule panel (useful for tests & future API wiring). */
+  todayVisits?: RnScheduleVisitItem[];
+}
+
+const DEFAULT_ALERTS: ClinicalAlertItem[] = [
+  {
+    id: 'alert-1',
+    title: '60-day supervision visit overdue',
+    subtitle: 'Demo Client A · Last visit 64 days ago',
+    category: 'supervision',
+    severity: 'critical',
+    dueLabel: 'Overdue 4 days',
+    actionLabel: 'Schedule',
+    route: '/scheduling',
+  },
+  {
+    id: 'alert-2',
+    title: 'Medication change awaiting RN sign-off',
+    subtitle: 'Demo Client B · Metformin dosage update',
+    category: 'medication',
+    severity: 'warning',
+    dueLabel: 'Due today',
+    actionLabel: 'Review',
+    route: '/care-plans',
+  },
+  {
+    id: 'alert-3',
+    title: 'Care plan requires 60-day review',
+    subtitle: 'Demo Client C · Post-Surgical Recovery Plan',
+    category: 'care-plan',
+    severity: 'warning',
+    dueLabel: 'Due in 2 days',
+    actionLabel: 'Review',
+    route: '/care-plans',
+  },
+  {
+    id: 'alert-4',
+    title: 'Quarterly clinical assessment note ready',
+    subtitle: 'Demo Client D · Draft saved by care coordinator',
+    category: 'sign-off',
+    severity: 'info',
+    dueLabel: 'Due in 5 days',
+    actionLabel: 'Open',
+    route: '/care-plans',
+  },
+];
+
+const DEFAULT_TODAY_VISITS: RnScheduleVisitItem[] = [
+  {
+    id: 'visit-1',
+    timeRange: '9:00 AM – 10:00 AM',
+    clientLabel: 'Demo Client A',
+    visitType: '60-day RN Supervision Visit',
+    location: 'Home Visit · North Zone',
+    status: 'completed',
+    route: '/scheduling',
+  },
+  {
+    id: 'visit-2',
+    timeRange: '11:30 AM – 12:30 PM',
+    clientLabel: 'Demo Client B',
+    visitType: 'Medication Reconciliation',
+    location: 'Home Visit · Central Zone',
+    status: 'in-progress',
+    route: '/scheduling',
+  },
+  {
+    id: 'visit-3',
+    timeRange: '2:00 PM – 3:00 PM',
+    clientLabel: 'Demo Client C',
+    visitType: 'Initial Nursing Assessment',
+    location: 'Home Visit · West Zone',
+    status: 'scheduled',
+    route: '/scheduling',
+  },
+];
+
+const SEVERITY_RANK: Record<AlertSeverity, number> = {
+  critical: 0,
+  warning: 1,
+  info: 2,
+};
+
+function getSeverityStyles(severity: AlertSeverity) {
+  switch (severity) {
+    case 'critical':
       return {
-        bg: 'bg-red-50',
-        border: 'border-red-200',
-        badge: 'bg-red-500',
-        text: 'Overdue',
+        pill: 'bg-red-100 text-red-800 border-red-200',
+        border: 'border-l-red-500',
+        label: 'Critical',
+        icon: <AlertCircle className="h-4 w-4 text-red-600 flex-shrink-0" />,
       };
-    case 'due-soon':
+    case 'warning':
       return {
-        bg: 'bg-yellow-50',
-        border: 'border-yellow-200',
-        badge: 'bg-yellow-500',
-        text: 'Due Soon',
+        pill: 'bg-amber-100 text-amber-800 border-amber-200',
+        border: 'border-l-amber-500',
+        label: 'Warning',
+        icon: <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0" />,
       };
-    case 'upcoming':
+    case 'info':
       return {
-        bg: 'bg-blue-50',
-        border: 'border-blue-200',
-        badge: 'bg-blue-500',
-        text: 'Upcoming',
+        pill: 'bg-sky-100 text-sky-800 border-sky-200',
+        border: 'border-l-sky-500',
+        label: 'Sign-off',
+        icon: <Info className="h-4 w-4 text-sky-600 flex-shrink-0" />,
       };
   }
-};
-
-interface SupervisionVisitProps {
-  clientName: string;
-  lastVisit: string;
-  dueDate: string;
-  status: StatusType;
-  visitType: string;
-  onClick?: () => void;
 }
 
-const SupervisionVisit: React.FC<SupervisionVisitProps> = ({
-  clientName,
-  lastVisit,
-  dueDate,
-  status,
-  visitType,
-  onClick,
-}) => {
-  const styles = getStatusStyles(status);
-
-  return (
-    <div
-      className={`p-4 rounded-lg border ${styles.bg} ${styles.border} ${onClick ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`}
-      onClick={onClick}
-    >
-      <div className="flex items-start justify-between">
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
-            <h4 className="font-semibold text-gray-900">{clientName}</h4>
-            <span className={`px-2 py-0.5 text-xs font-bold text-white rounded ${styles.badge}`}>
-              {styles.text}
-            </span>
-          </div>
-          <p className="text-sm text-gray-600 mt-1">{visitType}</p>
-          <div className="mt-2 flex gap-4 text-xs text-gray-500">
-            <div>Last visit: {lastVisit}</div>
-            <div>Due: {dueDate}</div>
-          </div>
-        </div>
-        <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); onClick?.(); }}>
-          Schedule
-        </Button>
-      </div>
-    </div>
-  );
-};
-
-interface CarePlanReviewProps {
-  clientName: string;
-  planName: string;
-  lastReview: string;
-  reviewDue: string;
-  status: StatusType;
-  onClick?: () => void;
+function getVisitStatusStyles(status: RnScheduleVisitItem['status']) {
+  switch (status) {
+    case 'completed':
+      return {
+        pill: 'bg-green-100 text-green-800',
+        label: 'Completed',
+      };
+    case 'in-progress':
+      return {
+        pill: 'bg-blue-100 text-blue-800',
+        label: 'In Progress',
+      };
+    case 'scheduled':
+      return {
+        pill: 'bg-slate-100 text-slate-700',
+        label: 'Scheduled',
+      };
+  }
 }
 
-const CarePlanReview: React.FC<CarePlanReviewProps> = ({
-  clientName,
-  planName,
-  lastReview,
-  reviewDue,
-  status,
-  onClick,
-}) => {
-  const styles = getStatusStyles(status);
-
-  return (
-    <div
-      className={`p-4 rounded-lg border ${styles.bg} ${styles.border} ${onClick ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`}
-      onClick={onClick}
-    >
-      <div className="flex items-start justify-between">
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
-            <h4 className="font-semibold text-gray-900">{clientName}</h4>
-            <span className={`px-2 py-0.5 text-xs font-bold text-white rounded ${styles.badge}`}>
-              {styles.text}
-            </span>
-          </div>
-          <p className="text-sm text-gray-600 mt-1">{planName}</p>
-          <div className="mt-2 flex gap-4 text-xs text-gray-500">
-            <div>Last review: {lastReview}</div>
-            <div>Review due: {reviewDue}</div>
-          </div>
-        </div>
-        <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); onClick?.(); }}>
-          Review
-        </Button>
-      </div>
-    </div>
-  );
-};
-
-interface MedicationChangeProps {
-  clientName: string;
-  medication: string;
-  changeType: string;
-  requestedBy: string;
-  requestDate: string;
-  onClick?: () => void;
-}
-
-const MedicationChange: React.FC<MedicationChangeProps> = ({
-  clientName,
-  medication,
-  changeType,
-  requestedBy,
-  requestDate,
-  onClick,
-}) => {
-  return (
-    <div
-      className={`p-4 rounded-lg border border-yellow-200 bg-yellow-50 ${onClick ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`}
-      onClick={onClick}
-    >
-      <div className="flex items-start justify-between">
-        <div className="flex items-start gap-3 flex-1">
-          <Pill className="h-5 w-5 text-yellow-600 mt-0.5 flex-shrink-0" />
-          <div>
-            <h4 className="font-semibold text-gray-900">{clientName}</h4>
-            <p className="text-sm text-gray-700 mt-1">
-              <span className="font-medium">{medication}</span> - {changeType}
-            </p>
-            <p className="text-xs text-gray-600 mt-1">
-              Requested by {requestedBy} on {requestDate}
-            </p>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClick?.();
-            }}
-          >
-            Review
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-interface MetricCardProps {
+interface PriorityCardProps {
   label: string;
-  value: string | number;
+  value: number;
+  helperText: string;
   icon: React.ReactNode;
-  change?: string;
-  trend?: 'up' | 'down' | 'neutral';
+  iconBg: string;
+  accent?: 'default' | 'danger' | 'warning';
   onClick?: () => void;
 }
 
-const MetricCard: React.FC<MetricCardProps> = ({ label, value, icon, change, trend, onClick }) => {
-  const getTrendColor = () => {
-    if (!trend) return 'text-gray-600';
-    if (trend === 'up') return 'text-green-600';
-    if (trend === 'down') return 'text-red-600';
-    return 'text-gray-600';
+const PriorityCard: React.FC<PriorityCardProps> = ({
+  label,
+  value,
+  helperText,
+  icon,
+  iconBg,
+  accent = 'default',
+  onClick,
+}) => {
+  const accentClass =
+    accent === 'danger' && value > 0
+      ? 'border-red-200/90 hover:border-red-300'
+      : accent === 'warning' && value > 0
+        ? 'border-amber-200/90 hover:border-amber-300'
+        : 'border-gray-200/80 hover:border-primary/40';
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (onClick && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      onClick();
+    }
   };
 
   return (
     <Card
-      className={`p-6 ${onClick ? 'cursor-pointer transition-all duration-200 hover:shadow-lg hover:-translate-y-1 active:scale-95' : ''}`}
+      className={`p-4 border shadow-sm transition-all duration-200 ${accentClass} ${
+        onClick
+          ? 'cursor-pointer hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50'
+          : ''
+      }`}
       onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? handleKeyDown : undefined}
     >
-      <div className="flex items-center justify-between">
-        <div className="flex-1">
-          <p className="text-sm font-medium text-gray-600">{label}</p>
-          <p className="mt-2 text-3xl font-bold text-gray-900">{value}</p>
-          {change && (
-            <p className={`mt-1 text-sm ${getTrendColor()}`}>
-              {change}
-            </p>
-          )}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-medium text-gray-600 leading-snug">{label}</p>
+          <p className="mt-2 text-2xl font-bold tracking-tight text-gray-900">{value}</p>
+          <p className="mt-1 text-xs text-gray-500">{helperText}</p>
         </div>
-        <div className="flex-shrink-0">{icon}</div>
+        <div className={`p-2 rounded-lg flex-shrink-0 ${iconBg}`}>{icon}</div>
       </div>
     </Card>
   );
 };
 
-export const NurseDashboard: React.FC = () => {
+export const NurseDashboard: React.FC<NurseDashboardProps> = ({
+  alerts = DEFAULT_ALERTS,
+  todayVisits = DEFAULT_TODAY_VISITS,
+}) => {
   useAuth();
   const navigate = useNavigate();
+  const [alertFilter, setAlertFilter] = useState<AlertFilter>('all');
 
-  // Note: Using mock data for demonstration - API integration in progress
-  const metrics = [
+  const safeNavigate = (path: string) => {
+    Promise.resolve(navigate(path)).catch(() => {});
+  };
+
+  const sortedAlerts = useMemo(
+    () => [...alerts].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]),
+    [alerts],
+  );
+
+  const filteredAlerts = useMemo(() => {
+    if (alertFilter === 'all') return sortedAlerts;
+    return sortedAlerts.filter((item) => item.severity === alertFilter);
+  }, [alertFilter, sortedAlerts]);
+
+  const counts = useMemo(() => {
+    const critical = alerts.filter((a) => a.severity === 'critical').length;
+    const warning = alerts.filter((a) => a.severity === 'warning').length;
+    const supervision = alerts.filter((a) => a.category === 'supervision').length;
+    const carePlans = alerts.filter((a) => a.category === 'care-plan').length;
+    const medications = alerts.filter((a) => a.category === 'medication').length;
+    const signOffs = alerts.filter((a) => a.category === 'sign-off').length;
+    return { critical, warning, supervision, carePlans, medications, signOffs };
+  }, [alerts]);
+
+  const priorityCards: PriorityCardProps[] = [
     {
-      label: 'Active Clients',
-      value: '42',
-      icon: <Users className="h-6 w-6 text-primary-600" />,
-      change: '+3 this month',
-      trend: 'up' as const,
-      onClick: () => navigate('/clients'),
+      label: 'Overdue Supervisions',
+      value: counts.supervision,
+      helperText: counts.supervision > 0 ? 'Needs scheduling' : 'All up to date',
+      icon: <Calendar className="h-4 w-4 text-red-600" />,
+      iconBg: 'bg-red-50',
+      accent: 'danger',
+      onClick: () => setAlertFilter('critical'),
     },
     {
-      label: 'Care Plans Active',
-      value: '38',
-      icon: <ClipboardList className="h-6 w-6 text-green-600" />,
-      onClick: () => navigate('/care-plans'),
+      label: 'Care Plans Due',
+      value: counts.carePlans,
+      helperText: '60-day RN reviews',
+      icon: <ClipboardList className="h-4 w-4 text-amber-600" />,
+      iconBg: 'bg-amber-50',
+      accent: 'warning',
+      onClick: () => safeNavigate('/care-plans?filter=review-due'),
     },
     {
-      label: 'Supervision Visits Due',
-      value: '8',
-      icon: <Calendar className="h-6 w-6 text-yellow-600" />,
-      change: '5 overdue',
-      trend: 'down' as const,
-      // Pending: no /supervision-visits route exists yet -- disabled pending backend ticket
+      label: 'Med Approvals',
+      value: counts.medications,
+      helperText: 'Pending order review',
+      icon: <Pill className="h-4 w-4 text-purple-600" />,
+      iconBg: 'bg-purple-50',
+      accent: 'warning',
+      onClick: () => setAlertFilter('warning'),
     },
     {
-      label: 'Quality Score',
-      value: '96.2%',
-      icon: <Award className="h-6 w-6 text-green-600" />,
-      change: '+1.5% improvement',
-      trend: 'up' as const,
+      label: 'Pending Sign-Offs',
+      value: counts.signOffs,
+      helperText: 'Assessment notes',
+      icon: <ShieldCheck className="h-4 w-4 text-sky-600" />,
+      iconBg: 'bg-sky-50',
+      onClick: () => setAlertFilter('all'),
+    },
+    {
+      label: 'Visits Today',
+      value: todayVisits.length,
+      helperText: todayVisits.length > 0 ? 'On RN schedule' : 'Clear schedule',
+      icon: <Users className="h-4 w-4 text-emerald-600" />,
+      iconBg: 'bg-emerald-50',
+      onClick: () => safeNavigate('/scheduling'),
     },
   ];
 
-  const supervisionVisits = [
+  const quickActions = [
     {
-      clientName: 'Margaret Wilson',
-      lastVisit: '10/15/2024',
-      dueDate: '11/10/2024',
-      status: 'overdue' as const,
-      visitType: '60-day supervision visit',
-      // Pending: no /supervision/:name route exists yet -- disabled pending backend ticket
+      label: 'Schedule Supervision Visit',
+      description: 'Assign 60-day or quarterly RN visit',
+      icon: <Calendar className="h-5 w-5 text-primary-600" />,
+      onClick: () => safeNavigate('/scheduling'),
     },
     {
-      clientName: 'James Thompson',
-      lastVisit: '10/20/2024',
-      dueDate: '11/12/2024',
-      status: 'overdue' as const,
-      visitType: 'Quarterly assessment',
-      // Pending: no /supervision/:name route exists yet -- disabled pending backend ticket
+      label: 'Create Care Plan',
+      description: 'Start a new client plan of care',
+      icon: <ClipboardList className="h-5 w-5 text-emerald-600" />,
+      onClick: () => safeNavigate('/care-plans/new'),
     },
     {
-      clientName: 'Patricia Martinez',
-      lastVisit: '10/25/2024',
-      dueDate: '11/18/2024',
-      status: 'due-soon' as const,
-      visitType: '60-day supervision visit',
-      // Pending: no /supervision/:name route exists yet -- disabled pending backend ticket
-    },
-  ];
-
-  const carePlanReviews = [
-    {
-      clientName: 'Robert Anderson',
-      planName: 'Post-Surgical Recovery Plan',
-      lastReview: '09/15/2024',
-      reviewDue: '11/14/2024',
-      status: 'due-soon' as const,
-      onClick: () => navigate('/care-plans/robert-anderson'),
+      label: 'Clinical Assessments',
+      description: 'Review active client assessments',
+      icon: <Stethoscope className="h-5 w-5 text-sky-600" />,
+      onClick: () => safeNavigate('/care-plans'),
     },
     {
-      clientName: 'Linda Garcia',
-      planName: 'Diabetes Management Plan',
-      lastReview: '09/20/2024',
-      reviewDue: '11/20/2024',
-      status: 'upcoming' as const,
-      onClick: () => navigate('/care-plans/linda-garcia'),
-    },
-  ];
-
-  const medicationChanges = [
-    {
-      clientName: 'John Smith',
-      medication: 'Metformin 500mg',
-      changeType: 'Dosage increase to 1000mg',
-      requestedBy: 'Dr. Johnson',
-      requestDate: '11/12/2024',
-      // Pending: no /medications/approval/:id route exists yet -- disabled pending backend ticket
-    },
-    {
-      clientName: 'Mary Williams',
-      medication: 'Lisinopril 10mg',
-      changeType: 'New prescription',
-      requestedBy: 'Dr. Smith',
-      requestDate: '11/13/2024',
-      // Pending: no /medications/approval/:id route exists yet -- disabled pending backend ticket
-    },
-    {
-      clientName: 'David Brown',
-      medication: 'Warfarin',
-      changeType: 'Discontinuation',
-      requestedBy: 'Dr. Lee',
-      requestDate: '11/13/2024',
-      // Pending: no /medications/approval/:id route exists yet -- disabled pending backend ticket
-    },
-  ];
-
-  const qualityMetrics = [
-    {
-      label: 'Visit Completion Rate',
-      value: '98.5%',
-      icon: <CheckCircle className="h-6 w-6 text-green-600" />,
-      change: '+2.3% vs last month',
-      trend: 'up' as const,
-    },
-    {
-      label: 'Care Plan Compliance',
-      value: '94.8%',
-      icon: <ClipboardList className="h-6 w-6 text-blue-600" />,
-      change: '+1.1% vs last month',
-      trend: 'up' as const,
-    },
-    {
-      label: 'Medication Adherence',
-      value: '96.7%',
-      icon: <Pill className="h-6 w-6 text-purple-600" />,
-      change: '-0.5% vs last month',
-      trend: 'down' as const,
-    },
-    {
-      label: 'Clinical Incidents',
-      value: '2',
-      icon: <AlertCircle className="h-6 w-6 text-yellow-600" />,
-      change: '-3 vs last month',
-      trend: 'up' as const,
+      label: 'Clinical Reports',
+      description: 'Quality metrics & compliance exports',
+      icon: <FileText className="h-5 w-5 text-indigo-600" />,
+      onClick: () => safeNavigate('/analytics/reports'),
     },
   ];
 
   return (
     <div className="space-y-6">
-      {/* Welcome Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">
-          Nurse Dashboard
-        </h1>
-        <p className="mt-1 text-gray-600">
-          Clinical oversight and quality management
-        </p>
-      </div>
-
-      {/* Key Metrics */}
-      <div>
-        <h2 className="text-lg font-semibold text-gray-900 mb-4">Overview</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {metrics.map((metric) => (
-            <MetricCard key={metric.label} {...metric} />
-          ))}
-        </div>
-      </div>
-
-      {/* Supervision Visits Due */}
-      <div>
-        <div className="flex items-center justify-between mb-4">
+      {/* Header with New Assessment primary CTA (RNDASH-06) */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-5 w-5 text-yellow-600" />
-            <h2 className="text-lg font-semibold text-gray-900">
-              Supervision Visits Due This Month
-            </h2>
+            <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+              Nurse Dashboard
+            </h1>
             <DemoBadge size="sm" />
           </div>
-          {/* Pending: no /supervision-visits route exists yet -- "View All" disabled pending backend ticket */}
+          <p className="mt-1 text-sm text-gray-600">
+            Clinical priorities, alerts &amp; sign-offs, and today&apos;s RN schedule
+          </p>
         </div>
-        <div className="space-y-3">
-          {supervisionVisits.length > 0 ? (
-            supervisionVisits.map((visit, index) => (
-              <SupervisionVisit key={index} {...visit} />
-            ))
-          ) : (
-            <Card>
-              <CardContent className="pt-6">
-                <EmptyState
-                  title="No supervision visits due"
-                  description="All supervision visits are up to date"
-                  icon={<CheckCircle className="h-12 w-12 text-green-600" />}
-                />
-              </CardContent>
-            </Card>
-          )}
-        </div>
+        <Button onClick={() => safeNavigate('/care-plans/new')} className="self-start sm:self-auto">
+          <Plus className="h-4 w-4 mr-2" />
+          New Assessment
+        </Button>
       </div>
 
-      {/* Care Plan Reviews and Medication Changes */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Care Plan Reviews */}
-        <div>
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold text-gray-900">
-                Care Plans Requiring Review
-              </h2>
-              <DemoBadge size="sm" />
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => { Promise.resolve(navigate('/care-plans?filter=review-due')).catch(() => {}); }}
-            >
-              View All
-            </Button>
-          </div>
-          <div className="space-y-3">
-            {carePlanReviews.map((review, index) => (
-              <CarePlanReview key={index} {...review} />
-            ))}
-          </div>
+      {/* 5-card Clinical Priorities triage row (RNDASH-02) */}
+      <section aria-label="Clinical Priorities">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-base font-semibold text-gray-900">Clinical Priorities</h2>
+          <span className="text-xs text-gray-500">Click any card to triage</span>
         </div>
-
-        {/* Medication Changes */}
-        <div>
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold text-gray-900">
-                Medication Changes Requiring Approval
-              </h2>
-              <DemoBadge size="sm" />
-            </div>
-            {/* Pending: no /medications/approvals route exists yet -- "View All" disabled pending backend ticket */}
-          </div>
-          <div className="space-y-3">
-            {medicationChanges.map((change, index) => (
-              <MedicationChange key={index} {...change} />
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Clinical Quality Metrics */}
-      <div>
-        <h2 className="text-lg font-semibold text-gray-900 mb-4">Clinical Quality Metrics</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {qualityMetrics.map((metric) => (
-            <MetricCard key={metric.label} {...metric} />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          {priorityCards.map((card) => (
+            <PriorityCard key={card.label} {...card} />
           ))}
         </div>
+      </section>
+
+      {/* Main content split: Clinical Alerts feed (RNDASH-03) + Today's RN Schedule (RNDASH-04) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Prioritized Clinical Alerts and Sign-Offs feed */}
+        <Card className="lg:col-span-2 border border-gray-200/80 shadow-sm">
+          <CardHeader className="pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <CardTitle className="text-base font-semibold text-gray-900">
+                  Clinical Alerts and Sign-Offs
+                </CardTitle>
+                <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-700">
+                  {filteredAlerts.length}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5" role="group" aria-label="Filter clinical alerts">
+                {(
+                  [
+                    { key: 'all', label: 'All' },
+                    { key: 'critical', label: `Critical (${counts.critical})` },
+                    { key: 'warning', label: `Warning (${counts.warning})` },
+                  ] as const
+                ).map((tab) => (
+                  <Button
+                    key={tab.key}
+                    variant={alertFilter === tab.key ? 'default' : 'outline'}
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => setAlertFilter(tab.key)}
+                  >
+                    {tab.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {filteredAlerts.length > 0 ? (
+              <div className="space-y-2.5">
+                {filteredAlerts.map((alert) => {
+                  const styles = getSeverityStyles(alert.severity);
+                  return (
+                    <div
+                      key={alert.id}
+                      className={`p-3.5 rounded-lg border border-gray-200/80 border-l-4 ${styles.border} bg-white hover:bg-slate-50/70 transition-colors flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3`}
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="mt-0.5">{styles.icon}</div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-semibold text-gray-900">{alert.title}</p>
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full border ${styles.pill}`}
+                            >
+                              {styles.label}
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-600 mt-0.5">{alert.subtitle}</p>
+                          <p className="text-xs text-gray-500 mt-1 flex items-center gap-1">
+                            <Clock className="h-3 w-3" />
+                            {alert.dueLabel}
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="self-start sm:self-center flex-shrink-0"
+                        onClick={() => safeNavigate(alert.route ?? '/care-plans')}
+                      >
+                        {alert.actionLabel}
+                        <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <EmptyState
+                title="All caught up"
+                description={
+                  alertFilter === 'all'
+                    ? 'There are no open clinical alerts or pending sign-offs right now.'
+                    : `No ${alertFilter} clinical alerts require your attention right now.`
+                }
+                icon={<CheckCircle2 className="h-10 w-10 text-emerald-600" />}
+              />
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Today's RN Schedule panel (RNDASH-04) */}
+        <Card className="border border-gray-200/80 shadow-sm">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="text-base font-semibold text-gray-900">
+                Today&apos;s RN Schedule
+              </CardTitle>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-primary-700"
+                onClick={() => safeNavigate('/scheduling')}
+              >
+                View All
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {todayVisits.length > 0 ? (
+              <div className="space-y-3">
+                {todayVisits.map((visit) => {
+                  const statusStyles = getVisitStatusStyles(visit.status);
+                  return (
+                    <div
+                      key={visit.id}
+                      className="p-3 rounded-lg border border-gray-200/80 bg-slate-50/50 hover:bg-slate-50 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-gray-600 flex items-center gap-1">
+                          <Clock className="h-3 w-3" />
+                          {visit.timeRange}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 text-[11px] font-medium rounded-full ${statusStyles.pill}`}
+                        >
+                          {statusStyles.label}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-sm font-semibold text-gray-900">
+                        {visit.visitType}
+                      </p>
+                      <p className="text-xs text-gray-600 mt-0.5">
+                        {visit.clientLabel} · {visit.location}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <EmptyState
+                title="No RN visits scheduled today"
+                description="Your calendar is clear for today. Schedule a supervision visit or assessment when ready."
+                icon={<Calendar className="h-10 w-10 text-slate-400" />}
+              />
+            )}
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Quick Actions */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg font-semibold text-gray-900">Quick Actions</CardTitle>
+      {/* 2x2 Clinical Quick Actions grid (RNDASH-06) */}
+      <Card className="border border-gray-200/80 shadow-sm">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base font-semibold text-gray-900">
+            Clinical Quick Actions
+          </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Button
-              variant="outline"
-              className="justify-start"
-              onClick={() => { Promise.resolve(navigate('/scheduling')).catch(() => {}); }}
-            >
-              <Calendar className="h-5 w-5 mr-2" />
-              Schedule Supervision Visit
-            </Button>
-            <Button
-              variant="outline"
-              className="justify-start"
-              onClick={() => { Promise.resolve(navigate('/care-plans/new')).catch(() => {}); }}
-            >
-              <ClipboardList className="h-5 w-5 mr-2" />
-              Create Care Plan
-            </Button>
-            {/* Pending: no /medications route exists yet -- "Review Medications" disabled pending backend ticket */}
-            <Button
-              variant="outline"
-              className="justify-start"
-              onClick={() => { Promise.resolve(navigate('/analytics/reports')).catch(() => {}); }}
-            >
-              <FileText className="h-5 w-5 mr-2" />
-              Clinical Reports
-            </Button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {quickActions.map((action) => (
+              <Button
+                key={action.label}
+                variant="outline"
+                className="h-auto justify-start p-4 text-left hover:border-primary/40"
+                onClick={action.onClick}
+              >
+                <div className="mr-3 flex-shrink-0">{action.icon}</div>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-gray-900">{action.label}</div>
+                  <div className="text-xs font-normal text-gray-500 mt-0.5">
+                    {action.description}
+                  </div>
+                </div>
+              </Button>
+            ))}
           </div>
         </CardContent>
       </Card>
