@@ -44,13 +44,16 @@ import {
   Navigation,
   CheckCircle,
   AlertCircle,
-  Award,
   FileText,
   AlertTriangle,
   Users,
   Phone,
   Wifi,
   WifiOff,
+  MessageSquare,
+  ClipboardList,
+  ChevronRight,
+  Sun,
 } from 'lucide-react';
 
 type VisitStatus = 'upcoming' | 'in-progress' | 'completed';
@@ -366,10 +369,21 @@ interface CredentialData {
   severity: CredentialSeverity;
 }
 
+interface UpcomingVisitItem {
+  id: string;
+  clientName: string;
+  visitType: string;
+  scheduledDate: string;
+  time: string;
+  duration: string;
+  address: string;
+}
+
 interface DashboardStats {
   todayVisitsCount: number;
   todayHoursScheduled: number;
   weekHoursWorked: number;
+  weekHoursScheduled?: number;
   activeClientsCount: number;
 }
 
@@ -442,6 +456,20 @@ function formatLocalDate(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function formatUpcomingDateLabel(dateStr: string): string {
+  if (!dateStr) return '';
+  const parts = dateStr.slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some((p) => Number.isNaN(p))) return dateStr;
+  const [year, month, day] = parts;
+  const target = new Date(year!, month! - 1, day!);
+  const today = new Date();
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+  if (formatLocalDate(target) === formatLocalDate(tomorrow)) {
+    return 'Tomorrow';
+  }
+  return target.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 function getWeekDateRange(date: Date): { weekStartStr: string; weekEndStr: string } {
@@ -626,11 +654,13 @@ export const CaregiverDashboard: React.FC = () => {
   const [credentials, setCredentials] = useState<CredentialData[]>(() =>
     getLocalStorage(CACHE_KEYS.CAREGIVER_DASHBOARD_CREDENTIALS, [])
   );
+  const [upcomingVisits, setUpcomingVisits] = useState<UpcomingVisitItem[]>([]);
   const [stats, setStats] = useState<DashboardStats>(() =>
     getLocalStorage(CACHE_KEYS.CAREGIVER_DASHBOARD_STATS, {
       todayVisitsCount: 0,
       todayHoursScheduled: 0,
       weekHoursWorked: 0,
+      weekHoursScheduled: 0,
       activeClientsCount: 0,
     })
   );
@@ -804,6 +834,36 @@ export const CaregiverDashboard: React.FC = () => {
       }, 0);
       const weekHoursWorked = Math.round(weekHoursRaw * 10) / 10;
 
+      const weekScheduledMinutes = activeVisits.reduce(
+        (sum, v) => sum + getVisitDurationMinutes(v),
+        0
+      );
+      const weekHoursScheduled = Math.round((weekScheduledMinutes / 60) * 10) / 10;
+
+      const nextWeekVisits: UpcomingVisitItem[] = activeVisits
+        .filter((v) => String(v.scheduledDate ?? '').slice(0, 10) > todayStr)
+        .sort((a, b) => {
+          const dateCompare = String(a.scheduledDate ?? '').localeCompare(
+            String(b.scheduledDate ?? '')
+          );
+          if (dateCompare !== 0) return dateCompare;
+          return String(a.scheduledStartTime ?? '').localeCompare(
+            String(b.scheduledStartTime ?? '')
+          );
+        })
+        .map((visit) => ({
+          id: visit.id,
+          clientName:
+            [visit.clientFirstName, visit.clientLastName].filter(Boolean).join(' ').trim() ||
+            'Client',
+          visitType: visit.serviceTypeName ?? visit.visitType ?? 'Care Visit',
+          scheduledDate: String(visit.scheduledDate ?? '').slice(0, 10),
+          time: formatVisitTime(visit.scheduledStartTime),
+          duration: formatDuration(getVisitDurationMinutes(visit)),
+          address: formatVisitAddress(visit.address),
+        }));
+      setUpcomingVisits(nextWeekVisits);
+
       const activeClientsCount = new Set(
         activeVisits.map((v) => v.clientId).filter(Boolean)
       ).size;
@@ -812,6 +872,7 @@ export const CaregiverDashboard: React.FC = () => {
         todayVisitsCount: todayVisits.length,
         todayHoursScheduled,
         weekHoursWorked,
+        weekHoursScheduled,
         activeClientsCount,
       };
 
@@ -843,12 +904,16 @@ export const CaregiverDashboard: React.FC = () => {
     Promise.resolve(navigate('/settings/profile')).catch(() => {});
   }, [navigate]);
 
-  const handleNavigateToSchedule = useCallback(() => {
-    Promise.resolve(navigate('/scheduling')).catch(() => {});
-  }, [navigate]);
-
   const handleNavigateToMyWeeklySchedule = useCallback(() => {
     Promise.resolve(navigate('/caregiver/schedule')).catch(() => {});
+  }, [navigate]);
+
+  const handleNavigateToTasks = useCallback(() => {
+    Promise.resolve(navigate('/caregiver/tasks')).catch(() => {});
+  }, [navigate]);
+
+  const handleNavigateToMessages = useCallback(() => {
+    Promise.resolve(navigate('/caregiver/messages')).catch(() => {});
   }, [navigate]);
 
   const handleNavigateToTraining = useCallback(() => {
@@ -966,106 +1031,246 @@ export const CaregiverDashboard: React.FC = () => {
     }
   };
 
+  const isRefreshingAny = isRefreshingVisits || isRefreshingCredentials || isRefreshingStats;
+  const latestLastUpdated =
+    [statsLastUpdated, visitsLastUpdated, credentialsLastUpdated]
+      .filter((d): d is Date => d instanceof Date)
+      .sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+
+  const nextShiftIndex = (() => {
+    const inProgressIdx = visits.findIndex((v) => v.status === 'in-progress');
+    if (inProgressIdx !== -1) return inProgressIdx;
+    return visits.findIndex((v) => v.status === 'upcoming');
+  })();
+  const nextShift = nextShiftIndex !== -1 ? visits[nextShiftIndex] : undefined;
+  const nextUpcomingShift = upcomingVisits[0];
+  const weekHoursScheduled = stats.weekHoursScheduled ?? 0;
+
   return (
     <div className="space-y-6">
-      {/* Network Status Banner */}
+      {/* Network Status Banner (offline alerts only) */}
       <NetworkStatusBanner />
 
-      {/* Connection Status Indicator */}
-      <div className="flex items-center justify-between">
+      {/* Header with Consolidated Online & Sync Indicator (CGDASH-01) */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">
             Welcome, {user?.name ? user.name.split(' ')[0] : 'Caregiver'}!
           </h1>
           <p className="mt-1 text-gray-600">
-            Here's your schedule for today
+            {nextShift ? "Here's your schedule for today" : 'You have no remaining shifts today'}
           </p>
         </div>
-        <div className="flex items-center gap-2 text-sm">
-          {connectionStatus.isConnected ? (
-            <>
-              <Wifi className="h-4 w-4 text-green-600" />
-              <span className="text-green-700 font-medium">Online</span>
-            </>
-          ) : (
-            <>
-              <WifiOff className="h-4 w-4 text-amber-600" />
-              <span className="text-amber-700 font-medium">Offline</span>
-            </>
-          )}
+        <div
+          className="inline-flex items-center gap-3 self-start sm:self-auto rounded-full border border-gray-200 bg-white px-3 py-1.5 text-sm shadow-xs"
+          data-testid="caregiver-status-sync-indicator"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            {connectionStatus.isConnected ? (
+              <>
+                <Wifi className="h-4 w-4 text-green-600" />
+                <span className="text-green-700 font-medium">Online</span>
+              </>
+            ) : (
+              <>
+                <WifiOff className="h-4 w-4 text-amber-600" />
+                <span className="text-amber-700 font-medium">Offline</span>
+              </>
+            )}
+          </span>
+          <span className="h-4 w-px bg-gray-200" aria-hidden="true" />
+          <DataFreshness
+            lastUpdated={latestLastUpdated}
+            onRefresh={async () => refreshAll()}
+            isRefreshing={isRefreshingAny}
+            compact
+          />
         </div>
       </div>
 
       {/* Stale Data Warning */}
       <StaleDataWarning
-        lastUpdated={statsLastUpdated}
+        lastUpdated={latestLastUpdated}
         onRefresh={async () => refreshAll()}
-        isRefreshing={isRefreshingStats}
+        isRefreshing={isRefreshingAny}
       />
 
-      {/* Quick Stats */}
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-semibold text-gray-900">Overview</h2>
-          <DataFreshness
-            lastUpdated={statsLastUpdated}
-            onRefresh={async () => fetchStats()}
-            isRefreshing={isRefreshingStats}
-            compact
-          />
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
-          <Card className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600">Today's Visits</p>
-                <p className="mt-2 text-3xl font-bold text-gray-900">{stats.todayVisitsCount}</p>
-                <p className="mt-1 text-sm text-gray-600">{stats.todayHoursScheduled} hours scheduled</p>
+      {/* Next Shift Hero Card (CGDASH-02) */}
+      {nextShift ? (
+        <Card
+          className={`border-2 ${
+            nextShift.status === 'in-progress'
+              ? 'border-green-300 bg-green-50/70'
+              : 'border-primary-200 bg-primary-50/50'
+          }`}
+          data-testid="next-shift-hero-card"
+        >
+          <CardContent className="p-5 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold text-white ${
+                      nextShift.status === 'in-progress' ? 'bg-green-600' : 'bg-primary-600'
+                    }`}
+                  >
+                    {nextShift.status === 'in-progress' ? 'In Progress' : 'Next Shift Today'}
+                  </span>
+                  <span className="text-sm font-medium text-gray-600">{nextShift.visitType}</span>
+                </div>
+                <h2 className="text-xl font-bold text-gray-900">{nextShift.clientName}</h2>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-700">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock className="h-4 w-4 text-gray-500" />
+                    {nextShift.time}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Calendar className="h-4 w-4 text-gray-500" />
+                    {nextShift.duration}
+                  </span>
+                </div>
+                {nextShift.address && (
+                  <p className="inline-flex items-start gap-1.5 text-sm text-gray-600">
+                    <MapPin className="h-4 w-4 mt-0.5 flex-shrink-0 text-gray-500" />
+                    <span>{nextShift.address}</span>
+                  </p>
+                )}
               </div>
-              <Calendar className="h-6 w-6 text-primary-600" />
+              <div className="flex flex-wrap sm:flex-col gap-2 sm:min-w-[140px]">
+                {nextShift.status === 'upcoming' && (
+                  <Button
+                    variant="default"
+                    size={isMobile ? 'lg' : 'sm'}
+                    onClick={() => void handleCheckIn(nextShiftIndex)}
+                    className={isMobile ? 'w-full min-h-[44px]' : ''}
+                  >
+                    <CheckCircle className="h-4 w-4" />
+                    Check In
+                  </Button>
+                )}
+                {nextShift.status === 'in-progress' && (
+                  <Button
+                    variant="default"
+                    size={isMobile ? 'lg' : 'sm'}
+                    onClick={() => void handleCheckOut(nextShiftIndex)}
+                    className={isMobile ? 'w-full min-h-[44px]' : ''}
+                  >
+                    <CheckCircle className="h-4 w-4" />
+                    Check Out
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size={isMobile ? 'lg' : 'sm'}
+                  onClick={() => {
+                    Promise.resolve(navigate(`/visits/${nextShift.id}`)).catch(() => {});
+                  }}
+                  className={isMobile ? 'w-full min-h-[44px]' : ''}
+                >
+                  View Shift
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
-          </Card>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card
+          className="border border-blue-200 bg-blue-50/50"
+          data-testid="next-shift-day-off-card"
+        >
+          <CardContent className="p-5 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="rounded-full bg-blue-100 p-2.5 text-blue-700">
+                  <Sun className="h-5 w-5" />
+                </div>
+                <div>
+                  <span className="inline-flex items-center rounded-full bg-blue-600 px-2.5 py-0.5 text-xs font-semibold text-white">
+                    Day Off
+                  </span>
+                  <h2 className="mt-1.5 text-lg font-semibold text-gray-900">
+                    {visits.length > 0 ? 'All done for today!' : 'No shifts scheduled today'}
+                  </h2>
+                  <p className="mt-0.5 text-sm text-gray-600">
+                    {nextUpcomingShift
+                      ? `Next shift: ${formatUpcomingDateLabel(nextUpcomingShift.scheduledDate)} at ${nextUpcomingShift.time} with ${nextUpcomingShift.clientName}`
+                      : 'Enjoy your day off! Check your schedule for upcoming shifts.'}
+                  </p>
+                </div>
+              </div>
+              {nextUpcomingShift && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    Promise.resolve(navigate(`/visits/${nextUpcomingShift.id}`)).catch(() => {});
+                  }}
+                  className="self-start sm:self-auto"
+                >
+                  Preview Next Shift
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
-          <Card className="p-6">
-            <div className="flex items-center justify-between">
+      {/* Compact Weekly Overview Strip (CGDASH-04) */}
+      <Card data-testid="compact-weekly-overview">
+        <CardContent className="p-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-gray-200">
+            <div className="flex items-center justify-between py-2 sm:py-0 sm:pr-4">
               <div>
-                <p className="text-sm font-medium text-gray-600">This Week</p>
-                <p className="mt-2 text-3xl font-bold text-gray-900">{stats.weekHoursWorked}</p>
-                <p className="mt-1 text-sm text-gray-600">hours worked</p>
+                <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                  Today's Visits
+                </p>
+                <p className="mt-0.5 text-2xl font-bold text-gray-900">{stats.todayVisitsCount}</p>
+                <p className="text-xs text-gray-600">{stats.todayHoursScheduled} hours scheduled</p>
               </div>
-              <Clock className="h-6 w-6 text-green-600" />
+              <Calendar className="h-5 w-5 text-primary-600" />
             </div>
-          </Card>
 
-          <Card className="p-6">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between py-2 sm:py-0 sm:px-4">
               <div>
-                <p className="text-sm font-medium text-gray-600">Active Clients</p>
-                <p className="mt-2 text-3xl font-bold text-gray-900">{stats.activeClientsCount}</p>
-                <p className="mt-1 text-sm text-gray-600">on your schedule</p>
+                <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                  This Week
+                </p>
+                <p className="mt-0.5 text-2xl font-bold text-gray-900">
+                  {stats.weekHoursWorked}
+                  <span className="text-sm font-normal text-gray-500">
+                    {' '}
+                    / {weekHoursScheduled} hrs
+                  </span>
+                </p>
+                <p className="text-xs text-gray-600">worked / scheduled</p>
               </div>
-              <Users className="h-6 w-6 text-blue-600" />
+              <Clock className="h-5 w-5 text-green-600" />
             </div>
-          </Card>
-        </div>
-      </div>
+
+            <div className="flex items-center justify-between py-2 sm:py-0 sm:pl-4">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                  Active Clients
+                </p>
+                <p className="mt-0.5 text-2xl font-bold text-gray-900">{stats.activeClientsCount}</p>
+                <p className="text-xs text-gray-600">on your schedule</p>
+              </div>
+              <Users className="h-5 w-5 text-blue-600" />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Credential Alerts */}
       {SHOW_CAREGIVER_CREDENTIALS && credentials.length > 0 && (
         <div>
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className={`${isMobile ? 'h-6 w-6' : 'h-5 w-5'} text-yellow-600`} />
-              <h2 className={`${isMobile ? 'text-xl' : 'text-lg'} font-semibold text-gray-900`}>
-                Training & Credential Reminders
-              </h2>
-            </div>
-            <DataFreshness
-              lastUpdated={credentialsLastUpdated}
-              onRefresh={async () => fetchCredentials()}
-              isRefreshing={isRefreshingCredentials}
-              compact
-            />
+          <div className="flex items-center gap-2 mb-3">
+            <AlertTriangle className={`${isMobile ? 'h-6 w-6' : 'h-5 w-5'} text-yellow-600`} />
+            <h2 className={`${isMobile ? 'text-xl' : 'text-lg'} font-semibold text-gray-900`}>
+              Training & Credential Reminders
+            </h2>
           </div>
           <div className="grid grid-cols-1 gap-3">
             {credentials.map((credential, index) => (
@@ -1082,24 +1287,9 @@ export const CaregiverDashboard: React.FC = () => {
       {/* Today's Schedule */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <h2 className={`${isMobile ? 'text-xl' : 'text-lg'} font-semibold text-gray-900`}>Today's Schedule</h2>
-          </div>
-          <div className="flex items-center gap-3">
-            <DataFreshness
-              lastUpdated={visitsLastUpdated}
-              onRefresh={async () => fetchVisits()}
-              isRefreshing={isRefreshingVisits}
-              compact
-            />
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleNavigateToSchedule}
-            >
-              View Full Schedule
-            </Button>
-          </div>
+          <h2 className={`${isMobile ? 'text-xl' : 'text-lg'} font-semibold text-gray-900`}>
+            Today's Schedule
+          </h2>
         </div>
         <div className="space-y-4">
           {visits.length > 0 ? (
@@ -1148,21 +1338,58 @@ export const CaregiverDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Quick Actions */}
-      <Card>
-        <CardHeader>
+      {/* Coming Up This Week (CGDASH-05) */}
+      <Card data-testid="coming-up-this-week">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg font-semibold text-gray-900">
+            Coming Up This Week
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {upcomingVisits.length > 0 ? (
+            <ul className="divide-y divide-gray-200">
+              {upcomingVisits.map((visit) => (
+                <li key={visit.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      Promise.resolve(navigate(`/visits/${visit.id}`)).catch(() => {});
+                    }}
+                    className="w-full flex items-center justify-between gap-3 py-3 text-left hover:bg-gray-50 rounded-md px-2 -mx-2 transition-colors"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="text-xs font-semibold uppercase tracking-wide text-primary-700">
+                          {formatUpcomingDateLabel(visit.scheduledDate)}
+                        </span>
+                        <span className="text-sm font-semibold text-gray-900 truncate">
+                          {visit.clientName}
+                        </span>
+                      </div>
+                      <p className="text-sm text-gray-600 mt-0.5">
+                        {visit.visitType} · {visit.time} · {visit.duration}
+                      </p>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-gray-400 flex-shrink-0" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="py-4 text-center text-sm text-gray-600">
+              No additional shifts scheduled later this week.
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Quick Actions — 2x2 Grid, no duplicate schedule buttons (CGDASH-06) */}
+      <Card data-testid="caregiver-quick-actions">
+        <CardHeader className="pb-3">
           <CardTitle className="text-lg font-semibold text-gray-900">Quick Actions</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Button
-              variant="outline"
-              className="justify-start"
-              onClick={handleNavigateToSchedule}
-            >
-              <Calendar className="h-5 w-5 mr-2" />
-              View Schedule
-            </Button>
+          <div className="grid grid-cols-2 gap-3">
             <Button
               variant="outline"
               className="justify-start"
@@ -1171,16 +1398,22 @@ export const CaregiverDashboard: React.FC = () => {
               <Calendar className="h-5 w-5 mr-2" />
               My Schedule
             </Button>
-            {SHOW_CAREGIVER_CREDENTIALS && (
-              <Button
-                variant="outline"
-                className="justify-start"
-                onClick={handleNavigateToCredentials}
-              >
-                <Award className="h-5 w-5 mr-2" />
-                Update Credentials
-              </Button>
-            )}
+            <Button
+              variant="outline"
+              className="justify-start"
+              onClick={handleNavigateToTasks}
+            >
+              <ClipboardList className="h-5 w-5 mr-2" />
+              My Tasks
+            </Button>
+            <Button
+              variant="outline"
+              className="justify-start"
+              onClick={handleNavigateToMessages}
+            >
+              <MessageSquare className="h-5 w-5 mr-2" />
+              Messages
+            </Button>
             <Button
               variant="outline"
               className="justify-start"
