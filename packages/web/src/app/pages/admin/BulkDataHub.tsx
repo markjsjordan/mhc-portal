@@ -504,12 +504,12 @@ export const BulkDataHub: React.FC = () => {
                       type="button"
                       variant={entityType === 'clients' ? 'secondary' : 'outline'}
                       onClick={() => setEntityType('clients')}
-                      className="h-auto p-4 justify-start text-left gap-3"
+                      className="h-auto p-4 justify-start text-left gap-3 whitespace-normal min-w-0"
                     >
                       <Users className="h-6 w-6 text-primary shrink-0" />
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <div className="font-semibold text-foreground">Clients</div>
-                        <div className="text-xs text-muted-foreground">Demographics, contacts, addresses</div>
+                        <div className="text-xs text-muted-foreground whitespace-normal break-words">Demographics, contacts, addresses</div>
                       </div>
                     </Button>
 
@@ -517,12 +517,12 @@ export const BulkDataHub: React.FC = () => {
                       type="button"
                       variant={entityType === 'caregivers' ? 'secondary' : 'outline'}
                       onClick={() => setEntityType('caregivers')}
-                      className="h-auto p-4 justify-start text-left gap-3"
+                      className="h-auto p-4 justify-start text-left gap-3 whitespace-normal min-w-0"
                     >
                       <UserCheck className="h-6 w-6 text-primary shrink-0" />
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <div className="font-semibold text-foreground">Caregivers</div>
-                        <div className="text-xs text-muted-foreground">Staff records, credentials, roles</div>
+                        <div className="text-xs text-muted-foreground whitespace-normal break-words">Staff records, credentials, roles</div>
                       </div>
                     </Button>
                   </div>
