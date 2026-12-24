@@ -179,6 +179,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen
       return false;
     }
 
+    // Messages and Incidents are restricted to SUPER_ADMIN
+    if (item.path === '/messages' || item.path === '/incidents') {
+      return !!user?.roles.includes('SUPER_ADMIN');
+    }
+
     // Section-based access control: if item has a section, check READ access
     if (item.section && !canSection(item.section, 'READ')) {
       return false;
@@ -198,13 +203,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen
       }
       if (item.permission && !can(item.permission)) return false;
       return true;
-    }
-
-    // Messages: the API authorizes by role (PermissionService), so show it to
-    // staff roles even when the stored permission list predates messages:*.
-    if (item.path === '/messages') {
-      const messagingRoles = ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_ADMIN', 'ADMIN', 'COORDINATOR', 'CAREGIVER', 'NURSE', 'NURSE_RN', 'NURSE_LPN', 'CLINICAL'];
-      return can('messages:view') || !!user?.roles.some((role) => messagingRoles.includes(role));
     }
 
     // My Schedule: visible to CAREGIVER role or users with availability:read-own
