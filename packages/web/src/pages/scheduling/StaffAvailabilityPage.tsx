@@ -830,12 +830,7 @@ export function StaffAvailabilityPage() {
                     {/* 7 Day Cells */}
                     {weekDays.map((wd) => {
                       const day = cg.days[wd.iso];
-                      const isPtoOrUnavailable = Boolean(
-                        day?.isPto ||
-                          day?.isUnavailable ||
-                          day?.status === 'PTO' ||
-                          day?.status === 'UNAVAILABLE'
-                      );
+                      const isPto = Boolean(day?.isPto || day?.status === 'PTO');
                       const slots = day?.slots ?? [];
                       const visitCount = day?.bookedVisitCount ?? 0;
 
@@ -846,9 +841,9 @@ export function StaffAvailabilityPage() {
                           data-testid={`cell-${cg.caregiverId}-${wd.iso}`}
                         >
                           <div className="flex flex-col items-center gap-1.5">
-                            {isPtoOrUnavailable ? (
+                            {isPto ? (
                               <span className="inline-flex items-center rounded-md bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-800">
-                                PTO / Unavailable
+                                PTO
                               </span>
                             ) : slots.length > 0 ? (
                               <div className="flex flex-col gap-1 w-full">
@@ -862,9 +857,13 @@ export function StaffAvailabilityPage() {
                                   </span>
                                 ))}
                               </div>
+                            ) : day ? (
+                              <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                                Off
+                              </span>
                             ) : (
                               <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
-                                Off
+                                Not Set
                               </span>
                             )}
 
