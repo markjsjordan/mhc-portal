@@ -68,6 +68,7 @@ import {
   ReassignVisitModal,
 } from '../components';
 import { CalendarVisitActionModal } from '../components/calendar/CalendarVisitActionModal.js';
+import { CALENDAR_STATUS_STYLES } from '../components/calendar/filter-constants.js';
 const ScheduleBackupsModal = React.lazy(() => import('../components/ScheduleBackupsModal.js').then(m => ({ default: m.ScheduleBackupsModal })));
 const OnCallStaffModal = React.lazy(() => import('../components/OnCallStaffModal.js').then(m => ({ default: m.OnCallStaffModal })));
 import type { Visit } from '../types';
@@ -582,12 +583,8 @@ const getEventStyle = (event: CalendarEvent) => {
   if (isVisitUnassigned(visit)) {
     return {
       style: {
-        backgroundColor: '#FFF3BF',
-        border: '2px dashed #E67700',
-        borderColor: '#E67700',
-        color: '#111827',
+        ...CALENDAR_STATUS_STYLES.UNASSIGNED.eventStyle,
         borderRadius: '4px',
-        opacity: 1,
       },
     };
   }
@@ -595,12 +592,8 @@ const getEventStyle = (event: CalendarEvent) => {
   if (visit.status === 'CANCELLED') {
     return {
       style: {
-        backgroundColor: '#F1F3F5',
-        border: '2px dotted #868E96',
-        borderColor: '#868E96',
-        color: '#111827',
+        ...CALENDAR_STATUS_STYLES.CANCELLED.eventStyle,
         borderRadius: '4px',
-        opacity: 0.85,
       },
     };
   }
@@ -608,21 +601,15 @@ const getEventStyle = (event: CalendarEvent) => {
   if (statusStr === 'NEEDS_REVIEW' || visit.requiresSupervision) {
     return {
       style: {
-        backgroundColor: '#EDE9FE',
-        border: '2px solid #7048E8',
-        borderColor: '#7048E8',
-        color: '#111827',
+        ...CALENDAR_STATUS_STYLES.NEEDS_REVIEW.eventStyle,
         borderRadius: '4px',
-        opacity: 1,
       },
     };
   }
 
   return {
     style: {
-      backgroundColor: '#D3F9D8',
-      border: '2px solid #2F9E44',
-      borderColor: '#2F9E44',
+      ...CALENDAR_STATUS_STYLES.COMPLETED.eventStyle,
       color: '#111827',
       borderRadius: '4px',
       opacity: 1,
@@ -863,7 +850,9 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         <div
           className={cn(
             'w-2.5 h-2.5 rounded-full',
-            metrics.unassigned > 0 ? 'bg-[#E67700]' : 'bg-muted-foreground opacity-50'
+            metrics.unassigned > 0
+              ? CALENDAR_STATUS_STYLES.UNASSIGNED.dotColor
+              : 'bg-muted-foreground opacity-50'
           )}
         />
         <span>{formatChipCount(metrics.unassigned)} Unassigned</span>
@@ -881,7 +870,7 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         title="Filter: In Progress visits"
         data-testid="kpi-in-progress"
       >
-        <div className="w-2.5 h-2.5 rounded-full bg-cyan-500" />
+        <div className={cn('w-2.5 h-2.5 rounded-full', CALENDAR_STATUS_STYLES.IN_PROGRESS.dotColor)} />
         <span>{formatChipCount(metrics.inProgress)} In Progress</span>
       </Button>
 
@@ -919,7 +908,7 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         title="Filter: Completed visits"
         data-testid="kpi-completed"
       >
-        <div className="w-2.5 h-2.5 rounded-full bg-[#2F9E44]" />
+        <div className={cn('w-2.5 h-2.5 rounded-full', CALENDAR_STATUS_STYLES.COMPLETED.dotColor)} />
         <span>{formatChipCount(metrics.completed)} Completed</span>
       </Button>
 
@@ -935,7 +924,7 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
         title="Filter: Needs Review visits"
         data-testid="kpi-needs-review"
       >
-        <div className="w-2.5 h-2.5 rounded-full bg-purple-500" />
+        <div className={cn('w-2.5 h-2.5 rounded-full', CALENDAR_STATUS_STYLES.NEEDS_REVIEW.dotColor)} />
         <span>{formatChipCount(metrics.needsReview)} Needs Review</span>
       </Button>
 
@@ -952,7 +941,7 @@ const CalendarKpiRow: React.FC<CalendarKpiRowProps> = ({
           title="Filter: Cancelled visits"
           data-testid="kpi-cancelled"
         >
-          <div className="w-2.5 h-2.5 rounded-full bg-muted-foreground opacity-60" />
+          <div className={cn('w-2.5 h-2.5 rounded-full', CALENDAR_STATUS_STYLES.CANCELLED.dotColor, CALENDAR_STATUS_STYLES.CANCELLED.legendOpacity)} />
           <span>{formatChipCount(metrics.cancelled)} Cancelled</span>
         </Button>
       )}
