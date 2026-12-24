@@ -217,8 +217,12 @@ export function useDemoData() {
 
     // Computed
     isOrganizationEmpty:
-      store.hasDemoData === false &&
-      store.stats === null &&
-      !store.isLoading,
+      !store.isLoading &&
+      store.hasDemoData !== null &&
+      (store.stats !== null
+        ? store.stats.clients === 0 &&
+          store.stats.caregivers === 0 &&
+          store.stats.visits === 0
+        : store.hasDemoData === false),
   };
 }

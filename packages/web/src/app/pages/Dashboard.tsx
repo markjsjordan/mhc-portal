@@ -13,6 +13,7 @@ export const Dashboard: React.FC = () => {
   const { 
     isLoading: isDemoDataLoading, 
     isOrganizationEmpty, 
+    stats: demoStats,
     seedDemoData, 
     isSeeding 
   } = useDemoData();
@@ -41,8 +42,15 @@ export const Dashboard: React.FC = () => {
     );
   }
 
-  // Show empty state if organization has no data
-  if (isOrganizationEmpty) {
+  // Show empty state strictly when organization has no data
+  const showOnboarding =
+    demoStats !== null && demoStats !== undefined
+      ? demoStats.clients === 0 &&
+        demoStats.caregivers === 0 &&
+        demoStats.visits === 0
+      : isOrganizationEmpty;
+
+  if (showOnboarding) {
     return (
       <div id="dashboard" className="space-y-6">
         <div>
