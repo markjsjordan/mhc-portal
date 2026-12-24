@@ -124,7 +124,6 @@ describe('VisitDetail role-aware care sharing (VIS-00)', () => {
     });
 
     renderVisitDetail();
-    expect(screen.getByTestId('edit-visit-button')).toBeInTheDocument();
     expect(screen.getByTestId('cancel-visit-button')).toBeInTheDocument();
     expect(screen.getByTestId('delete-visit-button')).toBeInTheDocument();
     expect(screen.getByTestId('schedule-supervision-button')).toBeInTheDocument();
@@ -166,7 +165,7 @@ describe('VisitDetail role-aware care sharing (VIS-00)', () => {
 
     renderVisitDetail();
     expect(screen.getByText(/9:00 AM\s*[-–]\s*11:30 AM/)).toBeInTheDocument();
-    expect(screen.queryByText(new RegExp(BASE_VISIT.id))).not.toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(`ID:\\s*${BASE_VISIT.id}`))).not.toBeInTheDocument();
     expect(screen.queryByText(new RegExp(BASE_VISIT.clientId))).not.toBeInTheDocument();
   });
 

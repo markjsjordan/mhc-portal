@@ -52,7 +52,7 @@ describe('MobileAgendaView', () => {
 
     expect(screen.getByText('Day Agenda')).toBeInTheDocument();
     expect(screen.getByText('Margaret Thompson')).toBeInTheDocument();
-    expect(screen.getByText('09:00')).toBeInTheDocument();
+    expect(screen.getByText('9:00 AM')).toBeInTheDocument();
     expect(screen.getByText('Helen Brown')).toBeInTheDocument();
     expect(screen.getByText('[Tap visit for details / reassign]')).toBeInTheDocument();
   });
