@@ -6,6 +6,13 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   useClientPreferredSchedule,
   useUpdateClientPreferredSchedule,
 } from '../hooks/useClients';
@@ -177,22 +184,28 @@ export const ClientPreferredScheduleCard: React.FC<ClientPreferredScheduleCardPr
               ) : (
                 windows.map((w, idx) => (
                   <div key={idx} className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label={`Preferred day ${idx + 1}`}
+                    <Select
                       value={w.dayOfWeek}
-                      onChange={(e) =>
+                      onValueChange={(value) =>
                         updateWindow(idx, {
-                          dayOfWeek: e.target.value as PreferredScheduleDay,
+                          dayOfWeek: value as PreferredScheduleDay,
                         })
                       }
-                      className="h-9 rounded-md border border-input bg-background px-2 text-sm"
                     >
-                      {DAYS_OF_WEEK.map((d) => (
-                        <option key={d.value} value={d.value}>
-                          {d.label}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger
+                        aria-label={`Preferred day ${idx + 1}`}
+                        className="h-9 w-[140px]"
+                      >
+                        <SelectValue placeholder="Day" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {DAYS_OF_WEEK.map((d) => (
+                          <SelectItem key={d.value} value={d.value}>
+                            {d.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     <Input
                       type="time"
                       aria-label={`Start time ${idx + 1}`}
