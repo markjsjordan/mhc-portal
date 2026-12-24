@@ -549,6 +549,13 @@ export default function ScheduleBuilderPage() {
             width: 100% !important;
           }
         }
+        @media (min-width: 1280px) {
+          .schedule-builder-controls {
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            align-items: center !important;
+          }
+        }
         @media (max-width: 1100px) {
           .schedule-builder-controls {
             flex-wrap: wrap !important;
@@ -556,6 +563,25 @@ export default function ScheduleBuilderPage() {
           .schedule-builder-action-btn {
             min-height: 40px !important;
           }
+        }
+        .schedule-builder-scroll-area {
+          scrollbar-width: thin;
+          scrollbar-color: #9ca3af #f3f4f6;
+        }
+        .schedule-builder-scroll-area::-webkit-scrollbar {
+          height: 10px;
+          width: 10px;
+        }
+        .schedule-builder-scroll-area::-webkit-scrollbar-track {
+          background: #f3f4f6;
+          border-radius: 6px;
+        }
+        .schedule-builder-scroll-area::-webkit-scrollbar-thumb {
+          background: #9ca3af;
+          border-radius: 6px;
+        }
+        .schedule-builder-scroll-area::-webkit-scrollbar-thumb:hover {
+          background: #6b7280;
         }
         @media (max-width: 767px) {
           .modal-form-grid {
@@ -585,6 +611,7 @@ export default function ScheduleBuilderPage() {
         </div>
         <div
           className="schedule-builder-controls"
+          data-testid="schedule-builder-toolbar"
           style={isMobile ? styles.headerControlsMobile : styles.headerControls}
         >
           {isMobile ? (
@@ -673,7 +700,7 @@ export default function ScheduleBuilderPage() {
             </>
           )}
           {/* Day/Week Navigation Controls */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
             <Button
               variant="outline"
               size="sm"
@@ -824,7 +851,20 @@ export default function ScheduleBuilderPage() {
         </div>
 
         {/* Calendar grid or Week view */}
-        <div style={styles.calendarContainer}>
+        <div
+          className="schedule-builder-scroll-area"
+          role="region"
+          aria-label="Caregiver schedule grid"
+          tabIndex={0}
+          style={styles.calendarContainer}
+        >
+          {viewMode === 'day' && visibleCaregivers.length > 4 && (
+            <div
+              data-testid="calendar-scroll-cue"
+              aria-hidden="true"
+              style={styles.scrollCue}
+            />
+          )}
           {focusCaregiverId && viewMode === 'day' && (
             <div
               style={{
@@ -922,6 +962,7 @@ export default function ScheduleBuilderPage() {
                 return (
                   <div
                     key={caregiver.id}
+                    data-testid={`caregiver-column-${caregiver.id}`}
                     style={{
                       ...styles.caregiverColumn,
                       backgroundColor: isFocused ? '#faf5ff' : undefined,
@@ -1167,7 +1208,8 @@ const styles: { [key: string]: React.CSSProperties } = {
   header: {
     display: 'flex',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    gap: '16px',
     marginBottom: '24px',
   },
   headerMobile: {
@@ -1194,9 +1236,11 @@ const styles: { [key: string]: React.CSSProperties } = {
   },
   headerControls: {
     display: 'flex',
+    flexDirection: 'row',
     gap: '12px',
     alignItems: 'center',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
+    flexShrink: 0,
   },
   headerControlsMobile: {
     display: 'flex',
@@ -1216,6 +1260,7 @@ const styles: { [key: string]: React.CSSProperties } = {
     border: '1px solid #e5e7eb',
     borderRadius: '6px',
     overflow: 'hidden',
+    flexShrink: 0,
   },
   viewToggleMobile: {
     display: 'flex',
@@ -1232,6 +1277,7 @@ const styles: { [key: string]: React.CSSProperties } = {
   viewButtonActive: {},
   dateSelect: {
     minWidth: '180px',
+    flexShrink: 0,
   },
   dateSelectMobile: {
     minHeight: '44px',
@@ -1305,11 +1351,26 @@ const styles: { [key: string]: React.CSSProperties } = {
     color: '#374151',
   },
   calendarContainer: {
+    position: 'relative',
     flex: 1,
-    overflow: 'auto',
+    minWidth: 0,
+    overflowX: 'auto',
+    overflowY: 'auto',
     border: '1px solid #e5e7eb',
     borderRadius: '8px',
     backgroundColor: 'white',
+  },
+  scrollCue: {
+    position: 'sticky',
+    top: 0,
+    right: 0,
+    float: 'right',
+    width: '28px',
+    height: '100%',
+    marginLeft: '-28px',
+    background: 'linear-gradient(to left, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0))',
+    pointerEvents: 'none',
+    zIndex: 2,
   },
   calendarGrid: {
     display: 'flex',
@@ -1333,7 +1394,8 @@ const styles: { [key: string]: React.CSSProperties } = {
     borderBottom: '1px solid #e5e7eb',
   },
   caregiverColumn: {
-    minWidth: '200px',
+    flex: '1 0 180px',
+    minWidth: '180px',
     borderLeft: '1px solid #e5e7eb',
   },
   caregiverHeader: {
