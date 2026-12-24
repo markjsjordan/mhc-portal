@@ -23,7 +23,7 @@ import {
   CardContent,
   CardFooter,
 } from '@/components/ui/card.js';
-import { Button } from '@/components/ui/button.js';
+import { Button, buttonVariants } from '@/components/ui/button.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Label } from '@/components/ui/label.js';
 import {
@@ -239,12 +239,13 @@ export function ReportsPage() {
                 <RefreshCw className={`h-4 w-4 mr-2 ${isFetching ? 'animate-spin' : ''}`} />
                 {isFetching ? 'Retrying...' : 'Retry'}
               </Button>
-              <Button variant="outline" asChild>
-                <Link to="/analytics/admin">
-                  <ArrowLeft className="h-4 w-4 mr-2" />
-                  Back to Analytics
-                </Link>
-              </Button>
+              <Link
+                to="/analytics/admin"
+                className={buttonVariants({ variant: 'outline' })}
+              >
+                <ArrowLeft className="h-4 w-4 mr-2" />
+                Back to Analytics
+              </Link>
             </div>
           </CardContent>
         </Card>
