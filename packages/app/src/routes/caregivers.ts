@@ -293,7 +293,7 @@ export function createCaregiverRouter(db: Database): Router {
    */
   router.get(
     '/me/availability',
-    requireRoleSafe(['CAREGIVER']),
+    requireRoleSafe(['CAREGIVER', 'SUPER_ADMIN']),
     requirePermissionSafe(['availability:read-own']),
     async (req: Request, res: Response, next: NextFunction) => {
       const auditService = new AuditService(db);
@@ -347,7 +347,7 @@ export function createCaregiverRouter(db: Database): Router {
    */
   router.put(
     '/me/availability',
-    requireRoleSafe(['CAREGIVER']),
+    requireRoleSafe(['CAREGIVER', 'SUPER_ADMIN']),
     requirePermissionSafe(['availability:update-own']),
     async (req: Request, res: Response, next: NextFunction) => {
       const auditService = new AuditService(db);

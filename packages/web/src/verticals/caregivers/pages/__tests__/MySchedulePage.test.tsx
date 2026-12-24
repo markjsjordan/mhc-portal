@@ -349,6 +349,66 @@ describe('MySchedulePage', () => {
     const spanningWrapper = sundayHeading.closest('.md\\:col-span-2');
     expect(spanningWrapper).not.toBeNull();
   });
+
+  it('grants SUPER_ADMIN full view and edit access through ProtectedRoute', async () => {
+    vi.mocked(hooks.useAuth).mockReturnValue({
+      isAuthenticated: true,
+      isInitializing: false,
+      user: {
+        id: 'u-super',
+        email: 'superadmin@example.com',
+        roles: ['SUPER_ADMIN'],
+        permissions: ['availability:read-own', 'availability:update-own'],
+      } as any,
+      token: 'test-token',
+      login: vi.fn(),
+      logout: vi.fn(),
+      setInitializing: vi.fn(),
+    });
+
+    vi.mocked(hooks.usePermissions).mockReturnValue({
+      can: vi.fn(() => true),
+      canAny: vi.fn(() => true),
+      canAll: vi.fn(() => true),
+      hasRole: vi.fn((role: string) => role === 'SUPER_ADMIN'),
+      hasAnyRole: vi.fn((roles: string[]) => roles.includes('SUPER_ADMIN')),
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/caregiver/schedule']}>
+          <Routes>
+            <Route
+              path="/caregiver/schedule"
+              element={
+                <ProtectedRoute
+                  requiredRoles={[
+                    'CAREGIVER',
+                    'SUPER_ADMIN',
+                    'ORG_ADMIN',
+                    'BRANCH_ADMIN',
+                    'ADMIN',
+                    'COORDINATOR',
+                  ]}
+                >
+                  <MySchedulePage />
+                </ProtectedRoute>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText('Weekly Schedule')).toBeInTheDocument();
+    const saveButton = screen.getByRole('button', { name: /save schedule/i });
+    expect(saveButton).not.toBeDisabled();
+
+    fireEvent.click(saveButton);
+    await waitFor(() => {
+      expect(mockSaveAvailability).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('week-utils ordinal formatting', () => {
