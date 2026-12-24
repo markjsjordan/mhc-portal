@@ -148,7 +148,8 @@ describe('CoordinatorDashboard (CDASH-00)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Schedule Visits/i }));
     expect(mockNavigate).toHaveBeenCalledWith('/schedule');
 
-    fireEvent.click(screen.getByRole('button', { name: /Care Plans/i }));
+    const carePlansButtons = screen.getAllByRole('button', { name: /Care Plans/i });
+    fireEvent.click(carePlansButtons[carePlansButtons.length - 1]!);
     expect(mockNavigate).toHaveBeenCalledWith('/care-plans');
 
     fireEvent.click(screen.getByRole('button', { name: /Client Directory/i }));

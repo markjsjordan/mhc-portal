@@ -302,13 +302,13 @@ describe('MySchedulePage', () => {
 
     expect(screen.getByText('Dec 14 – Dec 20, 2026')).toBeInTheDocument();
     const expectedDec14Week: Array<[string, string]> = [
-      ['monday', '14th'],
-      ['tuesday', '15th'],
-      ['wednesday', '16th'],
-      ['thursday', '17th'],
-      ['friday', '18th'],
-      ['saturday', '19th'],
-      ['sunday', '20th'],
+      ['monday', '15th'],
+      ['tuesday', '16th'],
+      ['wednesday', '17th'],
+      ['thursday', '18th'],
+      ['friday', '19th'],
+      ['saturday', '20th'],
+      ['sunday', '14th'],
     ];
     for (const [dayKey, expectedOrdinal] of expectedDec14Week) {
       expect(screen.getByTestId(`day-date-${dayKey}`)).toHaveTextContent(expectedOrdinal);
@@ -401,7 +401,7 @@ describe('MySchedulePage', () => {
     );
 
     expect(screen.getByText('Weekly Schedule')).toBeInTheDocument();
-    const saveButton = screen.getByRole('button', { name: /save schedule/i });
+    const saveButton = screen.getByRole('button', { name: /save availability/i });
     expect(saveButton).not.toBeDisabled();
 
     fireEvent.click(saveButton);

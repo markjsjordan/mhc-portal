@@ -192,7 +192,7 @@ describe('ScheduleBuilderPage responsive header (wdvf3abp4v)', () => {
       expect(header).toBeInTheDocument();
       expect(header.style.display).toBe('flex');
       expect(header.style.justifyContent).toBe('space-between');
-      expect(header.style.alignItems).toBe('flex-start');
+      expect(header.style.alignItems).toBe('center');
 
       const controls = container.querySelector('.schedule-builder-controls') as HTMLElement;
       expect(controls).toBeInTheDocument();

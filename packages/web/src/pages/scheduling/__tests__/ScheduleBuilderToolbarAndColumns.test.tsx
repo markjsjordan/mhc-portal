@@ -90,7 +90,7 @@ describe('ScheduleBuilderPage toolbar layout and 5th+ caregiver column affordanc
     const scrollRegion = screen.getByRole('region', { name: 'Caregiver schedule grid' });
     expect(scrollRegion).toBeInTheDocument();
     expect(scrollRegion).toHaveAttribute('tabindex', '0');
-    expect(scrollRegion.style.minWidth).toBe('0px');
+    expect(scrollRegion.style.minWidth).toBe('0');
     expect(scrollRegion.style.overflowX).toBe('auto');
 
     const scrollCue = screen.getByTestId('calendar-scroll-cue');

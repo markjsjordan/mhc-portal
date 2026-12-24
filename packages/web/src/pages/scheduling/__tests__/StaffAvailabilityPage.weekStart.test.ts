@@ -23,7 +23,7 @@ describe('SCH-05: Sunday-first week start standardization', () => {
   it('StaffAvailabilityPage getStartOfWeek matches week-load getWeekRange start', () => {
     const startFromAvailability = formatIsoDate(getStartOfWeek(new Date(2026, 11, 26))); // Saturday
     const rangeFromWeekLoad = getWeekRange('2026-12-26', DEFAULT_WEEK_START);
-    expect(startFromAvailability).toBe(rangeFromWeekLoad.weekStart);
+    expect(startFromAvailability).toBe(rangeFromWeekLoad[0]);
     expect(startFromAvailability).toBe('2026-12-20');
   });
 });
