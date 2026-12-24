@@ -287,4 +287,43 @@ describe('Sidebar component', () => {
     expect(screen.getByLabelText('In development — not live')).toBeInTheDocument();
     expect(screen.getByText('Not Live')).toBeInTheDocument();
   });
+
+  it('hides Messages and Incidents for non-SUPER_ADMIN roles', () => {
+    for (const role of ['ADMIN', 'ORG_ADMIN', 'BRANCH_ADMIN', 'COORDINATOR', 'CAREGIVER', 'NURSE']) {
+      mockUserState.user = {
+        id: `usr_${role.toLowerCase()}`,
+        name: `Test ${role}`,
+        email: `${role.toLowerCase()}@folkcare.example`,
+        roles: [role],
+      };
+
+      const { unmount } = render(
+        <MemoryRouter>
+          <Sidebar isOpen={true} onClose={vi.fn()} isDesktopOpen={true} />
+        </MemoryRouter>
+      );
+
+      expect(screen.queryByRole('link', { name: /messages/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /incidents/i })).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('shows Messages and Incidents for SUPER_ADMIN', () => {
+    mockUserState.user = {
+      id: 'usr_super',
+      name: 'Super Admin',
+      email: 'super@folkcare.example',
+      roles: ['SUPER_ADMIN'],
+    };
+
+    render(
+      <MemoryRouter>
+        <Sidebar isOpen={true} onClose={vi.fn()} isDesktopOpen={true} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('link', { name: /messages/i })).toHaveAttribute('href', '/messages');
+    expect(screen.getByRole('link', { name: /incidents/i })).toHaveAttribute('href', '/incidents');
+  });
 });
