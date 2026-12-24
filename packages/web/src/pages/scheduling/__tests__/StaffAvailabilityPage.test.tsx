@@ -148,11 +148,13 @@ describe('StaffAvailabilityPage', () => {
     expect(screen.getByText('24h / 40h')).toBeInTheDocument();
     expect(screen.getByText('16h remaining')).toBeInTheDocument();
 
-    // Cell contents: time slot, PTO / Unavailable, Off, booked visits
+    // Cell contents: time slot, PTO, Off, Not Set, booked visits
     expect(screen.getByText('08:00–16:00')).toBeInTheDocument();
     expect(screen.getByText('3 visits')).toBeInTheDocument();
-    expect(screen.getAllByText('PTO / Unavailable').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('Off').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('PTO')).toHaveLength(1);
+    expect(screen.getAllByText('Off')).toHaveLength(1);
+    expect(screen.getAllByText('Not Set').length).toBeGreaterThan(0);
+    expect(screen.queryByText('PTO / Unavailable')).not.toBeInTheDocument();
   });
 
   it('navigates between weeks using Next, Previous, and Today buttons', async () => {
@@ -345,5 +347,117 @@ describe('StaffAvailabilityPage', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText('Visits List')).not.toBeInTheDocument();
     expect(screen.queryByText('Recurring Patterns')).not.toBeInTheDocument();
+  });
+
+  it('separates available, split-shift, PTO, recurring Off, and unconfigured Not Set states (SCH-08)', async () => {
+    const mon = formatIsoDate(currentWeekStart);
+    const tue = formatIsoDate(addDays(currentWeekStart, 1));
+    const wed = formatIsoDate(addDays(currentWeekStart, 2));
+    const thu = formatIsoDate(addDays(currentWeekStart, 3));
+    const fri = formatIsoDate(addDays(currentWeekStart, 4));
+    const sat = formatIsoDate(addDays(currentWeekStart, 5));
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          caregivers: [
+            {
+              caregiverId: 'cg-sch08',
+              name: 'Jordan Taylor',
+              credential: 'RN',
+              complianceStatus: 'COMPLIANT',
+              bookedHours: 16,
+              maxHoursPerWeek: 40,
+              remainingHours: 24,
+              days: {
+                [mon]: {
+                  date: mon,
+                  status: 'AVAILABLE',
+                  slots: [{ startTime: '08:00', endTime: '12:00' }],
+                  bookedVisitCount: 1,
+                },
+                [tue]: {
+                  date: tue,
+                  status: 'AVAILABLE',
+                  slots: [
+                    { startTime: '07:00', endTime: '11:00' },
+                    { startTime: '15:00', endTime: '19:00' },
+                  ],
+                  bookedVisitCount: 2,
+                },
+                [wed]: {
+                  date: wed,
+                  status: 'PTO',
+                  isPto: true,
+                  slots: [],
+                  bookedVisitCount: 0,
+                },
+                [thu]: {
+                  date: thu,
+                  status: 'UNAVAILABLE',
+                  isUnavailable: true,
+                  slots: [],
+                  bookedVisitCount: 0,
+                },
+                [fri]: {
+                  date: fri,
+                  status: 'OFF',
+                  slots: [],
+                  bookedVisitCount: 0,
+                },
+                // sat is intentionally omitted (unconfigured)
+              },
+            },
+          ],
+        },
+      }),
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('availability-matrix-table')).toBeInTheDocument();
+    });
+
+    // Available (single slot)
+    const monCell = screen.getByTestId(`cell-cg-sch08-${mon}`);
+    expect(monCell).toHaveTextContent('08:00–12:00');
+    expect(monCell.querySelector('.bg-emerald-50')).toBeInTheDocument();
+
+    // Split-shift (two slots)
+    const tueCell = screen.getByTestId(`cell-cg-sch08-${tue}`);
+    expect(tueCell).toHaveTextContent('07:00–11:00');
+    expect(tueCell).toHaveTextContent('15:00–19:00');
+    expect(tueCell.querySelectorAll('.bg-emerald-50')).toHaveLength(2);
+
+    // Explicit PTO (red styling)
+    const wedCell = screen.getByTestId(`cell-cg-sch08-${wed}`);
+    const ptoBadge = wedCell.querySelector('span');
+    expect(ptoBadge).toHaveTextContent('PTO');
+    expect(ptoBadge).not.toHaveTextContent('Unavailable');
+    expect(ptoBadge).toHaveClass('bg-rose-100', 'text-rose-800');
+
+    // Unavailable / non-PTO day (neutral Off styling, never red PTO)
+    const thuCell = screen.getByTestId(`cell-cg-sch08-${thu}`);
+    const thuBadge = thuCell.querySelector('span');
+    expect(thuBadge).toHaveTextContent('Off');
+    expect(thuBadge).toHaveClass('bg-slate-100', 'text-slate-600');
+    expect(thuBadge).not.toHaveClass('bg-rose-100');
+
+    // Recurring OFF (neutral Off styling)
+    const friCell = screen.getByTestId(`cell-cg-sch08-${fri}`);
+    const friBadge = friCell.querySelector('span');
+    expect(friBadge).toHaveTextContent('Off');
+    expect(friBadge).toHaveClass('bg-slate-100', 'text-slate-600');
+    expect(friBadge).not.toHaveClass('bg-rose-100');
+
+    // Unconfigured day (neutral Not Set styling)
+    const satCell = screen.getByTestId(`cell-cg-sch08-${sat}`);
+    const satBadge = satCell.querySelector('span');
+    expect(satBadge).toHaveTextContent('Not Set');
+    expect(satBadge).toHaveClass('bg-slate-100', 'text-slate-500');
+    expect(satBadge).not.toHaveClass('bg-rose-100');
   });
 });
