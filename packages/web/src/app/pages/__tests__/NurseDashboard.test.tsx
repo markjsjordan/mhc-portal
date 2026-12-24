@@ -109,4 +109,27 @@ describe('NurseDashboard [RNDASH-00]', () => {
     fireEvent.click(reportsButton);
     expect(mockNavigate).toHaveBeenCalledWith('/analytics/reports');
   });
+
+  it('renders a teal Nurse role badge in the header [RNDASH-01]', () => {
+    renderNurseDashboard();
+
+    const badge = screen.getByTestId('nurse-role-badge');
+    expect(badge).toHaveTextContent('Nurse');
+    expect(badge.className).toContain('bg-teal-100');
+    expect(badge.className).toContain('text-teal-700');
+  });
+
+  it('renders Safety and Medication Watchlist card with risk/med badges and calm empty state [RNDASH-05]', () => {
+    const { unmount } = renderNurseDashboard();
+
+    expect(screen.getByText('Safety and Medication Watchlist')).toBeInTheDocument();
+    expect(screen.getByText('Fall Risk')).toBeInTheDocument();
+    expect(screen.getByText('High-Alert Med')).toBeInTheDocument();
+    expect(screen.getByText('Allergy Flag')).toBeInTheDocument();
+
+    unmount();
+
+    renderNurseDashboard({ watchlist: [] });
+    expect(screen.getByText('No active safety or medication flags')).toBeInTheDocument();
+  });
 });
