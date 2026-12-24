@@ -442,7 +442,7 @@ export const AdministratorDashboard: React.FC = () => {
       {/* Organization Stats */}
       <div>
         <h2 className="text-lg font-semibold text-gray-900 mb-4">Organization Statistics</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {stats.map((stat) => (
             <StatCard key={stat.label} {...stat} />
           ))}
@@ -461,33 +461,38 @@ export const AdministratorDashboard: React.FC = () => {
             View All
           </Button>
         </div>
-        <div className="space-y-3">
-          {complianceAlerts.map((alert, index) => (
-            <AlertItem key={index} {...alert} />
+        {complianceAlerts.length === 0 ? (
+          <Card>
+            <CardContent className="py-6 text-center text-sm text-muted-foreground">
+              No active compliance alerts.
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-3">
+            {complianceAlerts.map((alert, index) => (
+              <AlertItem key={index} {...alert} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Financial Summary — hidden pending data validation (tag 1.4.0) */}
+      <div style={{ display: 'none' }}>
+        <h2 className="text-lg font-semibold text-gray-900 mb-4">Financial Summary</h2>
+        <div className="space-y-4">
+          {financialStats.map((stat) => (
+            <StatCard key={stat.label} {...stat} />
           ))}
         </div>
       </div>
 
-      {/* Financial Summary and Quick Actions */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Financial Summary — hidden pending data validation (tag 1.4.0) */}
-        <div style={{ display: 'none' }}>
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Financial Summary</h2>
-          <div className="space-y-4">
-            {financialStats.map((stat) => (
-              <StatCard key={stat.label} {...stat} />
-            ))}
-          </div>
-        </div>
-
-        {/* Quick Actions */}
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Quick Actions</h2>
-          <div className="space-y-3">
-            {quickActions.map((action, index) => (
-              <QuickAction key={index} {...action} />
-            ))}
-          </div>
+      {/* Quick Actions */}
+      <div>
+        <h2 className="text-lg font-semibold text-gray-900 mb-4">Quick Actions</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {quickActions.map((action, index) => (
+            <QuickAction key={index} {...action} />
+          ))}
         </div>
       </div>
 

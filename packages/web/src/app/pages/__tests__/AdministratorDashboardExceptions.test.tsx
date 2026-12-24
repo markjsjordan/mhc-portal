@@ -168,5 +168,33 @@ describe('AdministratorDashboard Quick Actions (wdvf3acfj0)', () => {
     expect(screen.queryByText('Background Checks Expiring')).not.toBeInTheDocument();
     expect(screen.getByText('Authorization Expiring')).toBeInTheDocument();
   });
-});
 
+  it('shows a calm empty-state message when compliance alerts are empty (wdvf3aewyc)', () => {
+    mockUseComplianceAlerts.mockReturnValue({ data: [], isLoading: false, error: null });
+    mockUseOperationalKPIs.mockReturnValue({
+      data: {
+        clientMetrics: { totalClients: 10, activeClients: 8, newClients: 1 },
+        staffing: { activeCaregivers: 4, utilizationRate: 0.75 },
+        visits: { unassigned: 1, scheduled: 5, inProgress: 1, completed: 3, total: 10 },
+        evvCompliance: { complianceRate: 1, compliantVisits: 3, totalVisits: 3 },
+        revenueMetrics: { outstandingAR: 0, billedAmount: 0, billableHours: 0, paidAmount: 0, averageReimbursementRate: 0 },
+      },
+      isLoading: false,
+      error: null,
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <AdministratorDashboard />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText('No active compliance alerts.')).toBeInTheDocument();
+  });
+});
