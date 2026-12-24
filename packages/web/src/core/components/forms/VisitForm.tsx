@@ -44,13 +44,13 @@ interface ServiceTypeItem {
 }
 
 const DAYS_OF_WEEK = [
+  { value: 'SU', label: 'Sun' },
   { value: 'MO', label: 'Mon' },
   { value: 'TU', label: 'Tue' },
   { value: 'WE', label: 'Wed' },
   { value: 'TH', label: 'Thu' },
   { value: 'FR', label: 'Fri' },
   { value: 'SA', label: 'Sat' },
-  { value: 'SU', label: 'Sun' },
 ] as const;
 
 const FREQUENCY_OPTIONS = [
