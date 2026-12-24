@@ -182,6 +182,46 @@ function ticketMatchesQuery(ticket: FactoryTicket, query: string): boolean {
   );
 }
 
+function formatFactoryBoardError(err: unknown): string {
+  const errObj = err as {
+    status?: number;
+    message?: string;
+    name?: string;
+    response?: {
+      status?: number;
+      data?: {
+        message?: string;
+        error?: string | { message?: string };
+      };
+    };
+  } | null;
+
+  const status = errObj?.status ?? errObj?.response?.status;
+  const rawDataError = errObj?.response?.data?.error;
+  const dataErrorMessage =
+    typeof rawDataError === 'string'
+      ? rawDataError
+      : rawDataError?.message;
+  const detail =
+    errObj?.response?.data?.message ??
+    dataErrorMessage ??
+    (err instanceof Error ? err.message : undefined);
+
+  if (err instanceof SyntaxError) {
+    return `Failed to load Factory Board: received non-JSON response (${err.message}).`;
+  }
+
+  if (typeof status === 'number') {
+    return detail
+      ? `Failed to load Factory Board (HTTP ${status}): ${detail}`
+      : `Failed to load Factory Board (HTTP ${status}).`;
+  }
+
+  return detail
+    ? `Failed to load Factory Board: ${detail}`
+    : 'Failed to load Factory Board: unexpected error.';
+}
+
 export const FactoryBoardPage: React.FC = () => {
   const apiClient = useApiClient();
   const searchInputId = useId();
@@ -204,7 +244,7 @@ export const FactoryBoardPage: React.FC = () => {
         }
         setError(null);
         const response = await apiClient.get<FactoryApiResponse | FactoryBoardSnapshot>(
-          '/admin/factory'
+          '/api/admin/factory'
         );
         const resolved = resolveSnapshotPayload(response);
 
@@ -217,8 +257,8 @@ export const FactoryBoardPage: React.FC = () => {
             `Factory board refreshed with ${resolved.summary.totalTickets} tickets and ${resolved.summary.openPrCount} open PRs.`
           );
         }
-      } catch {
-        setError('Failed to load Factory Board status. Please verify admin access and try again.');
+      } catch (err) {
+        setError(formatFactoryBoardError(err));
       } finally {
         setLoading(false);
         setRefreshing(false);
