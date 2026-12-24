@@ -2,6 +2,7 @@ import React from 'react';
 import moment from 'moment';
 import type { Visit } from '../../types';
 import { toDateKey } from '@/core/utils';
+import { formatTime12Hour, formatTimeRange12Hour } from '@/core/utils/formatters';
 
 export interface MobileAgendaViewProps {
   currentDate: Date;
@@ -84,7 +85,7 @@ export const MobileAgendaView: React.FC<MobileAgendaViewProps> = ({
             >
               {/* Time gutter */}
               <div className="w-16 flex-shrink-0 text-xs font-semibold text-gray-700 pt-1">
-                {startTime}
+                {formatTime12Hour(startTime)}
               </div>
 
               {/* Card */}
@@ -102,7 +103,7 @@ export const MobileAgendaView: React.FC<MobileAgendaViewProps> = ({
                     <span>{clientName}</span>
                   </div>
                   <div className="text-xs text-gray-600 mt-1">
-                    {startTime} - {endTime} ({visit.status})
+                    {formatTimeRange12Hour(startTime, endTime)} ({visit.status})
                   </div>
                   <div className="text-xs text-gray-500 mt-1">
                     Caregiver:{' '}

@@ -74,6 +74,48 @@ export const formatTime = (date: string | Date): string => {
   }).format(d);
 };
 
+export const formatTime12Hour = (
+  timeStr: string | undefined | null,
+  fallback = '--:--'
+): string => {
+  if (!timeStr) return fallback;
+  const trimmed = timeStr.trim();
+  if (!trimmed) return fallback;
+
+  // Already in 12-hour format (e.g. "9:00 AM" or "09:00:00 pm")
+  const twelveHourMatch = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i.exec(trimmed);
+  if (twelveHourMatch) {
+    const hour = Number(twelveHourMatch[1]);
+    const minute = twelveHourMatch[2];
+    const period = twelveHourMatch[3]!.toUpperCase();
+    if (hour >= 1 && hour <= 12) {
+      return `${hour}:${minute} ${period}`;
+    }
+  }
+
+  // 24-hour format (e.g. "09:00", "9:00", "13:30:00", "00:00")
+  const twentyFourHourMatch = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(trimmed);
+  if (twentyFourHourMatch) {
+    const hour = Number(twentyFourHourMatch[1]);
+    const minute = twentyFourHourMatch[2];
+    if (hour >= 0 && hour <= 23) {
+      const period = hour >= 12 ? 'PM' : 'AM';
+      const displayHour = hour % 12 || 12;
+      return `${displayHour}:${minute} ${period}`;
+    }
+  }
+
+  return trimmed;
+};
+
+export const formatTimeRange12Hour = (
+  startTime: string | undefined | null,
+  endTime: string | undefined | null,
+  separator = ' - '
+): string => {
+  return `${formatTime12Hour(startTime)}${separator}${formatTime12Hour(endTime)}`;
+};
+
 export const formatPhone = (phone: string): string => {
   const cleaned = phone.replace(/\D/g, '');
   if (cleaned.length === 10) {

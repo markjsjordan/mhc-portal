@@ -3,6 +3,7 @@ import { X, Clock } from 'lucide-react';
 import type { Visit } from '../../types/index.js';
 import { Button } from '@/components/ui/button.js';
 import { Label } from '@/components/ui/label.js';
+import { formatTimeRange12Hour } from '@/core/utils/formatters';
 
 export interface CaregiverOption {
   id: string;
@@ -85,7 +86,7 @@ export const ReassignVisitModal: React.FC<ReassignVisitModalProps> = ({
           <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
             <Clock className="w-3.5 h-3.5" />
             <span>
-              {visit.scheduledStartTime} - {visit.scheduledEndTime}
+              {formatTimeRange12Hour(visit.scheduledStartTime, visit.scheduledEndTime)}
             </span>
           </div>
           <div className="text-xs text-muted-foreground mt-1">

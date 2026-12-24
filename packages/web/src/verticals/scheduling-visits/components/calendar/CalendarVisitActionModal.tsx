@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { formatCalendarDate } from '@/core/utils';
+import { formatTimeRange12Hour } from '@/core/utils/formatters';
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -139,7 +140,7 @@ export const CalendarVisitActionModal: React.FC<CalendarVisitActionModalProps> =
           <div className="flex items-center gap-2.5 text-gray-700">
             <Clock className="h-4 w-4 text-blue-600 flex-shrink-0" />
             <span>
-              {visit.scheduledStartTime} – {visit.scheduledEndTime}
+              {formatTimeRange12Hour(visit.scheduledStartTime, visit.scheduledEndTime)}
             </span>
           </div>
           <div className="flex items-center gap-2.5 text-gray-700">

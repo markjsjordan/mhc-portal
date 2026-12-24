@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useIsMobile } from '@/core/hooks';
 import { useTimezone } from '@/core/hooks/useTimezone.js';
+import { formatTimeRange12Hour } from '@/core/utils/formatters';
 import { useCaregivers } from '@/verticals/caregivers/hooks/useCaregivers';
 import { useCalendarVisits, useVisitApi, useCaregiverAvailability, useCaregiverAvailabilityRange } from '@/verticals/scheduling-visits/hooks/useVisits';
 import {
@@ -784,7 +785,7 @@ export default function ScheduleBuilderPage() {
                   <div style={styles.visitHeader}>
                     <strong>{visit.clientName}</strong>
                     <span style={styles.visitTime}>
-                      {visit.startTime} - {visit.endTime}
+                      {formatTimeRange12Hour(visit.startTime, visit.endTime)}
                     </span>
                   </div>
                   {unassignedScope === 'week' && (
@@ -1058,7 +1059,7 @@ export default function ScheduleBuilderPage() {
                                 </Button>
                               </div>
                               <div style={styles.visitBlockTime}>
-                                {visit.startTime} - {visit.endTime}
+                                {formatTimeRange12Hour(visit.startTime, visit.endTime)}
                               </div>
                               {visit.status === 'confirmed' && (
                                 <div style={styles.confirmedBadge}>✓ Confirmed</div>

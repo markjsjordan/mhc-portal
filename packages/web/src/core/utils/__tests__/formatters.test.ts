@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { formatCalendarDate, formatDate, parseDateOnly, toDateKey } from '../formatters';
+import {
+  formatCalendarDate,
+  formatDate,
+  formatTime12Hour,
+  formatTimeRange12Hour,
+  parseDateOnly,
+  toDateKey,
+} from '../formatters';
 
 describe('date-only formatters', () => {
   it('parseDateOnly constructs local calendar Date without UTC day-shift', () => {
@@ -44,5 +51,52 @@ describe('date-only formatters', () => {
 
   it('formatDate handles plain YYYY-MM-DD without UTC day-shift', () => {
     expect(formatDate('2026-12-03')).toBe('Dec 3, 2026');
+  });
+});
+
+describe('12-hour time formatters', () => {
+  it('formats morning times', () => {
+    expect(formatTime12Hour('09:00')).toBe('9:00 AM');
+    expect(formatTime12Hour('9:05')).toBe('9:05 AM');
+    expect(formatTime12Hour('09:30:00')).toBe('9:30 AM');
+  });
+
+  it('formats noon times', () => {
+    expect(formatTime12Hour('12:00')).toBe('12:00 PM');
+    expect(formatTime12Hour('12:45:00')).toBe('12:45 PM');
+  });
+
+  it('formats afternoon and evening times', () => {
+    expect(formatTime12Hour('13:00')).toBe('1:00 PM');
+    expect(formatTime12Hour('17:15:00')).toBe('5:15 PM');
+    expect(formatTime12Hour('23:59')).toBe('11:59 PM');
+  });
+
+  it('formats midnight times', () => {
+    expect(formatTime12Hour('00:00')).toBe('12:00 AM');
+    expect(formatTime12Hour('00:15:00')).toBe('12:15 AM');
+  });
+
+  it('strips trailing seconds and normalizes already 12-hour strings', () => {
+    expect(formatTime12Hour('09:00:00')).toBe('9:00 AM');
+    expect(formatTime12Hour('14:30:45')).toBe('2:30 PM');
+    expect(formatTime12Hour('09:00 am')).toBe('9:00 AM');
+    expect(formatTime12Hour('1:30:00 pm')).toBe('1:30 PM');
+  });
+
+  it('handles null, undefined, empty, and invalid inputs gracefully', () => {
+    expect(formatTime12Hour(null)).toBe('--:--');
+    expect(formatTime12Hour(undefined)).toBe('--:--');
+    expect(formatTime12Hour('')).toBe('--:--');
+    expect(formatTime12Hour('   ')).toBe('--:--');
+    expect(formatTime12Hour(undefined, 'TBD')).toBe('TBD');
+    expect(formatTime12Hour('not-a-time')).toBe('not-a-time');
+    expect(formatTime12Hour('25:00')).toBe('25:00');
+  });
+
+  it('formats time ranges consistently', () => {
+    expect(formatTimeRange12Hour('09:00', '13:00')).toBe('9:00 AM - 1:00 PM');
+    expect(formatTimeRange12Hour('09:00:00', '17:30:00')).toBe('9:00 AM - 5:30 PM');
+    expect(formatTimeRange12Hour('00:00', '12:00', ' – ')).toBe('12:00 AM – 12:00 PM');
   });
 });
