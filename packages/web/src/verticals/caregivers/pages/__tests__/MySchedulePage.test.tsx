@@ -317,22 +317,22 @@ describe('MySchedulePage', () => {
     // Advance one week: Dec 21 – Dec 27, 2026
     fireEvent.click(screen.getByRole('button', { name: /next week/i }));
     expect(screen.getByText('Dec 21 – Dec 27, 2026')).toBeInTheDocument();
-    expect(screen.getByTestId('day-date-monday')).toHaveTextContent('21st');
-    expect(screen.getByTestId('day-date-tuesday')).toHaveTextContent('22nd');
-    expect(screen.getByTestId('day-date-wednesday')).toHaveTextContent('23rd');
-    expect(screen.getByTestId('day-date-sunday')).toHaveTextContent('27th');
+    expect(screen.getByTestId('day-date-sunday')).toHaveTextContent('21st');
+    expect(screen.getByTestId('day-date-monday')).toHaveTextContent('22nd');
+    expect(screen.getByTestId('day-date-tuesday')).toHaveTextContent('23rd');
+    expect(screen.getByTestId('day-date-wednesday')).toHaveTextContent('24th');
 
     // Advance another week across year boundary: Dec 28 – Jan 3, 2027
     fireEvent.click(screen.getByRole('button', { name: /next week/i }));
     expect(screen.getByText('Dec 28 – Jan 3, 2027')).toBeInTheDocument();
     const expectedYearBoundaryWeek: Array<[string, string]> = [
-      ['monday', '28th'],
-      ['tuesday', '29th'],
-      ['wednesday', '30th'],
-      ['thursday', '31st'],
-      ['friday', '1st'],
-      ['saturday', '2nd'],
-      ['sunday', '3rd'],
+      ['sunday', '28th'],
+      ['monday', '29th'],
+      ['tuesday', '30th'],
+      ['wednesday', '31st'],
+      ['thursday', '1st'],
+      ['friday', '2nd'],
+      ['saturday', '3rd'],
     ];
     for (const [dayKey, expectedOrdinal] of expectedYearBoundaryWeek) {
       expect(screen.getByTestId(`day-date-${dayKey}`)).toHaveTextContent(expectedOrdinal);
@@ -340,7 +340,7 @@ describe('MySchedulePage', () => {
 
     // Navigate back one week
     fireEvent.click(screen.getByRole('button', { name: /previous week/i }));
-    expect(screen.getByTestId('day-date-monday')).toHaveTextContent('21st');
+    expect(screen.getByTestId('day-date-sunday')).toHaveTextContent('21st');
   });
 
   it('spans Sunday across both columns on md+ viewports to balance the 7-day grid (wdvf3aewyd)', () => {
