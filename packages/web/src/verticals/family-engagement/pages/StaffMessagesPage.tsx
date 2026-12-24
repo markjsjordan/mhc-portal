@@ -174,7 +174,7 @@ export const StaffMessagesPage: React.FC<StaffMessagesPageProps> = ({ basePath =
                         <Link
                           to={`${basePath}/${thread.id}`}
                           className={`block rounded-lg border p-3 hover:bg-gray-50 transition-colors ${
-                            thread.id === threadId ? 'border-primary bg-primary/5' : 'border-gray-200'
+                            thread.id === threadId ? 'border-primary bg-primary/5' : 'border-border'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
