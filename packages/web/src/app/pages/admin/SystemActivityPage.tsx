@@ -265,14 +265,14 @@ export const SystemActivityPage: React.FC = () => {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Timestamp</TableHead>
-                <TableHead>Actor</TableHead>
-                <TableHead>Action</TableHead>
-                <TableHead>Event Type</TableHead>
-                <TableHead>Target Resource</TableHead>
-                <TableHead>ePHI</TableHead>
-                <TableHead>Result</TableHead>
-                <TableHead>IP Address</TableHead>
+                <TableHead className="px-4">Timestamp</TableHead>
+                <TableHead className="px-4">Actor</TableHead>
+                <TableHead className="px-4">Action</TableHead>
+                <TableHead className="px-4">Event Type</TableHead>
+                <TableHead className="px-4">Target Resource</TableHead>
+                <TableHead className="px-4">ePHI</TableHead>
+                <TableHead className="px-4">Result</TableHead>
+                <TableHead className="px-4">IP Address</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -296,24 +296,24 @@ export const SystemActivityPage: React.FC = () => {
               {!loading && filteredLogs.length > 0 && (
                 filteredLogs.map((log) => (
                   <TableRow key={log.id}>
-                    <TableCell className="font-mono text-xs text-gray-600 whitespace-nowrap">
+                    <TableCell className="px-4 font-mono text-xs text-gray-600 whitespace-nowrap">
                       {log.timestamp}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="px-4">
                       <div>
                         <p className="font-medium text-sm text-gray-900">{log.actor.name}</p>
                         <p className="text-xs text-gray-500">{log.actor.role}</p>
                       </div>
                     </TableCell>
-                    <TableCell className="font-mono text-xs font-semibold text-gray-800">
+                    <TableCell className="px-4 font-mono text-xs font-semibold text-gray-800">
                       {log.action}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="px-4">
                       <Badge variant="outline" className="text-xs">
                         {log.eventType}
                       </Badge>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="px-4">
                       <div>
                         <span className="text-sm text-gray-900">{log.resourceType}</span>
                         {log.clientName && (
@@ -323,7 +323,7 @@ export const SystemActivityPage: React.FC = () => {
                         )}
                       </div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="px-4">
                       {log.phiAccessed ? (
                         <Badge variant="default" className="bg-amber-100 text-amber-800 border-amber-300">
                           ePHI
@@ -332,7 +332,7 @@ export const SystemActivityPage: React.FC = () => {
                         <span className="text-xs text-gray-400">No</span>
                       )}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="px-4">
                       <Badge
                         variant="outline"
                         className={
@@ -344,7 +344,7 @@ export const SystemActivityPage: React.FC = () => {
                         {log.result}
                       </Badge>
                     </TableCell>
-                    <TableCell className="font-mono text-xs text-gray-500">
+                    <TableCell className="px-4 font-mono text-xs text-gray-500">
                       {log.ipAddress}
                     </TableCell>
                   </TableRow>

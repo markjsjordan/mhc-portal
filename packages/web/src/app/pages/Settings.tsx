@@ -136,7 +136,7 @@ export function Settings({ initialTab }: SettingsProps = {}) {
         className="space-y-6"
       >
         {/* Tab Navigation */}
-        <div className="border-b border-gray-200 overflow-x-auto">
+        <div className="border-b border-gray-200 overflow-x-auto overflow-y-hidden">
           <TabsList variant="line" className="-mb-px flex space-x-8 min-w-max justify-start">
             {tabs.map((tab) => {
               const Icon = tab.icon;
@@ -898,7 +898,10 @@ const TeamMemberList: React.FC<{
                     {member.status}
                   </span>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
+                <div
+                  className="flex items-center justify-end gap-1 shrink-0 w-[116px]"
+                  data-testid="team-member-actions"
+                >
                   <Button
                     type="button"
                     variant="ghost"
