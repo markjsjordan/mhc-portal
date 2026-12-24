@@ -111,13 +111,28 @@ describe('CaregiverDashboard', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Elena Vance')).toBeInTheDocument();
+      expect(screen.getAllByText('Elena Vance').length).toBeGreaterThan(0);
     });
+
+    expect(screen.getByTestId('caregiver-status-sync-indicator')).toBeInTheDocument();
+    expect(screen.getByTestId('next-shift-hero-card')).toBeInTheDocument();
+    expect(screen.getByTestId('compact-weekly-overview')).toBeInTheDocument();
+    expect(screen.getByTestId('coming-up-this-week')).toBeInTheDocument();
+    expect(screen.getByTestId('caregiver-quick-actions')).toBeInTheDocument();
 
     expect(screen.getByText('Marcus Cole')).toBeInTheDocument();
     expect(screen.getByText('Check blood pressure')).toBeInTheDocument();
-    expect(screen.getByText('500 Live Oak Blvd, Dallas, TX 75201')).toBeInTheDocument();
+    expect(screen.getAllByText('500 Live Oak Blvd, Dallas, TX 75201').length).toBeGreaterThan(0);
     expect(screen.getByText('3.5 hours scheduled')).toBeInTheDocument();
+    expect(screen.getByText(/\/ 3\.5 hrs/)).toBeInTheDocument();
+
+    // CGDASH-06: Duplicate schedule buttons removed, 2x2 Quick Actions present
+    expect(screen.queryByRole('button', { name: /^View Schedule$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^View Full Schedule$/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^My Schedule$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^My Tasks$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Messages$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Training Materials$/i })).toBeInTheDocument();
 
     // Caregiver credential reminders and Update Credentials quick action are hidden (wdvf3aeeyv)
     expect(screen.queryByText('Training & Credential Reminders')).not.toBeInTheDocument();
@@ -136,7 +151,7 @@ describe('CaregiverDashboard', () => {
     expect(screen.queryByText('32.5')).not.toBeInTheDocument();
   });
 
-  it('renders empty state and zero stats when API returns no visits and /api/caregivers/me returns 404', async () => {
+  it('renders Day Off hero card, empty upcoming week, and zero stats when API returns no visits', async () => {
     mockGet.mockImplementation((url: string) => {
       if (url.startsWith('/api/visits/my-visits')) {
         return Promise.resolve({ success: true, data: [] });
@@ -160,9 +175,70 @@ describe('CaregiverDashboard', () => {
       expect(screen.getByText('No visits scheduled today')).toBeInTheDocument();
     });
 
+    expect(screen.getByTestId('next-shift-day-off-card')).toBeInTheDocument();
+    expect(screen.getByText('No shifts scheduled today')).toBeInTheDocument();
+    expect(screen.getByText('No additional shifts scheduled later this week.')).toBeInTheDocument();
     expect(screen.getByText('0 hours scheduled')).toBeInTheDocument();
     expect(screen.queryByText('Training & Credential Reminders')).not.toBeInTheDocument();
     expect(screen.queryByText('John Smith')).not.toBeInTheDocument();
+  });
+
+  it('renders Coming Up This Week shifts and previews next upcoming shift on a day off', async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowStr = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+
+    mockGet.mockImplementation((url: string) => {
+      if (url.startsWith('/api/visits/my-visits')) {
+        // Return empty for today-only query, upcoming shift for weekly query
+        if (url.includes(`start_date=${tomorrowStr}`) || !url.includes('start_date=')) {
+          return Promise.resolve({ success: true, data: [] });
+        }
+        const startDateMatch = /start_date=([^&]+)/.exec(url);
+        const endDateMatch = /end_date=([^&]+)/.exec(url);
+        if (startDateMatch && endDateMatch && startDateMatch[1] === endDateMatch[1]) {
+          return Promise.resolve({ success: true, data: [] });
+        }
+        return Promise.resolve({
+          success: true,
+          data: [
+            {
+              id: 'visit-upcoming-1',
+              clientId: 'client-9',
+              clientFirstName: 'Clara',
+              clientLastName: 'Oswald',
+              serviceTypeName: 'Companion Care',
+              scheduledDate: tomorrowStr,
+              scheduledStartTime: '10:00:00',
+              scheduledDuration: 180,
+              status: 'SCHEDULED',
+            },
+          ],
+        });
+      }
+      if (url.startsWith('/api/tasks')) {
+        return Promise.resolve({ items: [] });
+      }
+      if (url === '/api/caregivers/me') {
+        return Promise.resolve({ id: 'cg-999', credentials: [], training: [] });
+      }
+      return Promise.resolve({});
+    });
+
+    render(
+      <MemoryRouter>
+        <CaregiverDashboard />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('next-shift-day-off-card')).toBeInTheDocument();
+      expect(screen.getByText('Clara Oswald')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/Next shift: Tomorrow at 10:00 AM with Clara Oswald/)).toBeInTheDocument();
+    expect(screen.getByText(/\/ 3 hrs/)).toBeInTheDocument();
+    expect(screen.getByText(/Companion Care · 10:00 AM · 3 hours/)).toBeInTheDocument();
   });
 
   it('calls EVV clock-in and clock-out endpoints and reverts on failure', async () => {
@@ -206,10 +282,10 @@ describe('CaregiverDashboard', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Ada Lovelace')).toBeInTheDocument();
+      expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(0);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Check In/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Check In/i })[0]!);
 
     await waitFor(() => {
       expect(mockPost).toHaveBeenCalledWith(
@@ -222,12 +298,12 @@ describe('CaregiverDashboard', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Check Out/i })).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /Check Out/i }).length).toBeGreaterThan(0);
     });
 
     // Simulate clock-out failure and verify optimistic state reverts
     mockPost.mockRejectedValueOnce(new Error('Network error'));
-    fireEvent.click(screen.getByRole('button', { name: /Check Out/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Check Out/i })[0]!);
 
     await waitFor(() => {
       expect(mockPost).toHaveBeenCalledWith(
@@ -240,7 +316,7 @@ describe('CaregiverDashboard', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Check In/i })).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /Check In/i }).length).toBeGreaterThan(0);
     });
   });
 });
