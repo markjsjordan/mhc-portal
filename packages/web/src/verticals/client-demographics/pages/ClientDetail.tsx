@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, Edit, Trash2, Phone, Mail, MapPin, Calendar, User, Pill, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
@@ -6,7 +7,9 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card.j
 import { Badge } from '@/components/ui/badge.js';
 import { LoadingSpinner, ErrorMessage, StatusBadge, DemoBadge } from '@/core/components';
 import { usePermissions, useSectionAccess } from '@/core/hooks';
+import { useApiClient } from '@/core/hooks/api';
 import { formatDate, formatPhone } from '@/core/utils';
+import { createClientApiService } from '../services/client-api';
 import { useClient, useDeleteClient } from '../hooks';
 import {
   FamilyPortalAccessCard,
@@ -19,13 +22,42 @@ import {
   ClientPreferredScheduleCard,
 } from '../components';
 
+const TERMINAL_VISIT_STATUSES = new Set([
+  'COMPLETED',
+  'CANCELLED',
+  'NO_SHOW_CLIENT',
+  'NO_SHOW_CAREGIVER',
+  'INCOMPLETE',
+]);
+
 export const ClientDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { canAny } = usePermissions();
   const { canWrite, readOnly } = useSectionAccess('clients');
+  const apiClient = useApiClient();
+  const clientApi = useMemo(() => createClientApiService(apiClient), [apiClient]);
   const { data: client, isLoading, error, refetch } = useClient(id);
   const deleteClient = useDeleteClient();
+
+  const isInactive = client?.status === 'INACTIVE';
+  const { data: visitHistoryData } = useQuery({
+    queryKey: ['client-upcoming-visits', client?.id],
+    queryFn: () => clientApi.getClientVisitHistory(client!.id, { page: 1, limit: 50 }),
+    enabled: Boolean(client?.id && isInactive),
+    retry: 1,
+  });
+
+  const upcomingVisits = useMemo(() => {
+    if (!isInactive || !visitHistoryData?.items) return [];
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return visitHistoryData.items.filter(
+      (visit) =>
+        !TERMINAL_VISIT_STATUSES.has(visit.status) &&
+        visit.scheduledDate.slice(0, 10) >= todayStr
+    );
+  }, [isInactive, visitHistoryData]);
 
   const handleDelete = async () => {
     if (!client || !window.confirm('Are you sure you want to delete this client?')) {
@@ -110,6 +142,33 @@ export const ClientDetail: React.FC = () => {
           </div>
         )}
       </div>
+
+      {isInactive && upcomingVisits.length > 0 && (
+        <div
+          role="alert"
+          data-testid="inactive-upcoming-visits-warning"
+          className="flex items-start gap-3 rounded-md border border-amber-300 bg-amber-50 p-4 text-amber-900"
+        >
+          <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 mt-0.5" aria-hidden="true" />
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="font-medium">
+              Inactive client has {upcomingVisits.length} upcoming{' '}
+              {upcomingVisits.length === 1 ? 'visit' : 'visits'}
+            </p>
+            <p className="mt-1 text-amber-800">
+              Visits are not automatically cancelled when a client is marked Inactive. Please review
+              and reschedule or cancel them in{' '}
+              <Link
+                to={`/scheduling?clientId=${client.id}`}
+                className="font-medium underline hover:text-amber-950"
+              >
+                Scheduling
+              </Link>
+              .
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">

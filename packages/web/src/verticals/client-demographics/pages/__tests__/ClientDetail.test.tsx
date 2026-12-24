@@ -1,15 +1,36 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ClientDetail } from '../ClientDetail';
 import type { Client } from '../../types';
+import type { ClientVisitHistoryEntry } from '../../services/client-api';
 
 let mockClient: Client;
+let mockVisitHistoryItems: ClientVisitHistoryEntry[] = [];
+const mockGetClientVisitHistory = vi.fn();
 
 vi.mock('@/core/hooks', () => ({
   usePermissions: () => ({ canAny: () => true }),
   useSectionAccess: () => ({ canWrite: true, readOnly: false }),
 }));
+
+vi.mock('@/core/hooks/api', () => ({
+  useApiClient: () => ({}),
+}));
+
+vi.mock('../../services/client-api', async () => {
+  const actual = await vi.importActual<typeof import('../../services/client-api')>(
+    '../../services/client-api'
+  );
+  return {
+    ...actual,
+    createClientApiService: () => ({
+      ...actual.createClientApiService({} as never),
+      getClientVisitHistory: mockGetClientVisitHistory,
+    }),
+  };
+});
 
 vi.mock('../../hooks', () => ({
   useClient: () => ({ data: mockClient, isLoading: false, error: null, refetch: vi.fn() }),
@@ -70,19 +91,53 @@ const baseClient: Client = {
   updatedAt: '2026-01-01T00:00:00Z',
 };
 
+function makeVisit(overrides: Partial<ClientVisitHistoryEntry> = {}): ClientVisitHistoryEntry {
+  return {
+    id: 'visit-1',
+    visitNumber: 'V-001',
+    visitType: 'PERSONAL_CARE',
+    serviceTypeName: 'Personal Care',
+    scheduledDate: '2099-01-15',
+    scheduledStartTime: '09:00',
+    scheduledEndTime: '11:00',
+    scheduledDuration: 120,
+    status: 'ASSIGNED',
+    statusHistory: [],
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
 function renderPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+    },
+  });
   return render(
-    <MemoryRouter initialEntries={['/clients/client-1']}>
-      <Routes>
-        <Route path="/clients/:id" element={<ClientDetail />} />
-      </Routes>
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/clients/client-1']}>
+        <Routes>
+          <Route path="/clients/:id" element={<ClientDetail />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
 describe('ClientDetail EmergencyContactsCard integration (wdvf3aenar)', () => {
   beforeEach(() => {
     mockClient = baseClient;
+    mockVisitHistoryItems = [];
+    mockGetClientVisitHistory.mockReset();
+    mockGetClientVisitHistory.mockImplementation(async () => ({
+      items: mockVisitHistoryItems,
+      total: mockVisitHistoryItems.length,
+      page: 1,
+      limit: 50,
+      totalPages: 1,
+    }));
   });
 
   it('renders EmergencyContactsCard with contacts and keeps header Edit/Delete buttons unambiguous', () => {
@@ -99,5 +154,60 @@ describe('ClientDetail EmergencyContactsCard integration (wdvf3aenar)', () => {
     renderPage();
     expect(screen.getByTestId('client-emergency-contacts-card')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent(/No emergency contact on file/i);
+  });
+});
+
+describe('ClientDetail inactive client upcoming visits warning (wdvf3aewy2 / CLI-01)', () => {
+  beforeEach(() => {
+    mockClient = baseClient;
+    mockVisitHistoryItems = [];
+    mockGetClientVisitHistory.mockReset();
+    mockGetClientVisitHistory.mockImplementation(async () => ({
+      items: mockVisitHistoryItems,
+      total: mockVisitHistoryItems.length,
+      page: 1,
+      limit: 50,
+      totalPages: 1,
+    }));
+  });
+
+  it('shows warning banner when client is INACTIVE and has upcoming visits', async () => {
+    mockClient = { ...baseClient, status: 'INACTIVE' };
+    mockVisitHistoryItems = [
+      makeVisit({ id: 'v-1', scheduledDate: '2099-01-15', status: 'ASSIGNED' }),
+      makeVisit({ id: 'v-2', scheduledDate: '2099-01-20', status: 'SCHEDULED' }),
+    ];
+
+    renderPage();
+
+    const banner = await screen.findByTestId('inactive-upcoming-visits-warning');
+    expect(banner).toHaveAttribute('role', 'alert');
+    expect(banner).toHaveTextContent(/Inactive client has 2 upcoming visits/i);
+    expect(banner).toHaveTextContent(/Scheduling/i);
+  });
+
+  it('does not show warning banner when client is ACTIVE even with upcoming visits', async () => {
+    mockClient = { ...baseClient, status: 'ACTIVE' };
+    mockVisitHistoryItems = [makeVisit({ id: 'v-1', scheduledDate: '2099-01-15', status: 'ASSIGNED' })];
+
+    renderPage();
+
+    expect(screen.queryByTestId('inactive-upcoming-visits-warning')).not.toBeInTheDocument();
+  });
+
+  it('does not show warning banner when client is INACTIVE and has zero upcoming visits', async () => {
+    mockClient = { ...baseClient, status: 'INACTIVE' };
+    mockVisitHistoryItems = [
+      makeVisit({ id: 'v-past', scheduledDate: '2020-01-01', status: 'ASSIGNED' }),
+      makeVisit({ id: 'v-cancelled', scheduledDate: '2099-01-15', status: 'CANCELLED' }),
+      makeVisit({ id: 'v-completed', scheduledDate: '2099-01-16', status: 'COMPLETED' }),
+    ];
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(mockGetClientVisitHistory).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByTestId('inactive-upcoming-visits-warning')).not.toBeInTheDocument();
   });
 });
