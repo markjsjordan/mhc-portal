@@ -181,7 +181,7 @@ export const VisitCard: React.FC<VisitCardProps> = ({
                 aria-label={`Last caregiver: ${lastCaregiverName}`}
                 title={`Last caregiver: ${lastCaregiverName}`}
                 onClick={handleLastCaregiverChipClick}
-                className="h-auto px-2 py-0.5 rounded text-[11px] font-normal bg-muted text-muted-foreground hover:bg-muted/80 hover:text-muted-foreground border border-border/60 transition-colors max-w-[140px]"
+                className="h-auto px-2 py-0.5 rounded text-[11px] font-normal bg-muted text-muted-foreground hover:bg-muted/80 hover:text-muted-foreground border border-border/60 transition-colors max-w-[220px]"
               >
                 <span className="truncate">Last: {lastCaregiverName}</span>
               </Button>
@@ -316,7 +316,7 @@ export const VisitCard: React.FC<VisitCardProps> = ({
                       aria-label={`Last caregiver: ${lastCaregiverName}`}
                       title={`Last caregiver: ${lastCaregiverName}`}
                       onClick={handleLastCaregiverChipClick}
-                      className="h-auto px-1.5 py-0.5 rounded text-[11px] font-normal bg-muted text-muted-foreground hover:bg-muted/80 hover:text-muted-foreground border border-border/60 transition-colors max-w-[150px]"
+                      className="h-auto px-1.5 py-0.5 rounded text-[11px] font-normal bg-muted text-muted-foreground hover:bg-muted/80 hover:text-muted-foreground border border-border/60 transition-colors max-w-[220px]"
                     >
                       <span className="truncate">Last: {lastCaregiverName}</span>
                     </Button>
