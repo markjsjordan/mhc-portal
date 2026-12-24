@@ -23,6 +23,25 @@ export interface ApiClient {
   put<T>(url: string, data?: unknown, config?: RequestConfig): Promise<T>;
 }
 
+function extractRolesFromJwt(token: string): string[] {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3 || !parts[1]) {
+      return [];
+    }
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    const decoded = atob(padded);
+    const payload = JSON.parse(decoded) as { roles?: unknown };
+    if (!Array.isArray(payload?.roles)) {
+      return [];
+    }
+    return payload.roles.filter((role): role is string => typeof role === 'string' && role.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
 class ApiClientImpl implements ApiClient {
   private baseUrl: string;
   private getAuthToken: () => string | null;
@@ -81,6 +100,13 @@ class ApiClientImpl implements ApiClient {
       }
       if (userContext.permissions && userContext.permissions.length > 0) {
         headers['X-User-Permissions'] = userContext.permissions.join(',');
+      }
+    }
+
+    if (!headers['X-User-Roles'] && token) {
+      const jwtRoles = extractRolesFromJwt(token);
+      if (jwtRoles.length > 0) {
+        headers['X-User-Roles'] = jwtRoles.join(',');
       }
     }
 

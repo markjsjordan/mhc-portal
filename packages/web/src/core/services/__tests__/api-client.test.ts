@@ -258,4 +258,54 @@ describe('api-client 401 refresh/retry interceptor', () => {
     await expect(client.post('/api/visits', { notes: 'test' })).rejects.toThrow('Internal Server Error');
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
+
+  it('populates X-User-Roles header from mock JWT roles claim when userContext lacks roles (FAC-02)', async () => {
+    const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+    const payload = btoa(JSON.stringify({ sub: 'user-1', roles: ['SUPER_ADMIN'] }));
+    const mockJwt = `${header}.${payload}.signature`;
+
+    mockFetch.mockResolvedValue(jsonResponse(200, { ok: true }));
+    const client = createApiClient('https://api.test', () => mockJwt, () => ({ userId: 'user-1' }));
+
+    await client.get('/api/admin/factory');
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [, init] = mockFetch.mock.calls[0];
+    expect(init.headers['X-User-Roles']).toBe('SUPER_ADMIN');
+  });
+
+  it('does not overwrite X-User-Roles when userContext.roles is already populated (FAC-02)', async () => {
+    const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+    const payload = btoa(JSON.stringify({ sub: 'user-1', roles: ['SUPER_ADMIN'] }));
+    const mockJwt = `${header}.${payload}.signature`;
+
+    mockFetch.mockResolvedValue(jsonResponse(200, { ok: true }));
+    const client = createApiClient(
+      'https://api.test',
+      () => mockJwt,
+      () => ({ userId: 'user-1', roles: ['ADMIN'] })
+    );
+
+    await client.get('/api/admin/factory');
+
+    const [, init] = mockFetch.mock.calls[0];
+    expect(init.headers['X-User-Roles']).toBe('ADMIN');
+  });
+
+  it('fails safely without throwing when JWT roles claim is missing or malformed (FAC-02)', async () => {
+    const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+    const missingRolesJwt = `${header}.${btoa(JSON.stringify({ sub: 'user-1' }))}.sig`;
+    const malformedRolesJwt = `${header}.${btoa(JSON.stringify({ sub: 'user-1', roles: 'SUPER_ADMIN' }))}.sig`;
+    const malformedToken = 'not.a.valid-base64!!!';
+
+    mockFetch.mockResolvedValue(jsonResponse(200, { ok: true }));
+
+    for (const token of [missingRolesJwt, malformedRolesJwt, malformedToken]) {
+      mockFetch.mockClear();
+      const client = createApiClient('https://api.test', () => token);
+      await expect(client.get('/api/admin/factory')).resolves.toEqual({ ok: true });
+      const [, init] = mockFetch.mock.calls[0];
+      expect(init.headers['X-User-Roles']).toBeUndefined();
+    }
+  });
 });
