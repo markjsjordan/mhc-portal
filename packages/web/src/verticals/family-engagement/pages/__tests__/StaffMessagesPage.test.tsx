@@ -7,6 +7,8 @@ import { StaffMessagesPage } from '../StaffMessagesPage';
 
 const mockUpdateThreadMutate = vi.fn();
 const mockSendMessageMutate = vi.fn();
+const mockRefetchThreads = vi.fn();
+const mockUseStaffInbox = vi.fn();
 
 const mockStaffMembers = [
   {
@@ -71,10 +73,7 @@ const mockThreads = [
 ];
 
 vi.mock('../../hooks', () => ({
-  useStaffInbox: () => ({
-    data: mockThreads,
-    isLoading: false,
-  }),
+  useStaffInbox: (...args: unknown[]) => mockUseStaffInbox(...args),
   useMessagesInThread: () => ({
     data: [],
     isLoading: false,
@@ -135,6 +134,13 @@ function renderWithRouter(initialEntry = '/messages/thread-1') {
 describe('StaffMessagesPage thread assignment UI', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUseStaffInbox.mockReturnValue({
+      data: mockThreads,
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: mockRefetchThreads,
+    });
   });
 
   it('displays the assigned staff member name for an assigned thread', () => {
@@ -192,5 +198,63 @@ describe('StaffMessagesPage thread assignment UI', () => {
 
     await user.click(screen.getByRole('button', { name: 'All' }));
     expect(screen.getByText('Upcoming Visit Timing')).toBeInTheDocument();
+  });
+});
+
+describe('StaffMessagesPage conversations list states [MSG-01]', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('renders active conversation threads when loaded', () => {
+    mockUseStaffInbox.mockReturnValue({
+      data: mockThreads,
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: mockRefetchThreads,
+    });
+
+    renderWithRouter('/messages');
+
+    expect(screen.getByText('Medication Schedule Question')).toBeInTheDocument();
+    expect(screen.getByText('Upcoming Visit Timing')).toBeInTheDocument();
+    expect(screen.queryByText('Loading conversations…')).not.toBeInTheDocument();
+  });
+
+  it('renders an empty state when no conversations exist', () => {
+    mockUseStaffInbox.mockReturnValue({
+      data: [],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: mockRefetchThreads,
+    });
+
+    renderWithRouter('/messages');
+
+    expect(screen.getByText('No open conversations')).toBeInTheDocument();
+    expect(screen.queryByText('Loading conversations…')).not.toBeInTheDocument();
+  });
+
+  it('renders a recoverable error banner with Retry when loading fails', async () => {
+    const user = userEvent.setup();
+    mockUseStaffInbox.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new Error('Network error'),
+      refetch: mockRefetchThreads,
+    });
+
+    renderWithRouter('/messages');
+
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Unable to load conversations')).toBeInTheDocument();
+    expect(screen.getByText('Network error')).toBeInTheDocument();
+    expect(screen.queryByText('Loading conversations…')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(mockRefetchThreads).toHaveBeenCalledTimes(1);
   });
 });

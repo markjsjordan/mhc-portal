@@ -43,7 +43,13 @@ export const StaffMessagesPage: React.FC<StaffMessagesPageProps> = ({ basePath =
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>('ALL');
   const [showNewMessage, setShowNewMessage] = useState(false);
 
-  const { data: threads, isLoading: threadsLoading } = useStaffInbox(status);
+  const {
+    data: threads,
+    isLoading: threadsLoading,
+    isError: threadsError,
+    error: threadsErrorObj,
+    refetch: refetchThreads,
+  } = useStaffInbox(status);
   const { data: messages, isLoading: messagesLoading } = useMessagesInThread(threadId ?? null);
   const sendMessage = useSendMessage();
   const updateThread = useUpdateMessageThread();
@@ -131,6 +137,28 @@ export const StaffMessagesPage: React.FC<StaffMessagesPageProps> = ({ basePath =
 
               {threadsLoading ? (
                 <p className="py-6 text-center text-sm text-gray-500">Loading conversations…</p>
+              ) : threadsError ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 p-4 text-center text-sm text-red-700"
+                >
+                  <p className="font-medium">Unable to load conversations</p>
+                  <p className="mt-1 text-xs text-red-600">
+                    {threadsErrorObj instanceof Error
+                      ? threadsErrorObj.message
+                      : 'Please try again.'}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    onClick={() => {
+                      void refetchThreads();
+                    }}
+                  >
+                    Retry
+                  </Button>
+                </div>
               ) : filteredThreads.length === 0 ? (
                 <p className="py-6 text-center text-sm text-gray-500">
                   No {status.toLowerCase()} conversations
