@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { LoadingSpinner, ErrorMessage } from '@/core/components';
 import { formatCalendarDate, parseDateOnly } from '@/core/utils';
-import { formatTimeRange12Hour } from '@/core/utils/formatters';
+import { formatTime12Hour, formatTimeRange12Hour } from '@/core/utils/formatters';
 import { Button } from '@/components/ui/button.js';
 import {
   Dialog,
@@ -64,6 +64,52 @@ interface ChecklistItem {
   regulatoryCode?: string;
   completed: boolean;
 }
+
+interface CareTaskItem {
+  id: string;
+  title: string;
+  category: string;
+  required: boolean;
+  completed: boolean;
+}
+
+const DEFAULT_CARE_TASKS: CareTaskItem[] = [
+  {
+    id: 'task-hygiene',
+    title: 'Personal Hygiene & Bathing Assistance',
+    category: 'ADL',
+    required: true,
+    completed: false,
+  },
+  {
+    id: 'task-med-remind',
+    title: 'Medication Reminder & Observation',
+    category: 'Medication',
+    required: true,
+    completed: false,
+  },
+  {
+    id: 'task-mobility',
+    title: 'Safe Transfer & Ambulation Check',
+    category: 'Safety',
+    required: true,
+    completed: false,
+  },
+  {
+    id: 'task-hydration',
+    title: 'Meal Preparation & Hydration Check',
+    category: 'Nutrition',
+    required: false,
+    completed: false,
+  },
+  {
+    id: 'task-housekeeping',
+    title: 'Light Housekeeping & Fall Hazard Sweep',
+    category: 'Environment',
+    required: false,
+    completed: false,
+  },
+];
 
 const DEFAULT_INITIAL_ASSESSMENT_CHECKLIST: ChecklistItem[] = [
   {
@@ -162,6 +208,9 @@ export const VisitDetail: React.FC = () => {
   // Assessment completion checklist state (HIPAA-008: keep clinical assessment in memory, not localStorage)
   const [checklist, setChecklist] = useState<ChecklistItem[]>(() => DEFAULT_INITIAL_ASSESSMENT_CHECKLIST);
 
+  // Interactive care task checklist state (HIPAA-008: keep in memory, not localStorage)
+  const [careTasks, setCareTasks] = useState<CareTaskItem[]>(() => DEFAULT_CARE_TASKS);
+
   // EVV clock-in record id — set after a successful clock-in from this page
 
   // Draft care plan tasks state
@@ -177,11 +226,34 @@ export const VisitDetail: React.FC = () => {
   const { can, hasAnyRole } = usePermissions();
   const { canWrite, readOnly } = useSectionAccess('visits');
   const { canWrite: canWriteScheduling } = useSectionAccess('scheduling');
+
+  const isFamilyRole = hasAnyRole(['FAMILY', 'FAMILY_MEMBER', 'CLIENT']);
+  const isCaregiverOrFamily = isFamilyRole || hasAnyRole(['CAREGIVER']);
+
   const canEditVisit =
-    can('schedules:update') ||
-    can('schedules:*') ||
-    can('visits:*') ||
-    can('visits:update') ||
+    !isCaregiverOrFamily &&
+    (can('schedules:update') ||
+      can('schedules:*') ||
+      can('visits:*') ||
+      can('visits:update') ||
+      hasAnyRole([
+        'ADMINISTRATOR',
+        'ORG_ADMIN',
+        'SUPER_ADMIN',
+        'BRANCH_ADMIN',
+        'COORDINATOR',
+        'SCHEDULER',
+        'SUPERVISOR',
+      ]));
+
+  const canCancelOrDeleteVisit =
+    !isCaregiverOrFamily &&
+    !readOnly &&
+    (canWrite || canWriteScheduling) &&
+    hasAnyRole([...ADMIN_ROLES, 'ADMINISTRATOR', 'COORDINATOR']);
+
+  const canScheduleSupervision =
+    !isCaregiverOrFamily &&
     hasAnyRole([
       'ADMINISTRATOR',
       'ORG_ADMIN',
@@ -192,10 +264,12 @@ export const VisitDetail: React.FC = () => {
       'SUPERVISOR',
     ]);
 
-  const canCancelOrDeleteVisit =
-    !readOnly &&
-    (canWrite || canWriteScheduling) &&
-    hasAnyRole([...ADMIN_ROLES, 'ADMINISTRATOR', 'COORDINATOR']);
+  const toggleCareTask = (taskId: string) => {
+    if (isFamilyRole) return;
+    setCareTasks((prev) =>
+      prev.map((task) => (task.id === taskId ? { ...task, completed: !task.completed } : task))
+    );
+  };
 
   const isLocked = useMemo(() => {
     if (!visit) return false;
@@ -409,20 +483,23 @@ export const VisitDetail: React.FC = () => {
               </Button>
             </>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              Promise.resolve(
-                navigate(
-                  `/scheduling/builder?clientId=${visit.clientId}&visitType=NURSING`
-                )
-              ).catch(() => {});
-            }}
-          >
-            <Stethoscope className="h-4 w-4 mr-2 text-blue-600" />
-            Schedule Supervision Visit
-          </Button>
+          {canScheduleSupervision && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="schedule-supervision-button"
+              onClick={() => {
+                Promise.resolve(
+                  navigate(
+                    `/scheduling/builder?clientId=${visit.clientId}&visitType=NURSING`
+                  )
+                ).catch(() => {});
+              }}
+            >
+              <Stethoscope className="h-4 w-4 mr-2 text-blue-600" />
+              Schedule Supervision Visit
+            </Button>
+          )}
         </div>
       </div>
 
@@ -479,7 +556,7 @@ export const VisitDetail: React.FC = () => {
               </span>
             </div>
             <p className="text-sm text-gray-600 mt-1">
-              Visit #{visit.visitNumber} • {visit.serviceTypeName} • ID: {visit.id}
+              Visit #{visit.visitNumber} • {visit.serviceTypeName}
             </p>
           </div>
 
@@ -535,6 +612,37 @@ export const VisitDetail: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* Internal Clock-In / Clock-Out Timestamps (Hidden for Family / Client roles) */}
+        {!isFamilyRole && (visit.actualStartTime || visit.actualEndTime) && (
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 pt-4 border-t border-gray-100"
+            data-testid="visit-actual-times"
+          >
+            {visit.actualStartTime && (
+              <div className="flex items-center gap-3">
+                <Clock className="h-4 w-4 text-emerald-600 flex-shrink-0" />
+                <div>
+                  <p className="text-xs text-gray-500 font-medium">Actual Clock-In</p>
+                  <p className="text-sm font-semibold text-gray-900" data-testid="visit-actual-start-time">
+                    {formatTime12Hour(visit.actualStartTime)}
+                  </p>
+                </div>
+              </div>
+            )}
+            {visit.actualEndTime && (
+              <div className="flex items-center gap-3">
+                <Clock className="h-4 w-4 text-blue-600 flex-shrink-0" />
+                <div>
+                  <p className="text-xs text-gray-500 font-medium">Actual Clock-Out</p>
+                  <p className="text-sm font-semibold text-gray-900" data-testid="visit-actual-end-time">
+                    {formatTime12Hour(visit.actualEndTime)}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* MED CHECK WORKFLOW SECTION */}
@@ -653,20 +761,23 @@ export const VisitDetail: React.FC = () => {
               <CardTitle className="text-lg font-semibold">Supervisory Visit Cadence Status</CardTitle>
               <CardDescription>{`${cadenceResult.state} Licensure Regulation Oversight (${cadenceResult.cadenceDays}-Day Cycle)`}</CardDescription>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                Promise.resolve(
-                  navigate(
-                    `/scheduling/builder?clientId=${visit.clientId}&visitType=NURSING`
-                  )
-                ).catch(() => {});
-              }}
-            >
-              <PlusCircle className="h-4 w-4 mr-2 text-blue-600" />
-              Schedule Supervision Visit
-            </Button>
+            {canScheduleSupervision && (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="cadence-schedule-supervision-button"
+                onClick={() => {
+                  Promise.resolve(
+                    navigate(
+                      `/scheduling/builder?clientId=${visit.clientId}&visitType=NURSING`
+                    )
+                  ).catch(() => {});
+                }}
+              >
+                <PlusCircle className="h-4 w-4 mr-2 text-blue-600" />
+                Schedule Supervision Visit
+              </Button>
+            )}
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -713,6 +824,76 @@ export const VisitDetail: React.FC = () => {
           </CardContent>
         </Card>
       )}
+
+      {/* Interactive Care Task Checklist (VIS-05) */}
+      <Card data-testid="care-task-checklist">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
+          <div>
+            <CardTitle className="text-lg font-semibold flex items-center gap-2">
+              <ClipboardCheck className="h-5 w-5 text-blue-600" />
+              Care Task Checklist
+            </CardTitle>
+            <CardDescription>
+              {isFamilyRole
+                ? 'Scheduled care tasks for this visit'
+                : 'Track completion of required and optional care tasks for this visit'}
+            </CardDescription>
+          </div>
+          <Badge variant="secondary" data-testid="care-task-progress-badge">
+            {careTasks.filter((t) => t.completed).length} / {careTasks.length} Completed
+          </Badge>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="w-full bg-gray-100 rounded-full h-2.5 overflow-hidden">
+            <div
+              className="bg-emerald-500 h-2.5 rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.round((careTasks.filter((t) => t.completed).length / careTasks.length) * 100)}%`,
+              }}
+            />
+          </div>
+          <div className="divide-y divide-gray-100 border border-gray-200 rounded-lg overflow-hidden bg-white">
+            {careTasks.map((task) => (
+              <div
+                key={task.id}
+                data-testid={`care-task-item-${task.id}`}
+                className={`flex items-center justify-between gap-3 p-3.5 transition-colors ${
+                  task.completed ? 'bg-emerald-50/40' : 'hover:bg-gray-50'
+                }`}
+              >
+                <label className="flex items-center gap-3 cursor-pointer flex-1 min-w-0">
+                  <Checkbox
+                    checked={task.completed}
+                    disabled={isFamilyRole}
+                    onCheckedChange={() => toggleCareTask(task.id)}
+                    aria-label={task.title}
+                    data-testid={`care-task-checkbox-${task.id}`}
+                  />
+                  <div className="min-w-0">
+                    <p
+                      className={`text-sm font-medium ${
+                        task.completed ? 'line-through text-gray-500' : 'text-gray-900'
+                      }`}
+                    >
+                      {task.title}
+                    </p>
+                    <p className="text-xs text-gray-500">{task.category}</p>
+                  </div>
+                </label>
+                {task.required && (
+                  <Badge
+                    variant="outline"
+                    data-testid={`care-task-required-${task.id}`}
+                    className="bg-red-50 text-red-700 border-red-200 text-xs flex-shrink-0"
+                  >
+                    Required
+                  </Badge>
+                )}
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Visit Notes & Comments Section */}
       <VisitNotesSection visitId={visit.id} />

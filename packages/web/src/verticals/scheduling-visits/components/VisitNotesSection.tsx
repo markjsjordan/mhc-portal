@@ -224,13 +224,17 @@ export const VisitNotesSection: React.FC<VisitNotesSectionProps> = ({ visitId })
     }
   };
 
-  const filteredNotes = notes.filter((note) => {
+  const visibleNotes = isFamilyOrClient
+    ? notes.filter((note) => note.visibility === 'FAMILY_VISIBLE')
+    : notes;
+
+  const filteredNotes = visibleNotes.filter((note) => {
     if (visibilityFilter === 'ALL') return true;
     return note.visibility === visibilityFilter;
   });
 
-  const internalCount = notes.filter((note) => note.visibility === 'INTERNAL').length;
-  const familyVisibleCount = notes.filter(
+  const internalCount = visibleNotes.filter((note) => note.visibility === 'INTERNAL').length;
+  const familyVisibleCount = visibleNotes.filter(
     (note) => note.visibility === 'FAMILY_VISIBLE'
   ).length;
 
@@ -248,11 +252,13 @@ export const VisitNotesSection: React.FC<VisitNotesSectionProps> = ({ visitId })
             Visit Notes &amp; Comments
           </h2>
           <Badge variant="secondary" className="text-xs" data-testid="visit-notes-count">
-            {notes.length}
+            {visibleNotes.length}
           </Badge>
         </div>
         <p className="text-xs text-gray-500">
-          Caregiver, coordinator &amp; admin notes
+          {isFamilyOrClient
+            ? 'Family-visible care updates'
+            : 'Caregiver, coordinator & admin notes'}
         </p>
       </div>
 
@@ -357,7 +363,7 @@ export const VisitNotesSection: React.FC<VisitNotesSectionProps> = ({ visitId })
         )}
 
         <div className="border-t border-gray-100 pt-4 space-y-3">
-          {!isLoading && !isError && notes.length > 0 && (
+          {!isLoading && !isError && !isFamilyOrClient && visibleNotes.length > 0 && (
             <div className="flex items-center gap-2 flex-wrap">
               <Button
                 type="button"
@@ -367,7 +373,7 @@ export const VisitNotesSection: React.FC<VisitNotesSectionProps> = ({ visitId })
                 data-testid="visit-notes-filter-all"
                 onClick={() => setVisibilityFilter('ALL')}
               >
-                All ({notes.length})
+                All ({visibleNotes.length})
               </Button>
               <Button
                 type="button"
@@ -413,13 +419,13 @@ export const VisitNotesSection: React.FC<VisitNotesSectionProps> = ({ visitId })
             </div>
           )}
 
-          {!isLoading && !isError && notes.length === 0 && (
+          {!isLoading && !isError && visibleNotes.length === 0 && (
             <p className="text-sm text-gray-500 text-center py-6" data-testid="visit-notes-empty">
               No notes have been added to this visit yet.
             </p>
           )}
 
-          {!isLoading && !isError && notes.length > 0 && filteredNotes.length === 0 && (
+          {!isLoading && !isError && visibleNotes.length > 0 && filteredNotes.length === 0 && (
             <p className="text-sm text-gray-500 text-center py-6" data-testid="visit-notes-filtered-empty">
               No notes match the selected visibility filter.
             </p>
@@ -458,7 +464,7 @@ export const VisitNotesSection: React.FC<VisitNotesSectionProps> = ({ visitId })
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${
                             noteVisibility === 'FAMILY_VISIBLE'
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
                           }`}
                         >
                           {noteVisibility === 'FAMILY_VISIBLE' ? (

@@ -419,4 +419,80 @@ describe('VisitNotesSection', () => {
     expect(screen.queryByTestId('visit-note-edit-btn')).not.toBeInTheDocument();
     expect(screen.queryByTestId('visit-note-toggle-visibility')).not.toBeInTheDocument();
   });
+
+  it('filters out INTERNAL notes and hides filter pills for FAMILY role (VIS-04)', () => {
+    mockUsePermissions.mockReturnValue({
+      can: () => false,
+      hasAnyRole: (roles: string[]) => roles.includes('FAMILY'),
+    });
+    mockUseVisitNotes.mockReturnValue({
+      data: [
+        {
+          id: 'note-int',
+          visitId: 'visit-1',
+          noteType: 'CLINICAL',
+          noteText: 'Confidential internal clinical note',
+          visibility: 'INTERNAL',
+          authorName: 'Nurse A',
+          createdAt: '2026-11-22T12:00:00Z',
+        },
+        {
+          id: 'note-fam',
+          visitId: 'visit-1',
+          noteType: 'GENERAL',
+          noteText: 'Shared family summary',
+          visibility: 'FAMILY_VISIBLE',
+          authorName: 'Caregiver B',
+          createdAt: '2026-11-22T12:05:00Z',
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      refetch: mockRefetch,
+    });
+
+    render(<VisitNotesSection visitId="visit-1" />);
+    expect(screen.getByTestId('visit-notes-count')).toHaveTextContent('1');
+    expect(screen.getByText('Shared family summary')).toBeInTheDocument();
+    expect(screen.queryByText('Confidential internal clinical note')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('visit-notes-filter-all')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('visit-notes-filter-internal')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('visit-notes-filter-family')).not.toBeInTheDocument();
+  });
+
+  it('renders distinct amber vs emerald color badges for Internal Only and Family-Visible notes (VIS-07)', () => {
+    mockUseVisitNotes.mockReturnValue({
+      data: [
+        {
+          id: 'note-int',
+          visitId: 'visit-1',
+          noteType: 'CLINICAL',
+          noteText: 'Internal handoff note',
+          visibility: 'INTERNAL',
+          authorName: 'Nurse A',
+          createdAt: '2026-11-22T12:00:00Z',
+        },
+        {
+          id: 'note-fam',
+          visitId: 'visit-1',
+          noteType: 'GENERAL',
+          noteText: 'Family update note',
+          visibility: 'FAMILY_VISIBLE',
+          authorName: 'Caregiver B',
+          createdAt: '2026-11-22T12:05:00Z',
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      refetch: mockRefetch,
+    });
+
+    render(<VisitNotesSection visitId="visit-1" />);
+    const badges = screen.getAllByTestId('visit-note-visibility-badge');
+    expect(badges).toHaveLength(2);
+    expect(badges[0]).toHaveTextContent('Internal Only');
+    expect(badges[0].className).toContain('bg-amber-50');
+    expect(badges[1]).toHaveTextContent('Family-Visible');
+    expect(badges[1].className).toContain('bg-emerald-50');
+  });
 });
