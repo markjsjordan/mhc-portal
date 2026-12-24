@@ -22,10 +22,10 @@ export const ROLE_DASHBOARDS: Record<Role, string> = {
   HR: '/caregivers',
   AUDITOR: '/quality-assurance',
   READ_ONLY: '/analytics/reports',
-  NURSE: '/clients',
-  CLINICAL: '/clients',
-  NURSE_RN: '/clients',
-  NURSE_LPN: '/clients',
+  NURSE: '/nurse/dashboard',
+  CLINICAL: '/nurse/dashboard',
+  NURSE_RN: '/nurse/dashboard',
+  NURSE_LPN: '/nurse/dashboard',
 };
 
 /**

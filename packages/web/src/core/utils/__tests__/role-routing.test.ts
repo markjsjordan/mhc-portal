@@ -68,19 +68,19 @@ describe('role-routing utilities', () => {
       expect(result).toBe('/caregiver/dashboard');
     });
 
-    it('should return clients dashboard for NURSE', () => {
+    it('should return nurse dashboard for NURSE', () => {
       const result = getDashboardRoute(['NURSE']);
-      expect(result).toBe('/clients');
+      expect(result).toBe('/nurse/dashboard');
     });
 
-    it('should return clients dashboard for NURSE_RN', () => {
+    it('should return nurse dashboard for NURSE_RN', () => {
       const result = getDashboardRoute(['NURSE_RN']);
-      expect(result).toBe('/clients');
+      expect(result).toBe('/nurse/dashboard');
     });
 
-    it('should return clients dashboard for NURSE_LPN', () => {
+    it('should return nurse dashboard for NURSE_LPN', () => {
       const result = getDashboardRoute(['NURSE_LPN']);
-      expect(result).toBe('/clients');
+      expect(result).toBe('/nurse/dashboard');
     });
 
     it('should return billing dashboard for BILLING', () => {
@@ -110,7 +110,7 @@ describe('role-routing utilities', () => {
 
     it('should prioritize nurse over caregiver', () => {
       const result = getDashboardRoute(['CAREGIVER', 'NURSE']);
-      expect(result).toBe('/clients');
+      expect(result).toBe('/nurse/dashboard');
     });
 
     it('should return root path for empty roles array', () => {
