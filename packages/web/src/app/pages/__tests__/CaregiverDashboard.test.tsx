@@ -117,6 +117,8 @@ describe('CaregiverDashboard', () => {
     expect(screen.getByTestId('caregiver-status-sync-indicator')).toBeInTheDocument();
     expect(screen.getByTestId('next-shift-hero-card')).toBeInTheDocument();
     expect(screen.getByTestId('compact-weekly-overview')).toBeInTheDocument();
+    expect(screen.getByTestId('caregiver-reminders-strip')).toBeInTheDocument();
+    expect(screen.getByText(/1 completed visit — confirm visit notes/i)).toBeInTheDocument();
     expect(screen.getByTestId('coming-up-this-week')).toBeInTheDocument();
     expect(screen.getByTestId('caregiver-quick-actions')).toBeInTheDocument();
 
