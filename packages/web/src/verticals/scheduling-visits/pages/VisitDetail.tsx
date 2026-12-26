@@ -93,7 +93,7 @@ function getSafetyFlags(visit: unknown): string[] {
 function isRnSignedOff(visit: unknown): boolean {
   if (!visit || typeof visit !== 'object') return false;
   const ext = visit as VisitOptionalExtensions;
-  return Boolean(ext.rnSignedOff || ext.rnSignedOffAt);
+  return Boolean(ext.rnSignedOff ?? ext.rnSignedOffAt);
 }
 
 function buildDirectionsUrl(address: {
@@ -692,7 +692,7 @@ export const VisitDetail: React.FC = () => {
         </div>
 
         {/* Internal Clock-In / Clock-Out Timestamps (Hidden for Family / Client roles) */}
-        {!isFamilyRole && (visit.actualStartTime || visit.actualEndTime) && (
+        {!isFamilyRole && (visit.actualStartTime ?? visit.actualEndTime) && (
           <div
             className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 pt-4 border-t border-gray-100"
             data-testid="visit-actual-times"
@@ -703,7 +703,11 @@ export const VisitDetail: React.FC = () => {
                 <div>
                   <p className="text-xs text-gray-500 font-medium">Actual Clock-In</p>
                   <p className="text-sm font-semibold text-gray-900" data-testid="visit-actual-start-time">
-                    {formatTime12Hour(visit.actualStartTime)}
+                    {formatTime12Hour(
+                      visit.actualStartTime instanceof Date
+                        ? visit.actualStartTime.toISOString()
+                        : visit.actualStartTime
+                    )}
                   </p>
                 </div>
               </div>
@@ -714,7 +718,11 @@ export const VisitDetail: React.FC = () => {
                 <div>
                   <p className="text-xs text-gray-500 font-medium">Actual Clock-Out</p>
                   <p className="text-sm font-semibold text-gray-900" data-testid="visit-actual-end-time">
-                    {formatTime12Hour(visit.actualEndTime)}
+                    {formatTime12Hour(
+                      visit.actualEndTime instanceof Date
+                        ? visit.actualEndTime.toISOString()
+                        : visit.actualEndTime
+                    )}
                   </p>
                 </div>
               </div>

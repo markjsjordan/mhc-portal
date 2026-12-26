@@ -139,11 +139,10 @@ function normalizeMatch(raw: RawCaregiverMatch): CaregiverSuggestion {
     availableHoursThisWeek,
     estimatedTravelMinutes: raw.estimatedTravelMinutes,
     matchScores: Array.isArray(raw.matchScores) ? raw.matchScores : [],
-    strengths: Array.isArray(raw.strengths)
-      ? raw.strengths
-      : Array.isArray(raw.reasoning)
-        ? raw.reasoning
-        : [],
+    strengths: (() => {
+      if (Array.isArray(raw.strengths)) return raw.strengths;
+      return Array.isArray(raw.reasoning) ? raw.reasoning : [];
+    })(),
     considerations: Array.isArray(raw.considerations) ? raw.considerations : [],
     conflicts: Array.isArray(raw.conflicts) ? raw.conflicts : [],
   };
@@ -158,8 +157,8 @@ function parsePreferredSchedule(
   if (Number.isNaN(parsedDate.getTime())) return undefined;
   const dayOfWeek = parsedDate.getDay();
 
-  const rangeMatch = visitTime.match(/(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/);
-  if (rangeMatch && rangeMatch[1] && rangeMatch[2]) {
+  const rangeMatch = /(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/.exec(visitTime);
+  if (rangeMatch?.[1] && rangeMatch[2]) {
     return [
       {
         dayOfWeek,
@@ -169,8 +168,8 @@ function parsePreferredSchedule(
     ];
   }
 
-  const singleMatch = visitTime.match(/(\d{1,2}:\d{2})/);
-  if (singleMatch && singleMatch[1]) {
+  const singleMatch = /(\d{1,2}:\d{2})/.exec(visitTime);
+  if (singleMatch?.[1]) {
     const start = singleMatch[1].padStart(5, '0');
     const [h, m] = start.split(':').map(Number);
     if (h !== undefined && m !== undefined) {
@@ -218,7 +217,7 @@ export function AICaregiverSuggestions({
         '/api/visits/caregiver-matching',
         {
           visitId,
-          clientId: clientId || visitId,
+          clientId: clientId ?? visitId,
           serviceType,
           requiredCertifications: requiredSkills,
           preferredSchedule,
@@ -226,10 +225,10 @@ export function AICaregiverSuggestions({
       );
 
       const rawList =
-        response?.data?.matchedCaregivers ??
-        response?.data?.suggestions ??
-        response?.matchedCaregivers ??
-        response?.suggestions ??
+        response.data?.matchedCaregivers ??
+        response.data?.suggestions ??
+        response.matchedCaregivers ??
+        response.suggestions ??
         [];
 
       setSuggestions(rawList.map(normalizeMatch));

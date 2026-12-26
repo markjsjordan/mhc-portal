@@ -1434,12 +1434,13 @@ export const CaregiverDashboard: React.FC = () => {
             <ul className="divide-y divide-gray-200">
               {upcomingVisits.map((visit) => (
                 <li key={visit.id}>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
                     onClick={() => {
                       Promise.resolve(navigate(`/visits/${visit.id}`)).catch(() => {});
                     }}
-                    className="w-full flex items-center justify-between gap-3 py-3 text-left hover:bg-gray-50 rounded-md px-2 -mx-2 transition-colors"
+                    className="w-full h-auto flex items-center justify-between gap-3 py-3 text-left hover:bg-gray-50 rounded-md px-2 -mx-2 transition-colors font-normal"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -1455,7 +1456,7 @@ export const CaregiverDashboard: React.FC = () => {
                       </p>
                     </div>
                     <ChevronRight className="h-4 w-4 text-gray-400 flex-shrink-0" />
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
