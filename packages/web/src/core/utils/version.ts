@@ -24,7 +24,7 @@ export function formatAppVersion(rawVersion?: string): string {
  */
 export function getAppVersion(): string {
   const raw =
-    typeof import.meta !== 'undefined' && import.meta.env
+    typeof import.meta !== 'undefined'
       ? import.meta.env.VITE_APP_VERSION
       : undefined;
   return formatAppVersion(raw);
@@ -36,7 +36,7 @@ export function getAppVersion(): string {
 export function getForceUpdateUrl(origin?: string): string {
   const resolvedOrigin =
     origin ??
-    (typeof window !== 'undefined' && window.location?.origin
+    (typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
       : DEFAULT_ORIGIN);
   return `${resolvedOrigin.replace(/\/+$/, '')}/force-update`;

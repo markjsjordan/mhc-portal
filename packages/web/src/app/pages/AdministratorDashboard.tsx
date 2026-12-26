@@ -434,8 +434,7 @@ export const AdministratorDashboard: React.FC = () => {
     .filter((alert) => {
       if (triageFilter === 'critical') return alert.severity === 'critical';
       if (triageFilter === 'warning') return alert.severity === 'warning';
-      if (triageFilter === 'unassigned') return false;
-      return true;
+      return triageFilter !== 'unassigned';
     })
     .slice(0, 4);
 
@@ -557,14 +556,15 @@ export const AdministratorDashboard: React.FC = () => {
               {triageFilters.map((filter) => {
                 const isActive = triageFilter === filter.key;
                 return (
-                  <button
+                  <Button
                     key={filter.key}
                     type="button"
+                    variant="ghost"
                     aria-pressed={isActive}
                     onClick={() => setTriageFilter(filter.key)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                    className={`h-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
                       isActive
-                        ? 'bg-gray-900 text-white border-gray-900'
+                        ? 'bg-gray-900 text-white border-gray-900 hover:bg-gray-900 hover:text-white'
                         : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
                     }`}
                   >
@@ -576,7 +576,7 @@ export const AdministratorDashboard: React.FC = () => {
                     >
                       {filter.count}
                     </span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -634,7 +634,11 @@ export const AdministratorDashboard: React.FC = () => {
             label: 'Weekly Shift Coverage',
             detail: `${assignedVisits} of ${statusTotal} visits assigned`,
             percent: assignmentPct,
-            color: assignmentPct >= 90 ? 'bg-green-500' : assignmentPct >= 70 ? 'bg-blue-500' : 'bg-amber-500',
+            color: (() => {
+              if (assignmentPct >= 90) return 'bg-green-500';
+              if (assignmentPct >= 70) return 'bg-blue-500';
+              return 'bg-amber-500';
+            })(),
           },
         ];
 
@@ -799,7 +803,7 @@ export const AdministratorDashboard: React.FC = () => {
                   <h4 className="font-semibold text-gray-900">
                     {unassignedVisitsCount === 0
                       ? 'No unassigned visits this week'
-                      : `${unassignedVisitsCount} unassigned visit${unassignedVisitsCount === 1 ? '' : 's'} this week`}
+                      : `${unassignedVisitsCount} ${unassignedVisitsCount === 1 ? 'unassigned visit' : 'unassigned visits'} this week`}
                   </h4>
                   <p className="text-sm text-gray-600 mt-0.5">
                     {unassignedVisitsCount === 0

@@ -124,6 +124,7 @@ const navItems: NavItem[] = [
     icon: <MessageCircle className="h-5 w-5" />,
     permission: 'messages:view',
     section: 'messages',
+    devOnly: true,
   },
   {
     label: 'Incidents',
@@ -131,6 +132,7 @@ const navItems: NavItem[] = [
     icon: <AlertTriangle className="h-5 w-5" />,
     permission: 'incidents:read',
     section: 'incidents',
+    devOnly: true,
   },
   {
     label: 'Quality Assurance',
