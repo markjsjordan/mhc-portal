@@ -83,7 +83,7 @@ export const formatTime12Hour = (
   if (!trimmed) return fallback;
 
   // Already in 12-hour format (e.g. "9:00 AM" or "09:00:00 pm")
-  const twelveHourMatch = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i.exec(trimmed);
+  const twelveHourMatch = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)$/i.exec(trimmed);
   if (twelveHourMatch) {
     const hour = Number(twelveHourMatch[1]);
     const minute = twelveHourMatch[2];

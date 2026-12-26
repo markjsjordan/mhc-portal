@@ -329,19 +329,20 @@ export function CoordinatorDashboard({
                   {ALERT_FILTER_OPTIONS.map((option) => {
                     const isActive = alertFilter === option.value;
                     return (
-                      <button
+                      <Button
                         key={option.value}
                         type="button"
+                        variant="ghost"
                         onClick={() => setAlertFilter(option.value)}
                         aria-pressed={isActive}
-                        className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors border ${
+                        className={`h-auto px-2.5 py-1 rounded-full text-xs font-medium transition-colors border ${
                           isActive
-                            ? 'bg-gray-900 text-white border-gray-900'
+                            ? 'bg-gray-900 text-white border-gray-900 hover:bg-gray-900 hover:text-white'
                             : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
                         }`}
                       >
                         {option.label}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -507,10 +508,11 @@ export function CoordinatorDashboard({
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => safeNavigate('/clients/new')}
-                  className="flex items-center gap-3 rounded-lg border border-gray-200 p-3.5 text-left hover:bg-gray-50 hover:border-gray-300 transition-colors"
+                  className="h-auto justify-start flex items-center gap-3 rounded-lg border border-gray-200 p-3.5 text-left hover:bg-gray-50 hover:border-gray-300 transition-colors font-normal"
                 >
                   <div className="rounded-md bg-primary-50 p-2 text-primary-600">
                     <UserPlus className="h-5 w-5" />
@@ -519,12 +521,13 @@ export function CoordinatorDashboard({
                     <p className="text-sm font-medium text-gray-900">Add New Client</p>
                     <p className="text-xs text-gray-500 truncate">Start intake form</p>
                   </div>
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => safeNavigate('/clients')}
-                  className="flex items-center gap-3 rounded-lg border border-gray-200 p-3.5 text-left hover:bg-gray-50 hover:border-gray-300 transition-colors"
+                  className="h-auto justify-start flex items-center gap-3 rounded-lg border border-gray-200 p-3.5 text-left hover:bg-gray-50 hover:border-gray-300 transition-colors font-normal"
                 >
                   <div className="rounded-md bg-blue-50 p-2 text-blue-600">
                     <Users className="h-5 w-5" />
@@ -533,12 +536,13 @@ export function CoordinatorDashboard({
                     <p className="text-sm font-medium text-gray-900">Client Directory</p>
                     <p className="text-xs text-gray-500 truncate">Browse active caseload</p>
                   </div>
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => safeNavigate('/schedule')}
-                  className="flex items-center gap-3 rounded-lg border border-gray-200 p-3.5 text-left hover:bg-gray-50 hover:border-gray-300 transition-colors"
+                  className="h-auto justify-start flex items-center gap-3 rounded-lg border border-gray-200 p-3.5 text-left hover:bg-gray-50 hover:border-gray-300 transition-colors font-normal"
                 >
                   <div className="rounded-md bg-purple-50 p-2 text-purple-600">
                     <CalendarPlus className="h-5 w-5" />
@@ -547,12 +551,13 @@ export function CoordinatorDashboard({
                     <p className="text-sm font-medium text-gray-900">Schedule Visits</p>
                     <p className="text-xs text-gray-500 truncate">Open calendar view</p>
                   </div>
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => safeNavigate('/care-plans')}
-                  className="flex items-center gap-3 rounded-lg border border-gray-200 p-3.5 text-left hover:bg-gray-50 hover:border-gray-300 transition-colors"
+                  className="h-auto justify-start flex items-center gap-3 rounded-lg border border-gray-200 p-3.5 text-left hover:bg-gray-50 hover:border-gray-300 transition-colors font-normal"
                 >
                   <div className="rounded-md bg-green-50 p-2 text-green-600">
                     <ClipboardList className="h-5 w-5" />
@@ -561,7 +566,7 @@ export function CoordinatorDashboard({
                     <p className="text-sm font-medium text-gray-900">Care Plans</p>
                     <p className="text-xs text-gray-500 truncate">Review &amp; update plans</p>
                   </div>
-                </button>
+                </Button>
               </div>
             </CardContent>
           </Card>

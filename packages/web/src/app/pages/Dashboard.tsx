@@ -44,7 +44,7 @@ export const Dashboard: React.FC = () => {
 
   // Show empty state strictly when organization has no data
   const showOnboarding =
-    demoStats !== null && demoStats !== undefined
+    demoStats !== null
       ? demoStats.clients === 0 &&
         demoStats.caregivers === 0 &&
         demoStats.visits === 0

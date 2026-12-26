@@ -22,7 +22,7 @@ export const VISIT_TYPE_ELIGIBLE_ROLES: Record<string, readonly EligibleStaffRol
  * Returns null if the role cannot be classified.
  */
 export function normalizeStaffRole(rawRole?: string | null): EligibleStaffRole | null {
-  if (!rawRole) return null;
+  if (rawRole === undefined || rawRole === null || rawRole.trim() === '') return null;
   const cleaned = rawRole.trim().toUpperCase().replace(/[\s-]+/g, '_');
 
   if (
@@ -69,13 +69,13 @@ export function isRoleEligibleForVisitType(
   visitType?: string | null,
   rawRole?: string | null
 ): boolean {
-  if (!visitType) return true;
+  if (visitType === undefined || visitType === null || visitType.trim() === '') return true;
   const key = visitType.trim().toUpperCase();
   const allowedRoles = VISIT_TYPE_ELIGIBLE_ROLES[key];
-  if (!allowedRoles) return true;
+  if (allowedRoles === undefined) return true;
 
   const normalizedRole = normalizeStaffRole(rawRole);
-  if (!normalizedRole) return false;
+  if (normalizedRole === null) return false;
 
   return allowedRoles.includes(normalizedRole);
 }
@@ -90,10 +90,13 @@ export function getRoleIneligibilityMessage(
   const key = visitType.trim().toUpperCase();
   const allowedRoles = VISIT_TYPE_ELIGIBLE_ROLES[key] ?? [];
   const formattedAllowed = allowedRoles
-    .map((r) =>
-      r === 'CARE_MANAGER' ? 'Care Manager' : r === 'NURSE' ? 'Nurse' : 'Caregiver'
-    )
+    .map((r) => {
+      if (r === 'CARE_MANAGER') return 'Care Manager';
+      if (r === 'NURSE') return 'Nurse';
+      return 'Caregiver';
+    })
     .join(', ');
-  const roleLabel = rawRole?.trim() || 'Unknown role';
+  const trimmedRole = rawRole?.trim() ?? '';
+  const roleLabel = trimmedRole === '' ? 'Unknown role' : trimmedRole;
   return `Role "${roleLabel}" is not eligible for ${key} visits. Allowed roles: ${formattedAllowed}.`;
 }

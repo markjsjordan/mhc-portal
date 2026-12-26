@@ -104,7 +104,7 @@ export interface GeneratedClientAddress {
  */
 export function generateSyntheticMiAddress(index: number): GeneratedClientAddress {
   const location = MICHIGAN_LOCATIONS[index % MICHIGAN_LOCATIONS.length];
-  if (!location) {
+  if (location === undefined) {
     throw new Error('MICHIGAN_LOCATIONS must not be empty');
   }
   const streetNumber = 100 + ((index * 37) % 1800);

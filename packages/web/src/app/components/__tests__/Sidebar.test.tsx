@@ -283,9 +283,10 @@ describe('Sidebar component', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText('Care Plans')).toBeInTheDocument();
-    expect(screen.getByLabelText('In development — not live')).toBeInTheDocument();
-    expect(screen.getByText('Not Live')).toBeInTheDocument();
+    const carePlansLink = screen.getByRole('link', { name: /care plans/i });
+    expect(carePlansLink).toHaveAttribute('href', '/care-plans');
+    expect(carePlansLink).toHaveTextContent('Not Live');
+    expect(screen.getAllByLabelText('In development — not live')).toHaveLength(3);
   });
 
   it('hides Messages and Incidents for non-SUPER_ADMIN roles', () => {
@@ -309,7 +310,7 @@ describe('Sidebar component', () => {
     }
   });
 
-  it('shows Messages and Incidents for SUPER_ADMIN', () => {
+  it('shows Messages and Incidents with Not Live badge for SUPER_ADMIN', () => {
     mockUserState.user = {
       id: 'usr_super',
       name: 'Super Admin',
@@ -323,7 +324,11 @@ describe('Sidebar component', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByRole('link', { name: /messages/i })).toHaveAttribute('href', '/messages');
-    expect(screen.getByRole('link', { name: /incidents/i })).toHaveAttribute('href', '/incidents');
+    const messagesLink = screen.getByRole('link', { name: /messages/i });
+    const incidentsLink = screen.getByRole('link', { name: /incidents/i });
+    expect(messagesLink).toHaveAttribute('href', '/messages');
+    expect(messagesLink).toHaveTextContent('Not Live');
+    expect(incidentsLink).toHaveAttribute('href', '/incidents');
+    expect(incidentsLink).toHaveTextContent('Not Live');
   });
 });
