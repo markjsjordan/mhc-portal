@@ -25,6 +25,8 @@ const mockAuthService = {
   authenticateWithPassword: vi.fn(),
   refreshToken: vi.fn(),
   logout: vi.fn(),
+  getUserByIdForImpersonation: vi.fn(),
+  getMergedPermissions: vi.fn(() => ['visits:view']),
 };
 
 const mockAuthMiddleware = {
@@ -49,7 +51,7 @@ const mockAuthMiddleware = {
 
 // Mock the core module
 vi.mock('@folkcare/core', async () => {
-  const actual = await vi.importActual('@folkcare/core');
+  const actual = await vi.importActual<typeof import('@folkcare/core')>('@folkcare/core');
   return {
     ...actual,
     AuthService: vi.fn(function() {
@@ -61,6 +63,18 @@ vi.mock('@folkcare/core', async () => {
         requireRole: vi.fn(() => (_req: unknown, _res: unknown, next: () => void) => next()),
       };
     }),
+    AuditService: vi.fn(function() {
+      return {
+        logImpersonationEvent: vi.fn(() => Promise.resolve()),
+      };
+    }),
+    JWTUtils: {
+      ...actual.JWTUtils,
+      generateImpersonationToken: vi.fn(() => ({
+        accessToken: 'impersonation-jwt-token',
+        expiresIn: 3600,
+      })),
+    },
   };
 });
 
@@ -577,6 +591,120 @@ describe('Authentication Routes', () => {
       const response = await request(app).get('/api/auth/me');
 
       expect(response.status).toBe(401);
+    });
+  });
+
+  describe('POST /api/auth/impersonate/start', () => {
+    const adminUser = {
+      userId: 'admin-user-id',
+      email: 'admin@example.com',
+      organizationId: 'org-1',
+      roles: ['ORG_ADMIN'],
+      permissions: ['*'],
+      tokenVersion: 1,
+    };
+
+    const targetCaregiverUser = {
+      id: 'user-linked-id',
+      email: 'caregiver@example.com',
+      first_name: 'Jane',
+      last_name: 'Doe',
+      organization_id: 'org-1',
+      branch_ids: ['branch-1'],
+      roles: ['CAREGIVER'],
+      permissions: ['visits:view'],
+      token_version: 1,
+    };
+
+    beforeEach(() => {
+      mockAuthMiddleware.requireAuth.mockImplementation((req, res, next) => {
+        if (req.headers.authorization) {
+          req.user = adminUser;
+          next();
+        } else {
+          res.status(401).json({ error: 'Not authenticated' });
+        }
+      });
+    });
+
+    it('should resolve caregiver record ID to linked user_id and start impersonation', async () => {
+      mockAuthService.getUserByIdForImpersonation
+        .mockResolvedValueOnce(null) // Direct users.id lookup misses (caregiver record ID passed)
+        .mockResolvedValueOnce(targetCaregiverUser); // Second lookup with linked user_id succeeds
+
+      vi.mocked(mockDb.query)
+        // Fallback caregivers.id -> user_id lookup
+        .mockResolvedValueOnce({
+          rows: [{ user_id: 'user-linked-id' }],
+          command: 'SELECT',
+          rowCount: 1,
+          oid: 0,
+          fields: [],
+        })
+        // resolvePortalLinks: caregivers query
+        .mockResolvedValueOnce({
+          rows: [{ id: 'cg-record-id' }],
+          command: 'SELECT',
+          rowCount: 1,
+          oid: 0,
+          fields: [],
+        })
+        // resolvePortalLinks: family_members query
+        .mockResolvedValueOnce({
+          rows: [],
+          command: 'SELECT',
+          rowCount: 0,
+          oid: 0,
+          fields: [],
+        })
+        // resolvePortalLinks: clients query
+        .mockResolvedValueOnce({
+          rows: [],
+          command: 'SELECT',
+          rowCount: 0,
+          oid: 0,
+          fields: [],
+        });
+
+      const response = await request(app)
+        .post('/api/auth/impersonate/start')
+        .set('Authorization', 'Bearer admin-token')
+        .send({ caregiverId: 'cg-record-id' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.success).toBe(true);
+      expect(response.body.data.accessToken).toBe('impersonation-jwt-token');
+      expect(response.body.data.caregiver).toEqual({
+        id: 'user-linked-id',
+        email: 'caregiver@example.com',
+        name: 'Jane Doe',
+      });
+      expect(mockAuthService.getUserByIdForImpersonation).toHaveBeenNthCalledWith(1, 'cg-record-id');
+      expect(mockAuthService.getUserByIdForImpersonation).toHaveBeenNthCalledWith(2, 'user-linked-id');
+    });
+
+    it('should return 404 when caregiver has no linked user account', async () => {
+      mockAuthService.getUserByIdForImpersonation.mockResolvedValueOnce(null);
+
+      vi.mocked(mockDb.query).mockResolvedValueOnce({
+        rows: [{ user_id: null }],
+        command: 'SELECT',
+        rowCount: 1,
+        oid: 0,
+        fields: [],
+      });
+
+      const response = await request(app)
+        .post('/api/auth/impersonate/start')
+        .set('Authorization', 'Bearer admin-token')
+        .send({ caregiverId: 'cg-no-user-id' });
+
+      expect(response.status).toBe(404);
+      expect(response.body).toEqual({
+        success: false,
+        error: 'Target caregiver user not found',
+        code: 'USER_NOT_FOUND',
+      });
     });
   });
 });
