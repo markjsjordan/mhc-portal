@@ -211,3 +211,79 @@ describe('ClientDetail inactive client upcoming visits warning (wdvf3aewy2 / CLI
     expect(screen.queryByTestId('inactive-upcoming-visits-warning')).not.toBeInTheDocument();
   });
 });
+
+describe('ClientDetail full-width RN layout redesign (wdvf3af0bc)', () => {
+  beforeEach(() => {
+    mockClient = {
+      ...baseClient,
+      primaryPhone: { number: '5125550199', type: 'MOBILE', canReceiveSMS: true },
+      assessmentData: {
+        adls: { bathing: 'assistance', dressing: 'independent' },
+        iadls: { mealPrep: 'dependent' },
+        mobility: 'walker',
+        codeStatus: 'dnr',
+        conditions: ['Fall Risk'],
+      },
+      authorizationInfo: {
+        number: 'AUTH-9988',
+        approvedHours: 20,
+        validFrom: '2026-01-01',
+        validTo: '2026-12-31',
+      },
+      consents: {
+        careAgreement: true,
+        hipaa: true,
+        financialResponsibility: false,
+        evv: false,
+      },
+    };
+    mockVisitHistoryItems = [
+      makeVisit({ id: 'v-u1', scheduledDate: '2099-01-15', status: 'UNASSIGNED', scheduledDuration: 120 }),
+    ];
+    mockGetClientVisitHistory.mockReset();
+    mockGetClientVisitHistory.mockImplementation(async () => ({
+      items: mockVisitHistoryItems,
+      total: mockVisitHistoryItems.length,
+      page: 1,
+      limit: 50,
+      totalPages: 1,
+    }));
+  });
+
+  it('removes the Timeline card and dead View full visit history button', () => {
+    renderPage();
+    expect(screen.queryByTestId('mock-timeline')).not.toBeInTheDocument();
+    expect(screen.queryByText(/View Full Visit History/i)).not.toBeInTheDocument();
+  });
+
+  it('renders sticky horizontal Quick Actions bar with all 6 RN actions', () => {
+    renderPage();
+    const bar = screen.getByTestId('sticky-quick-actions-bar');
+    expect(bar).toBeInTheDocument();
+    expect(bar).toHaveClass('sticky');
+    expect(bar).toHaveTextContent(/Medications/i);
+    expect(bar).toHaveTextContent(/Report Incident/i);
+    expect(bar).toHaveTextContent(/Schedule Visit/i);
+    expect(bar).toHaveTextContent(/Assign Caregiver/i);
+    expect(bar).toHaveTextContent(/Call Client/i);
+    expect(bar).toHaveTextContent(/Add Clinical Note/i);
+  });
+
+  it('renders clinical header alert badges, 3-column upper cards, assessment pills, and compliance strip', async () => {
+    renderPage();
+    const banner = screen.getByTestId('clinical-header-banner');
+    expect(banner).toHaveTextContent(/CL-001/);
+    expect(banner).toHaveTextContent(/EVV Consent Unsigned/i);
+    expect(banner).toHaveTextContent(/Fall Risk/i);
+    expect(banner).toHaveTextContent(/DNR/i);
+    await waitFor(() => {
+      expect(banner).toHaveTextContent(/1 Unassigned Visit/i);
+    });
+    expect(screen.getByTestId('demographics-care-team-card')).toBeInTheDocument();
+    expect(screen.getByTestId('clinical-alerts-card')).toBeInTheDocument();
+    expect(screen.getByTestId('authorization-utilization-card')).toBeInTheDocument();
+    expect(screen.getByTestId('care-assessment-card')).toBeInTheDocument();
+    expect(screen.getByTestId('compliance-access-strip')).toBeInTheDocument();
+  });
+});
+
