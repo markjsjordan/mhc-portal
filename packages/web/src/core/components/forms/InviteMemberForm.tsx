@@ -82,8 +82,8 @@ export function InviteMemberForm({
     try {
       await onSubmit({
         email: formData.email!,
-        firstName: formData.firstName ?? undefined,
-        lastName: formData.lastName ?? undefined,
+        firstName: formData.firstName,
+        lastName: formData.lastName,
         roles: formData.roles!,
         expiresInDays: formData.expiresInDays,
       });

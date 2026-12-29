@@ -103,7 +103,7 @@ export const VISIT_TYPES: Record<VisitType, VisitTypeConfig> = {
 };
 
 export const getVisitTypeConfig = (type: VisitType | string): VisitTypeConfig => {
-  const normalized = (type || '').toUpperCase();
+  const normalized = (type).toUpperCase();
   return (VISIT_TYPES as Record<string, VisitTypeConfig>)[normalized] ?? VISIT_TYPES.HOME_CARE;
 };
 

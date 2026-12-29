@@ -109,7 +109,7 @@ export const EmergencyContactsCard: React.FC<{ client: Client }> = ({ client }) 
     ...(f.notes.trim() ? { notes: f.notes.trim() } : {}),
   });
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     const problem = validateForm(form);
     if (problem) {

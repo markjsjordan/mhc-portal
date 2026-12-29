@@ -126,7 +126,7 @@ const VisitTypeIconRenderer: React.FC<{ serviceTypeName: string; className?: str
   serviceTypeName,
   className,
 }) => {
-  const name = (serviceTypeName || '').toLowerCase();
+  const name = (serviceTypeName).toLowerCase();
   if (name.includes('home') || name.includes('personal')) return <Home className={className} />;
   if (name.includes('phone') || name.includes('call')) return <Phone className={className} />;
   if (name.includes('clinic') || name.includes('office')) return <Building2 className={className} />;
@@ -246,7 +246,7 @@ const mapVisitsToEvents = (
     const end = new Date(scheduledDate);
     end.setHours(endHour ?? 0, endMinute ?? 0, 0, 0);
 
-    const statusStr = (visit.status as string) || '';
+    const statusStr = (visit.status as string);
 
     let color = '#3B82F6';
     if (isVisitUnassigned(visit)) {
@@ -573,7 +573,7 @@ const updateFilterSearchParams = (
 
 const getEventStyle = (event: CalendarEvent) => {
   const visit = event.resource;
-  const statusStr = (visit.status as string) || '';
+  const statusStr = (visit.status as string);
 
   if (isVisitUnassigned(visit)) {
     return {

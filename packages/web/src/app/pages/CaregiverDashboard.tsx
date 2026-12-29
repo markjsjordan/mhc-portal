@@ -1312,9 +1312,10 @@ export const CaregiverDashboard: React.FC = () => {
                   <h2 className="text-sm font-semibold text-gray-900">Your Reminders</h2>
                 </div>
                 <span className="text-xs text-gray-500">
-                  {reminderItems.length === 0
-                    ? 'All caught up'
-                    : `${reminderItems.length} item${reminderItems.length === 1 ? '' : 's'}`}
+                  {(() => {
+                    if (reminderItems.length === 0) return 'All caught up';
+                    return `${reminderItems.length} item${reminderItems.length === 1 ? '' : 's'}`;
+                  })()}
                 </span>
               </div>
               {reminderItems.length > 0 ? (

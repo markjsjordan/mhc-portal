@@ -662,9 +662,9 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
               .map((a) => ({
                 ...(a.id ? { id: a.id } : {}),
                 allergen: a.allergen.trim(),
-                type: a.type ?? 'OTHER',
-                reaction: (a.reaction ?? '').trim(),
-                severity: a.severity ?? 'MODERATE',
+                type: a.type,
+                reaction: a.reaction.trim(),
+                severity: a.severity,
                 ...(a.notes?.trim() ? { notes: a.notes.trim() } : {}),
               }));
         const filteredDiagnoses = (intakeData.medicalDiagnoses ?? [])
@@ -675,6 +675,12 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
             ...(d.isPrimary !== undefined ? { isPrimary: d.isPrimary } : {}),
             ...(d.notes?.trim() ? { notes: d.notes.trim() } : {}),
           }));
+        let resolvedAllergies = intakeData.allergies;
+        if (isNkda) {
+          resolvedAllergies = [];
+        } else if (filteredAllergies.length > 0) {
+          resolvedAllergies = filteredAllergies.map((a) => a.allergen);
+        }
         return {
           allergies: filteredAllergies,
           noKnownAllergies: isNkda,
@@ -686,11 +692,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
             conditions: intakeData.conditions,
             medicalDiagnoses: filteredDiagnoses.length > 0 ? filteredDiagnoses : undefined,
             medications: intakeData.medications,
-            allergies: isNkda
-              ? []
-              : filteredAllergies.length > 0
-                ? filteredAllergies.map((a) => a.allergen)
-                : intakeData.allergies,
+            allergies: resolvedAllergies,
             noKnownAllergies: isNkda,
             dietaryNeeds: intakeData.dietaryNeeds,
             codeStatus: intakeData.codeStatus ? (intakeData.codeStatus as CodeStatus) : undefined,
@@ -817,8 +819,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
           organizationId: user.organizationId,
           branchId:
             (activeBranchId && activeBranchId.trim() !== '' ? activeBranchId : undefined) ??
-            (user.branchIds?.[0] && user.branchIds[0].trim() !== '' ? user.branchIds[0] : undefined) ??
-            undefined,
+            (user.branchIds?.[0] && user.branchIds[0].trim() !== '' ? user.branchIds[0] : undefined),
           firstName: intakeData.firstName.trim(),
           lastName: intakeData.lastName.trim(),
           dateOfBirth: intakeData.dateOfBirth,
@@ -1059,7 +1060,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                     State <span className="text-destructive">*</span>
                   </Label>
                   <Select
-                    value={intakeData.address?.state ?? undefined}
+                    value={intakeData.address?.state}
                     onValueChange={(val) => updateNestedData('address', 'state', val)}
                   >
                     <SelectTrigger id="address-state" aria-required="true" className="w-full min-h-[44px]">
@@ -1179,7 +1180,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                 <div className="flex-1 min-w-0 flex flex-col">
                   <Label htmlFor="insurance-type" className="block text-sm font-medium text-gray-700 mb-1.5">Insurance Type</Label>
                   <Select
-                    value={intakeData.insurance?.type ?? undefined}
+                    value={intakeData.insurance?.type}
                     onValueChange={(val) => updateNestedData('insurance', 'type', val)}
                   >
                     <SelectTrigger id="insurance-type" className="w-full min-h-[44px]">
@@ -1315,7 +1316,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                     {adl.charAt(0).toUpperCase() + adl.slice(1)}
                   </Label>
                   <RadioGroup
-                    value={(intakeData.adls as Record<string, string | undefined> | undefined)?.[adl] ?? undefined}
+                    value={(intakeData.adls as Record<string, string | undefined> | undefined)?.[adl]}
                     onValueChange={(val) => updateNestedData('adls', adl, val as CareLevel)}
                     aria-labelledby={`label-adl-${adl}`}
                     className="flex flex-wrap items-center gap-2 sm:gap-4 w-full sm:w-auto"
@@ -1346,7 +1347,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                     {iadl === 'mealPrep' ? 'Meal Prep' : iadl.charAt(0).toUpperCase() + iadl.slice(1)}
                   </Label>
                   <RadioGroup
-                    value={(intakeData.iadls as Record<string, string | undefined> | undefined)?.[iadl] ?? undefined}
+                    value={(intakeData.iadls as Record<string, string | undefined> | undefined)?.[iadl]}
                     onValueChange={(val) => updateNestedData('iadls', iadl, val as CareLevel)}
                     aria-labelledby={`label-iadl-${iadl}`}
                     className="flex flex-wrap items-center gap-2 sm:gap-4 w-full sm:w-auto"
@@ -1372,7 +1373,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                 <div className="flex-1 min-w-0 flex flex-col">
                   <Label htmlFor="mobility-select" className="block text-sm font-medium text-gray-700 mb-1.5">Mobility</Label>
                   <Select
-                    value={intakeData.mobility ?? undefined}
+                    value={intakeData.mobility}
                     onValueChange={(val) => updateData('mobility', val)}
                   >
                     <SelectTrigger id="mobility-select" className="w-full min-h-[44px]">
@@ -1389,7 +1390,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                 <div className="flex-1 min-w-0 flex flex-col">
                   <Label htmlFor="cognitive-select" className="block text-sm font-medium text-gray-700 mb-1.5">Cognitive Status</Label>
                   <Select
-                    value={intakeData.cognitive ?? undefined}
+                    value={intakeData.cognitive}
                     onValueChange={(val) => updateData('cognitive', val)}
                   >
                     <SelectTrigger id="cognitive-select" className="w-full min-h-[44px]">
@@ -1713,7 +1714,7 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
                     Code Status
                   </Label>
                   <Select
-                    value={intakeData.codeStatus || undefined}
+                    value={intakeData.codeStatus}
                     onValueChange={(val) => updateData('codeStatus', val as CodeStatus)}
                   >
                     <SelectTrigger id="code-status" className="w-full min-h-[44px]">

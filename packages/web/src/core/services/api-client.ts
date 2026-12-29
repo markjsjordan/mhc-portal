@@ -33,7 +33,7 @@ function extractRolesFromJwt(token: string): string[] {
     const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
     const decoded = atob(padded);
     const payload = JSON.parse(decoded) as { roles?: unknown };
-    if (!Array.isArray(payload?.roles)) {
+    if (!Array.isArray(payload.roles)) {
       return [];
     }
     return payload.roles.filter((role): role is string => typeof role === 'string' && role.trim().length > 0);
@@ -134,7 +134,7 @@ class ApiClientImpl implements ApiClient {
 
     if (responseType === 'text') return response.text() as Promise<T>;
     if (responseType === 'blob') return response.blob() as Promise<T>;
-    if (response.status === 204 || response.headers?.get?.('content-length') === '0') {
+    if (response.status === 204 || response.headers.get('content-length') === '0') {
       return undefined as T;
     }
     return response.json();

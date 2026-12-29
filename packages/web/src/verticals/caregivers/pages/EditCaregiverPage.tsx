@@ -29,11 +29,11 @@ function extractEmergencyPhone(caregiver: Caregiver): string {
 
 function caregiverToFormValues(caregiver: Caregiver): CaregiverFormValues {
   return {
-    firstName: caregiver.firstName || '',
-    lastName: caregiver.lastName || '',
+    firstName: caregiver.firstName,
+    lastName: caregiver.lastName,
     middleName: caregiver.middleName ?? '',
     preferredName: caregiver.preferredName ?? '',
-    email: caregiver.email || '',
+    email: caregiver.email,
     phoneNumber: caregiver.primaryPhone.number,
     phoneType: caregiver.primaryPhone.type,
     dateOfBirth: caregiver.dateOfBirth ? (String(caregiver.dateOfBirth).split('T')[0] ?? '') : '',
@@ -42,7 +42,7 @@ function caregiverToFormValues(caregiver: Caregiver): CaregiverFormValues {
     role: caregiver.role,
     status: caregiver.status,
     branchIdsRaw: caregiver.branchIds.join(', '),
-    primaryBranchId: caregiver.primaryBranchId || '',
+    primaryBranchId: caregiver.primaryBranchId,
     payRateAmount: caregiver.payRate?.amount != null ? caregiver.payRate.amount.toString() : '',
     payRateUnit: caregiver.payRate?.unit ?? 'HOURLY',
     payRateEffectiveDate: caregiver.payRate?.effectiveDate

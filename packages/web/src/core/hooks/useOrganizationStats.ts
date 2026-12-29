@@ -52,7 +52,7 @@ export function useOrganizationStats(): OrganizationStats {
   const alerts = complianceAlerts?.length ?? 0;
 
   const isLoading = isClientsLoading || isStatsLoading || isAlertsLoading;
-  const error = (clientsError ?? statsError ?? alertsError ?? null) as Error | null;
+  const error = (clientsError ?? statsError ?? alertsError) as Error | null;
 
   return {
     activeClients,

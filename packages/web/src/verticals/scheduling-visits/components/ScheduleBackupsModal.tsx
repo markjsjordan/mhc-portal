@@ -96,7 +96,7 @@ export const ScheduleBackupsModal: React.FC<ScheduleBackupsModalProps> = ({
     }
   }, [isOpen, fetchSnapshots]);
 
-  const handleCreateSnapshot = async (e: React.FormEvent) => {
+  const handleCreateSnapshot = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     setIsCreating(true);
     try {

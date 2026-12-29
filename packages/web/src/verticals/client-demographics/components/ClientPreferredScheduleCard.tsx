@@ -172,9 +172,12 @@ export const ClientPreferredScheduleCard: React.FC<ClientPreferredScheduleCardPr
         )}
       </CardHeader>
       <CardContent>
-        {isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading preferred schedule...</p>
-        ) : isEditing ? (
+        {(() => {
+          if (isLoading) {
+            return <p className="text-sm text-muted-foreground">Loading preferred schedule...</p>;
+          }
+          if (isEditing) {
+            return (
           <div className="space-y-4">
             <div className="space-y-2">
               {windows.length === 0 ? (
@@ -291,11 +294,16 @@ export const ClientPreferredScheduleCard: React.FC<ClientPreferredScheduleCardPr
               </Button>
             </div>
           </div>
-        ) : savedWindows.length === 0 && !savedNotes ? (
-          <p className="text-sm text-muted-foreground">
-            No preferred schedule recorded.
-          </p>
-        ) : (
+            );
+          }
+          if (savedWindows.length === 0 && !savedNotes) {
+            return (
+              <p className="text-sm text-muted-foreground">
+                No preferred schedule recorded.
+              </p>
+            );
+          }
+          return (
           <div className="space-y-2">
             {savedWindows.length > 0 && (
               <div className="flex flex-wrap gap-2">
@@ -313,7 +321,8 @@ export const ClientPreferredScheduleCard: React.FC<ClientPreferredScheduleCardPr
               <p className="text-sm text-muted-foreground">{savedNotes}</p>
             )}
           </div>
-        )}
+          );
+        })()}
       </CardContent>
     </Card>
   );

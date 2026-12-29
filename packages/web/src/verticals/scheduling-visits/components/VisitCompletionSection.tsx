@@ -121,7 +121,7 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
         const res = await apiClient.get<{ success: boolean; data: VisitCompletionRecord }>(
           `/api/visits/${visit.id}/completion`
         );
-        if (active && res?.data) {
+        if (active) {
           setCompletion(res.data);
         }
       } catch {
@@ -145,7 +145,7 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
     return Math.round((end - start) / 60000);
   }, [timeIn, timeOut]);
 
-  const scheduledDuration = visit.scheduledDuration ?? 60;
+  const scheduledDuration = visit.scheduledDuration;
 
   const toggleTask = (taskId: string) => {
     setTasks((prev) =>
@@ -153,7 +153,7 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
     );
   };
 
-  const handleCompleteSubmit = async (e: React.FormEvent) => {
+  const handleCompleteSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
@@ -195,7 +195,7 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
     setIsEditing(true);
   };
 
-  const handleEditSubmit = async (e: React.FormEvent) => {
+  const handleEditSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
@@ -573,7 +573,10 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
               disabled={submitting}
               data-testid="submit-visit-completion-btn"
             >
-              {submitting ? 'Submitting...' : outcome === 'NO_SHOW' ? 'Mark No-Show' : 'Complete Visit'}
+              {(() => {
+                if (submitting) return 'Submitting...';
+                return outcome === 'NO_SHOW' ? 'Mark No-Show' : 'Complete Visit';
+              })()}
             </Button>
           </div>
         </form>

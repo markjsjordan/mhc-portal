@@ -202,7 +202,7 @@ export const MatchAssignCaregiverModal: React.FC<MatchAssignCaregiverModalProps>
         };
       })
       .filter((row) => {
-        if (!isRoleEligibleForVisitType(visit?.visitType, row.caregiver.role)) {
+        if (!isRoleEligibleForVisitType(visit.visitType, row.caregiver.role)) {
           return false;
         }
         if (

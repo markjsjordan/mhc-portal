@@ -45,14 +45,6 @@ export const SubmissionTrackingDashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState<string | null>(null);
 
-  // Fetch submission stats and pending submissions
-  useEffect(() => {
-    void loadData();
-    // Refresh every 30 seconds
-    const interval = setInterval(() => void loadData(), 30000);
-    return () => clearInterval(interval);
-  }, []);
-
   const loadData = async () => {
     try {
       const [statsRes, pendingRes] = await Promise.all([
@@ -73,6 +65,14 @@ export const SubmissionTrackingDashboard: React.FC = () => {
       setLoading(false);
     }
   };
+
+  // Fetch submission stats and pending submissions
+  useEffect(() => {
+    void loadData();
+    // Refresh every 30 seconds
+    const interval = setInterval(() => void loadData(), 30000);
+    return () => clearInterval(interval);
+  }, []);
 
   const handleRetry = async (submissionId: string) => {
     setRetrying(submissionId);

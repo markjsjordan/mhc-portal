@@ -98,7 +98,7 @@ export const useAuth = () => {
  * If successful, updates useAuthStore with the refreshed user & access token.
  * If it fails (e.g. 401 or network error), marks isInitializing as false.
  */
-export async function refreshAuthSession(baseUrl: string = import.meta.env.VITE_API_BASE_URL || ''): Promise<boolean> {
+export async function refreshAuthSession(baseUrl: string = import.meta.env.VITE_API_BASE_URL): Promise<boolean> {
   const store = useAuthStore.getState();
 
   // If already authenticated with token, no need to refresh

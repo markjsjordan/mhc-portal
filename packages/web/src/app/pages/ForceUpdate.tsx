@@ -17,7 +17,7 @@ export interface ForceUpdateResult {
 export async function performForceUpdate(): Promise<ForceUpdateResult> {
   let unregisteredCount = 0;
 
-  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker) {
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     try {
       if (typeof navigator.serviceWorker.getRegistrations === 'function') {
         const registrations = await navigator.serviceWorker.getRegistrations();

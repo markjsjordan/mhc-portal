@@ -53,7 +53,7 @@ export function CaregiverAssignmentsPage() {
     }
   };
 
-  const handleBulkSubmit = async (e: React.FormEvent) => {
+  const handleBulkSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     const visitIds = bulkVisitIds
       .split(/[\s,]+/)
@@ -121,16 +121,21 @@ export function CaregiverAssignmentsPage() {
         </div>
       )}
 
-      {loading ? (
-        <div className="text-sm text-slate-500">Loading assignment roster...</div>
-      ) : roster.length === 0 ? (
-        <div
-          data-testid="roster-empty-state"
-          className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-600"
-        >
-          No caregiver assignments found yet. Use Bulk Assign or assign from a visit to populate the roster.
-        </div>
-      ) : (
+      {(() => {
+        if (loading) {
+          return <div className="text-sm text-slate-500">Loading assignment roster...</div>;
+        }
+        if (roster.length === 0) {
+          return (
+            <div
+              data-testid="roster-empty-state"
+              className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-600"
+            >
+              No caregiver assignments found yet. Use Bulk Assign or assign from a visit to populate the roster.
+            </div>
+          );
+        }
+        return (
         <div className="space-y-4" data-testid="roster-list">
           {roster.map((group) => (
             <div
@@ -197,7 +202,8 @@ export function CaregiverAssignmentsPage() {
             </div>
           ))}
         </div>
-      )}
+        );
+      })()}
 
       {showBulkModal && (
         <div
