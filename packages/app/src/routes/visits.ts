@@ -167,6 +167,22 @@ function isCaregiverOutOfScope(context: UserContext, assignedCaregiverId: string
   );
 }
 
+type CaregiverVisitScope =
+  | { mode: 'all' }
+  | { mode: 'caregiver'; caregiverId: string }
+  | { mode: 'empty' };
+
+function getCaregiverVisitScope(context: UserContext): CaregiverVisitScope {
+  if (isElevatedSchedulingStaff(context) || !context.roles.includes('CAREGIVER')) {
+    return { mode: 'all' };
+  }
+  if (context.caregiverId !== undefined && context.caregiverId !== '') {
+    return { mode: 'caregiver', caregiverId: context.caregiverId };
+  }
+  // Fail closed: a non-elevated caregiver without a linked caregiverId must not see org-wide visits.
+  return { mode: 'empty' };
+}
+
 function isVisitOrgMismatch(context: UserContext, visitOrgId: string): boolean {
   return (
     !context.roles.includes('SUPER_ADMIN') &&
@@ -694,9 +710,28 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
+      const caregiverScope = getCaregiverVisitScope(context);
+      if (caregiverScope.mode === 'empty') {
+        res.json({
+          success: true,
+          data: [],
+          meta: {
+            count: 0,
+            limit,
+            offset,
+          },
+        });
+        return;
+      }
+
       const conditions: string[] = ['v.organization_id = $1', 'v.deleted_at IS NULL'];
       const params: unknown[] = [context.organizationId];
       let paramIndex = 2;
+
+      if (caregiverScope.mode === 'caregiver') {
+        conditions.push(`v.assigned_caregiver_id = $${paramIndex++}`);
+        params.push(caregiverScope.caregiverId);
+      }
 
       if (clientId) {
         conditions.push(`v.client_id = $${paramIndex++}`);
@@ -971,6 +1006,21 @@ export function createVisitRouter(db: Database): Router {
         }
       }
 
+      const caregiverScope = getCaregiverVisitScope(context);
+      if (caregiverScope.mode === 'empty') {
+        res.json({
+          success: true,
+          data: [],
+          meta: {
+            startDate: startDateStr,
+            endDate: endDateStr,
+            count: 0,
+            branchesFilter: branchIds.length > 0 ? branchIds : 'all',
+          },
+        });
+        return;
+      }
+
       // Fetch visits with client information
       const repository = new ScheduleRepository(db.getPool());
       const visits = await repository.getVisitsByDateRange(
@@ -980,13 +1030,18 @@ export function createVisitRouter(db: Database): Router {
         branchIds.length > 0 ? branchIds : undefined
       );
 
+      const scopedVisits =
+        caregiverScope.mode === 'caregiver'
+          ? visits.filter((v) => v.assignedCaregiverId === caregiverScope.caregiverId)
+          : visits;
+
       res.json({
         success: true,
-        data: projectVisitsForRole(visits as unknown as Record<string, unknown>[], context),
+        data: projectVisitsForRole(scopedVisits as unknown as Record<string, unknown>[], context),
         meta: {
           startDate: startDateStr,
           endDate: endDateStr,
-          count: visits.length,
+          count: scopedVisits.length,
           branchesFilter: branchIds.length > 0 ? branchIds : 'all',
         },
       });
