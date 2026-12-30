@@ -31,10 +31,10 @@ export const FamilyPortalLayout: React.FC = () => {
   const { logout } = useAuth();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
     sessionStorage.removeItem('familyMemberId');
     sessionStorage.removeItem('clientId');
+    await logout();
     navigate('/login');
   };
 

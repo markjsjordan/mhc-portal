@@ -6,16 +6,17 @@
 
 import React from 'react';
 import { Card, CardContent } from '@/components/ui/card.js';
+import { Button } from '@/components/ui/button.js';
 import { useFamilyDashboard } from '../hooks';
 import { useAuth } from '@/core/hooks';
 import { ActivityFeed, VisitCard } from '../components';
-import { Heart, FileText, Activity } from 'lucide-react';
+import { Heart, FileText, Activity, AlertCircle } from 'lucide-react';
 import type { UUID } from '@folkcare/core/browser';
 
 export const HealthUpdatesPage: React.FC = () => {
   const { user } = useAuth();
   const familyMemberId = user?.id as UUID | null;
-  const { data: dashboardData, isLoading } = useFamilyDashboard(familyMemberId);
+  const { data: dashboardData, isLoading, error, refetch } = useFamilyDashboard(familyMemberId);
 
   const clientName = dashboardData?.client?.name || 'your loved one';
   const visits = dashboardData?.upcomingVisits || [];
@@ -34,6 +35,33 @@ export const HealthUpdatesPage: React.FC = () => {
       <div className="space-y-6 animate-pulse">
         <div className="h-16 bg-gray-200 rounded-lg" />
         <div className="h-96 bg-gray-200 rounded-lg" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-8">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900">Health Updates</h1>
+          <p className="text-gray-600 mt-1">
+            Visit summaries and health reports for {clientName}
+          </p>
+        </div>
+        <Card role="alert">
+          <CardContent className="text-center py-12">
+            <AlertCircle className="h-12 w-12 mx-auto mb-3 text-red-500" />
+            <h3 className="text-xl font-semibold text-gray-900 mb-2">
+              Unable to Load Health Updates
+            </h3>
+            <p className="text-gray-600 mb-4">
+              Something went wrong while loading health updates. Please try again.
+            </p>
+            <Button variant="outline" onClick={() => refetch()}>
+              Try Again
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     );
   }

@@ -192,7 +192,19 @@ describe('Auth Hooks', () => {
   });
 
   describe('refreshAuthSession', () => {
+    it('should not call /api/auth/refresh when no persisted user exists', async () => {
+      const mockFetch = vi.fn();
+      globalThis.fetch = mockFetch;
+
+      const success = await refreshAuthSession('http://test-api');
+      expect(success).toBe(false);
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(useAuthStore.getState().isInitializing).toBe(false);
+    });
+
     it('should set auth state when refresh endpoint returns token and user', async () => {
+      useAuthStore.setState({ user: mockUser, token: null, isAuthenticated: false, isInitializing: true });
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -214,6 +226,7 @@ describe('Auth Hooks', () => {
     });
 
     it('should clear auth and mark initializing false when refresh fails', async () => {
+      useAuthStore.setState({ user: mockUser, token: null, isAuthenticated: false, isInitializing: true });
       const mockFetch = vi.fn().mockResolvedValue({
         ok: false,
         status: 401,
