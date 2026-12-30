@@ -12,18 +12,9 @@ import { useAuth } from '@/core/hooks';
 import { NotificationSettings } from '../components/NotificationSettings';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card.js';
 import { Button } from '@/components/ui/button.js';
-import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
-import { Textarea } from '@/components/ui/textarea.js';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select.js';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs.js';
-import type { FamilyMember, FamilyRelationship } from '@folkcare/family-engagement';
+import type { FamilyMember } from '@folkcare/family-engagement';
 import type { UUID } from '@folkcare/core/browser';
 
 export const FamilySettings: React.FC = () => {
@@ -116,187 +107,75 @@ export const FamilySettings: React.FC = () => {
  * Profile Information Tab
  */
 const ProfileTab: React.FC<{ familyMember: FamilyMember }> = ({ familyMember }) => {
-  const [isEditing, setIsEditing] = useState(false);
-  const [formData, setFormData] = useState({
-    firstName: familyMember.firstName,
-    lastName: familyMember.lastName,
-    email: familyMember.email,
-    phoneNumber: familyMember.phoneNumber,
-    preferredContactMethod: familyMember.preferredContactMethod,
-    relationship: familyMember.relationship,
-    relationshipNote: familyMember.relationshipNote || '',
-  });
-
-  const handleSave = () => {
-    // No backend endpoint exists yet to persist family member profile edits
-    // (family-portal-api.ts only supports notification preference updates).
-    // Honest no-op stub until that endpoint is built — do not pretend success.
-    toast.error('Profile editing is not yet available');
-    setIsEditing(false);
-  };
-
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between pb-6">
         <CardTitle className="text-lg font-semibold text-gray-900">Personal Information</CardTitle>
-        {!isEditing && (
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">Editing coming soon</span>
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setIsEditing(true)}
-            className="text-sm font-medium text-primary hover:text-primary/80"
+            disabled
+            aria-label="Edit profile (not yet available)"
+            title="Profile editing is not yet available"
+            className="text-sm font-medium text-primary"
           >
             Edit
           </Button>
-        )}
+        </div>
       </CardHeader>
       <CardContent className="space-y-6 pt-0">
         {/* Name */}
         <div className="grid grid-cols-2 gap-4">
           <div>
             <Label className="block text-sm font-medium text-gray-700 mb-1">First Name</Label>
-            {isEditing ? (
-              <Input
-                type="text"
-                value={formData.firstName}
-                onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
-                className="w-full text-sm"
-              />
-            ) : (
-              <p className="text-sm text-gray-900">{familyMember.firstName}</p>
-            )}
+            <p className="text-sm text-gray-900">{familyMember.firstName}</p>
           </div>
           <div>
             <Label className="block text-sm font-medium text-gray-700 mb-1">Last Name</Label>
-            {isEditing ? (
-              <Input
-                type="text"
-                value={formData.lastName}
-                onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
-                className="w-full text-sm"
-              />
-            ) : (
-              <p className="text-sm text-gray-900">{familyMember.lastName}</p>
-            )}
+            <p className="text-sm text-gray-900">{familyMember.lastName}</p>
           </div>
         </div>
 
         {/* Contact Information */}
         <div>
           <Label className="block text-sm font-medium text-gray-700 mb-1">Email</Label>
-          {isEditing ? (
-            <Input
-              type="email"
-              value={formData.email}
-              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              className="w-full text-sm"
-            />
-          ) : (
-            <p className="text-sm text-gray-900">{familyMember.email}</p>
-          )}
+          <p className="text-sm text-gray-900">{familyMember.email}</p>
         </div>
 
         <div>
           <Label className="block text-sm font-medium text-gray-700 mb-1">Phone Number</Label>
-          {isEditing ? (
-            <Input
-              type="tel"
-              value={formData.phoneNumber}
-              onChange={(e) => setFormData({ ...formData, phoneNumber: e.target.value })}
-              className="w-full text-sm"
-            />
-          ) : (
-            <p className="text-sm text-gray-900">{familyMember.phoneNumber}</p>
-          )}
+          <p className="text-sm text-gray-900">{familyMember.phoneNumber}</p>
         </div>
 
         {/* Preferred Contact Method */}
         <div>
-          <Label htmlFor="preferred-contact-method" className="block text-sm font-medium mb-1">
+          <Label className="block text-sm font-medium mb-1">
             Preferred Contact Method
           </Label>
-          {isEditing ? (
-            <Select
-              value={formData.preferredContactMethod}
-              onValueChange={(val) =>
-                setFormData({
-                  ...formData,
-                  preferredContactMethod: val as FamilyMember['preferredContactMethod'],
-                })
-              }
-            >
-              <SelectTrigger id="preferred-contact-method" className="w-full">
-                <SelectValue placeholder="Select contact method" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="EMAIL">Email</SelectItem>
-                <SelectItem value="PHONE">Phone Call</SelectItem>
-                <SelectItem value="SMS">Text Message (SMS)</SelectItem>
-                <SelectItem value="PORTAL">Portal Only</SelectItem>
-              </SelectContent>
-            </Select>
-          ) : (
-            <p className="text-sm text-gray-900 capitalize">
-              {familyMember.preferredContactMethod.replace('_', ' ').toLowerCase()}
-            </p>
-          )}
+          <p className="text-sm text-gray-900 capitalize">
+            {familyMember.preferredContactMethod.replace('_', ' ').toLowerCase()}
+          </p>
         </div>
 
         {/* Relationship */}
         <div>
-          <Label htmlFor="family-relationship" className="block text-sm font-medium mb-1">
+          <Label className="block text-sm font-medium mb-1">
             Relationship to Care Recipient
           </Label>
-          {isEditing ? (
-            <Select
-              value={formData.relationship}
-              onValueChange={(val) =>
-                setFormData({
-                  ...formData,
-                  relationship: val as FamilyRelationship,
-                })
-              }
-            >
-              <SelectTrigger id="family-relationship" className="w-full">
-                <SelectValue placeholder="Select relationship" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="SPOUSE">Spouse</SelectItem>
-                <SelectItem value="PARENT">Parent</SelectItem>
-                <SelectItem value="CHILD">Child</SelectItem>
-                <SelectItem value="SIBLING">Sibling</SelectItem>
-                <SelectItem value="GRANDPARENT">Grandparent</SelectItem>
-                <SelectItem value="GRANDCHILD">Grandchild</SelectItem>
-                <SelectItem value="GUARDIAN">Legal Guardian</SelectItem>
-                <SelectItem value="POWER_OF_ATTORNEY">Power of Attorney</SelectItem>
-                <SelectItem value="HEALTHCARE_PROXY">Healthcare Proxy</SelectItem>
-                <SelectItem value="OTHER">Other</SelectItem>
-              </SelectContent>
-            </Select>
-          ) : (
-            <p className="text-sm text-gray-900 capitalize">
-              {familyMember.relationship.replace(/_/g, ' ').toLowerCase()}
-            </p>
-          )}
+          <p className="text-sm text-gray-900 capitalize">
+            {familyMember.relationship.replace(/_/g, ' ').toLowerCase()}
+          </p>
         </div>
 
         {/* Relationship Note */}
-        {(isEditing || familyMember.relationshipNote) && (
+        {familyMember.relationshipNote && (
           <div>
             <Label className="block text-sm font-medium text-gray-700 mb-1">
               Relationship Details (Optional)
             </Label>
-            {isEditing ? (
-              <Textarea
-                value={formData.relationshipNote}
-                onChange={(e) => setFormData({ ...formData, relationshipNote: e.target.value })}
-                rows={2}
-                className="w-full text-sm"
-                placeholder="e.g., Primary caregiver, lives nearby"
-              />
-            ) : (
-              <p className="text-sm text-gray-700">{familyMember.relationshipNote}</p>
-            )}
+            <p className="text-sm text-gray-700">{familyMember.relationshipNote}</p>
           </div>
         )}
 
@@ -310,36 +189,6 @@ const ProfileTab: React.FC<{ familyMember: FamilyMember }> = ({ familyMember }) 
             Contact your care coordinator to change your access level
           </p>
         </div>
-
-        {/* Edit Mode Actions */}
-        {isEditing && (
-          <div className="flex gap-3 pt-4 border-t">
-            <Button
-              onClick={handleSave}
-              className="flex-1"
-            >
-              Save Changes
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setFormData({
-                  firstName: familyMember.firstName,
-                  lastName: familyMember.lastName,
-                  email: familyMember.email,
-                  phoneNumber: familyMember.phoneNumber,
-                  preferredContactMethod: familyMember.preferredContactMethod,
-                  relationship: familyMember.relationship,
-                  relationshipNote: familyMember.relationshipNote || '',
-                });
-                setIsEditing(false);
-              }}
-              className="flex-1"
-            >
-              Cancel
-            </Button>
-          </div>
-        )}
       </CardContent>
     </Card>
   );
@@ -350,8 +199,7 @@ const ProfileTab: React.FC<{ familyMember: FamilyMember }> = ({ familyMember }) 
  */
 const DataTab: React.FC<{ familyMember: FamilyMember }> = ({ familyMember }) => {
   const handleExportData = () => {
-    alert('Data export functionality will download your data in JSON format');
-    console.log('Exporting data for:', familyMember.id);
+    toast.info('Data export is not yet available. Please contact your care team to request a copy of your data.');
   };
 
   return (
@@ -427,7 +275,7 @@ const DataTab: React.FC<{ familyMember: FamilyMember }> = ({ familyMember }) => 
           <Button
             variant="outline"
             onClick={() =>
-              alert('Portal deactivation requires coordinator approval. Please contact your care team.')
+              toast.info('Portal deactivation requires coordinator approval. Please contact your care team.')
             }
             className="border-destructive/30 text-destructive hover:bg-destructive/10"
           >

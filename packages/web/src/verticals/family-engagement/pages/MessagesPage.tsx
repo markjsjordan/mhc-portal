@@ -6,6 +6,7 @@
 
 import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import {
   useMessageThreads,
   useMessagesInThread,
@@ -20,6 +21,7 @@ import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import { Textarea } from '@/components/ui/textarea.js';
+import { AlertCircle } from 'lucide-react';
 import type { UUID } from '@folkcare/core/browser';
 
 export const MessagesPage: React.FC = () => {
@@ -36,8 +38,18 @@ export const MessagesPage: React.FC = () => {
   const [newThreadSubject, setNewThreadSubject] = useState('');
   const [newThreadMessage, setNewThreadMessage] = useState('');
 
-  const { data: threads, isLoading: threadsLoading } = useMessageThreads(familyMemberId);
-  const { data: messages, isLoading: messagesLoading } = useMessagesInThread(threadId || null);
+  const {
+    data: threads,
+    isLoading: threadsLoading,
+    error: threadsError,
+    refetch: refetchThreads,
+  } = useMessageThreads(familyMemberId);
+  const {
+    data: messages,
+    isLoading: messagesLoading,
+    error: messagesError,
+    refetch: refetchMessages,
+  } = useMessagesInThread(threadId || null);
   const sendMessage = useSendMessage();
   const createThread = useCreateMessageThread();
 
@@ -48,12 +60,12 @@ export const MessagesPage: React.FC = () => {
 
   const handleCreateThread = () => {
     if (!newThreadSubject || !newThreadMessage) {
-      alert('Please fill in all fields');
+      toast.error('Please fill in all fields');
       return;
     }
 
     if (!familyMemberId || !clientId) {
-      alert('Unable to create message. Please try refreshing the page.');
+      toast.error('Unable to create message. Please try refreshing the page.');
       return;
     }
 
@@ -71,9 +83,9 @@ export const MessagesPage: React.FC = () => {
           setNewThreadMessage('');
           navigate(`/family-portal/messages/${thread.id}`);
         },
-        onError: (error) => {
-          alert('Failed to create message thread. Please try again.');
-          console.error(error);
+        onError: () => {
+          toast.error('Failed to create message thread. Please try again.');
+          console.error('Failed to create message thread');
         },
       }
     );
@@ -142,7 +154,22 @@ export const MessagesPage: React.FC = () => {
               <CardTitle className="text-sm font-semibold text-gray-900">Conversations</CardTitle>
             </CardHeader>
             <CardContent className="p-4 pt-1">
-              <MessageList threads={threads || []} loading={threadsLoading} />
+              {threadsError ? (
+                <div role="alert" className="text-center py-8 px-2">
+                  <AlertCircle className="h-8 w-8 mx-auto mb-2 text-red-500" />
+                  <p className="text-sm font-medium text-gray-900 mb-1">
+                    Unable to load conversations
+                  </p>
+                  <p className="text-xs text-gray-600 mb-3">
+                    Please try again.
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => refetchThreads()}>
+                    Try Again
+                  </Button>
+                </div>
+              ) : (
+                <MessageList threads={threads || []} loading={threadsLoading} />
+              )}
             </CardContent>
           </Card>
         </div>
@@ -157,7 +184,22 @@ export const MessagesPage: React.FC = () => {
                 </CardTitle>
               </CardHeader>
               <div className="flex-1 overflow-y-auto" style={{ maxHeight: '500px' }}>
-                <MessageThread messages={messages || []} loading={messagesLoading} />
+                {messagesError ? (
+                  <div role="alert" className="text-center py-12 px-4">
+                    <AlertCircle className="h-10 w-10 mx-auto mb-3 text-red-500" />
+                    <p className="text-sm font-semibold text-gray-900 mb-1">
+                      Unable to load messages
+                    </p>
+                    <p className="text-sm text-gray-600 mb-4">
+                      Something went wrong while loading this conversation. Please try again.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => refetchMessages()}>
+                      Try Again
+                    </Button>
+                  </div>
+                ) : (
+                  <MessageThread messages={messages || []} loading={messagesLoading} />
+                )}
               </div>
               <MessageComposer
                 onSend={handleSendMessage}
