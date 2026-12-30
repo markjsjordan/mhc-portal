@@ -7,7 +7,7 @@
 import React from 'react';
 import { Card, CardContent } from '@/components/ui/card.js';
 import { Badge } from '@/components/ui/badge.js';
-import { Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { Clock, CheckCircle, XCircle, AlertCircle, User } from 'lucide-react';
 import type { VisitSummary } from '@folkcare/family-engagement';
 
 interface VisitCardProps {
@@ -34,6 +34,11 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, onClick }) => {
   })}`;
 
   const statusConfig = {
+    UNASSIGNED: {
+      color: 'bg-amber-100 text-amber-800',
+      icon: AlertCircle,
+      iconColor: 'text-amber-600',
+    },
     SCHEDULED: {
       color: 'bg-blue-100 text-blue-800',
       icon: Clock,
@@ -63,8 +68,10 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, onClick }) => {
 
   const config = statusConfig[visit.status] ?? statusConfig.SCHEDULED;
   const StatusIcon = config.icon;
-  const caregiverDisplayName = visit.caregiverName || 'Assigned Caregiver';
-  const caregiverInitial = (visit.caregiverName || 'U').charAt(0);
+  const trimmedCaregiverName = visit.caregiverName?.trim() ?? '';
+  const hasCaregiver = trimmedCaregiverName.length > 0;
+  const caregiverDisplayName = hasCaregiver ? trimmedCaregiverName : 'Unassigned';
+  const caregiverInitial = hasCaregiver ? trimmedCaregiverName.charAt(0).toUpperCase() : '';
   const familyNotes = visit.familyNotes ?? [];
   const hasFamilySummaryNotes = familyNotes.length > 0 || Boolean(visit.visitNotes);
 
@@ -85,9 +92,16 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, onClick }) => {
               alt={caregiverDisplayName}
               className="h-14 w-14 rounded-full object-cover"
             />
-          ) : (
+          ) : hasCaregiver ? (
             <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary-100 text-lg font-semibold text-primary-700">
               {caregiverInitial}
+            </div>
+          ) : (
+            <div
+              data-testid="unassigned-caregiver-avatar"
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-gray-100 text-gray-500"
+            >
+              <User className="h-6 w-6" aria-hidden="true" />
             </div>
           )}
         </div>

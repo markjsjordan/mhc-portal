@@ -63,6 +63,7 @@ describe('Family VisitCard', () => {
 
   it('handles all status mappings and missing caregiverName safely without crashing', () => {
     const statuses: VisitSummary['status'][] = [
+      'UNASSIGNED',
       'SCHEDULED',
       'IN_PROGRESS',
       'COMPLETED',
@@ -79,8 +80,10 @@ describe('Family VisitCard', () => {
           })}
         />
       );
-      expect(screen.getByText('Assigned Caregiver')).toBeInTheDocument();
-      expect(screen.getByText('U')).toBeInTheDocument();
+      expect(screen.getByText('Unassigned')).toBeInTheDocument();
+      expect(screen.queryByText('Assigned Caregiver')).not.toBeInTheDocument();
+      expect(screen.getByTestId('unassigned-caregiver-avatar')).toBeInTheDocument();
+      expect(screen.queryByText('U')).not.toBeInTheDocument();
       unmount();
     }
   });

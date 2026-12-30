@@ -19,7 +19,7 @@ import type {
 type Row = Record<string, unknown>;
 
 const VISIT_STATUS_MAP: Record<string, VisitSummary['status']> = {
-  UNASSIGNED: 'SCHEDULED',
+  UNASSIGNED: 'UNASSIGNED',
   ASSIGNED: 'SCHEDULED',
   CONFIRMED: 'SCHEDULED',
   SCHEDULED: 'SCHEDULED',

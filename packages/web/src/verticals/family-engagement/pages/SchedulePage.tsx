@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge.js';
 import { useFamilyDashboard } from '../hooks';
 import { useAuth } from '@/core/hooks';
 import { VisitCard, VisitTimeline } from '../components';
-import { Calendar, Clock, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar, Clock, ChevronLeft, ChevronRight, User } from 'lucide-react';
 import type { UUID } from '@folkcare/core/browser';
 import type { VisitSummary } from '@folkcare/family-engagement';
 
@@ -157,23 +157,41 @@ export const SchedulePage: React.FC = () => {
                     {/* Visit Info */}
                     <div className="mb-6 p-4 bg-muted/50 rounded-lg">
                       <div className="flex items-center gap-3 mb-3">
-                        {selectedVisit.caregiverPhotoUrl ? (
-                          <img
-                            src={selectedVisit.caregiverPhotoUrl}
-                            alt={selectedVisit.caregiverName}
-                            className="h-12 w-12 rounded-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-100 text-lg font-semibold text-primary-700">
-                            {selectedVisit.caregiverName.charAt(0)}
-                          </div>
-                        )}
-                        <div>
-                          <div className="font-semibold text-gray-900">
-                            {selectedVisit.caregiverName}
-                          </div>
-                          <div className="text-sm text-gray-600">Caregiver</div>
-                        </div>
+                        {(() => {
+                          const trimmedName = selectedVisit.caregiverName?.trim() ?? '';
+                          const hasCaregiver = trimmedName.length > 0;
+                          const displayName = hasCaregiver ? trimmedName : 'Unassigned';
+                          return (
+                            <>
+                              {selectedVisit.caregiverPhotoUrl ? (
+                                <img
+                                  src={selectedVisit.caregiverPhotoUrl}
+                                  alt={displayName}
+                                  className="h-12 w-12 rounded-full object-cover"
+                                />
+                              ) : hasCaregiver ? (
+                                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-100 text-lg font-semibold text-primary-700">
+                                  {trimmedName.charAt(0).toUpperCase()}
+                                </div>
+                              ) : (
+                                <div
+                                  data-testid="detail-unassigned-caregiver-avatar"
+                                  className="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-500"
+                                >
+                                  <User className="h-5 w-5" aria-hidden="true" />
+                                </div>
+                              )}
+                              <div>
+                                <div className="font-semibold text-gray-900">
+                                  {displayName}
+                                </div>
+                                <div className="text-sm text-gray-600">
+                                  {hasCaregiver ? 'Caregiver' : 'Not yet assigned'}
+                                </div>
+                              </div>
+                            </>
+                          );
+                        })()}
                       </div>
                       <div className="text-sm text-gray-700">
                         <div className="flex items-center justify-between py-2 border-t border-gray-200">

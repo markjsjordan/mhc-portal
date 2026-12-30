@@ -359,7 +359,7 @@ export interface VisitSummary extends Entity {
   familyNotes?: FamilyVisibleVisitNote[]; // FAMILY_VISIBLE visit notes only
 
   // Status
-  status: 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
+  status: 'UNASSIGNED' | 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
   cancellationReason?: string;
 
   // Visibility
