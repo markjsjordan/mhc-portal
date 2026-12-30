@@ -107,6 +107,13 @@ export async function refreshAuthSession(baseUrl: string = import.meta.env.VITE_
     return true;
   }
 
+  // Without a persisted user, silent session restoration cannot complete
+  // and calling /api/auth/refresh unauthenticated (e.g. on /login) logs a 400 error.
+  if (!store.user) {
+    store.setInitializing(false);
+    return false;
+  }
+
   try {
     const response = await fetch(`${baseUrl}/api/auth/refresh`, {
       method: 'POST',

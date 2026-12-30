@@ -80,7 +80,11 @@ export class FamilyEngagementService {
       }
       return user.email;
     } catch (error) {
-      console.error(`Failed to get user name for ${userId}:`, error);
+      const errorCode =
+        error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+          ? error.code
+          : 'UNKNOWN';
+      console.error('Failed to get user name', { userId, errorCode });
       return 'Unknown User';
     }
   }

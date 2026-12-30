@@ -1,6 +1,6 @@
 import React from 'react';
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { VisitCard } from '../VisitCard';
 import type { VisitSummary } from '@folkcare/family-engagement';
 
@@ -63,6 +63,7 @@ describe('Family VisitCard', () => {
 
   it('handles all status mappings and missing caregiverName safely without crashing', () => {
     const statuses: VisitSummary['status'][] = [
+      'UNASSIGNED',
       'SCHEDULED',
       'IN_PROGRESS',
       'COMPLETED',
@@ -79,9 +80,30 @@ describe('Family VisitCard', () => {
           })}
         />
       );
-      expect(screen.getByText('Assigned Caregiver')).toBeInTheDocument();
-      expect(screen.getByText('U')).toBeInTheDocument();
+      expect(screen.getByText('Unassigned')).toBeInTheDocument();
+      expect(screen.queryByText('Assigned Caregiver')).not.toBeInTheDocument();
+      expect(screen.getByTestId('unassigned-caregiver-avatar')).toBeInTheDocument();
+      expect(screen.queryByText('U')).not.toBeInTheDocument();
       unmount();
     }
+  });
+
+  it('supports keyboard selection with Enter and Space when onClick is provided', () => {
+    const handleClick = vi.fn();
+    const { unmount } = render(<VisitCard visit={makeVisit()} onClick={handleClick} />);
+
+    const card = screen.getByRole('button');
+    expect(card).toHaveAttribute('tabindex', '0');
+
+    fireEvent.keyDown(card, { key: 'Enter' });
+    expect(handleClick).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(card, { key: ' ' });
+    expect(handleClick).toHaveBeenCalledTimes(2);
+
+    unmount();
+
+    render(<VisitCard visit={makeVisit()} />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });
