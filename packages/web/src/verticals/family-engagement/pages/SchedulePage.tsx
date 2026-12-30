@@ -22,12 +22,61 @@ export const SchedulePage: React.FC = () => {
 
   const [selectedVisit, setSelectedVisit] = useState<VisitSummary | null>(null);
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week');
+  const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
 
   const visits = dashboardData?.upcomingVisits || [];
   const clientName = dashboardData?.client?.name || 'your loved one';
 
-  // Group visits by date
-  const groupedVisits = visits.reduce((acc, visit) => {
+  const getDateRange = (date: Date, mode: 'week' | 'month'): { start: Date; end: Date } => {
+    if (mode === 'week') {
+      const start = new Date(date);
+      start.setHours(0, 0, 0, 0);
+      start.setDate(start.getDate() - start.getDay());
+      const end = new Date(start);
+      end.setDate(start.getDate() + 6);
+      end.setHours(23, 59, 59, 999);
+      return { start, end };
+    }
+    const start = new Date(date.getFullYear(), date.getMonth(), 1, 0, 0, 0, 0);
+    const end = new Date(date.getFullYear(), date.getMonth() + 1, 0, 23, 59, 59, 999);
+    return { start, end };
+  };
+
+  const { start: rangeStart, end: rangeEnd } = getDateRange(currentDate, viewMode);
+
+  const filteredVisits = visits.filter((visit) => {
+    const visitTime = new Date(visit.scheduledStartTime).getTime();
+    return visitTime >= rangeStart.getTime() && visitTime <= rangeEnd.getTime();
+  });
+
+  const handlePrevious = () => {
+    setCurrentDate((prev) => {
+      if (viewMode === 'week') {
+        const next = new Date(prev);
+        next.setDate(next.getDate() - 7);
+        return next;
+      }
+      return new Date(prev.getFullYear(), prev.getMonth() - 1, 1);
+    });
+  };
+
+  const handleNext = () => {
+    setCurrentDate((prev) => {
+      if (viewMode === 'week') {
+        const next = new Date(prev);
+        next.setDate(next.getDate() + 7);
+        return next;
+      }
+      return new Date(prev.getFullYear(), prev.getMonth() + 1, 1);
+    });
+  };
+
+  const handleResetToday = () => {
+    setCurrentDate(new Date());
+  };
+
+  // Group filtered visits by date
+  const groupedVisits = filteredVisits.reduce((acc, visit) => {
     const date = new Date(visit.scheduledStartTime).toLocaleDateString();
     if (!acc[date]) {
       acc[date] = [];
@@ -60,14 +109,31 @@ export const SchedulePage: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="icon" className="h-9 w-9">
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-9 w-9"
+            onClick={handlePrevious}
+            aria-label={viewMode === 'week' ? 'Previous week' : 'Previous month'}
+          >
             <ChevronLeft className="h-5 w-5 text-gray-600" />
           </Button>
-          <Button variant="outline" size="sm" className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex items-center gap-2"
+            onClick={handleResetToday}
+          >
             <Calendar className="h-4 w-4" />
-            <span>This Week</span>
+            <span>{viewMode === 'week' ? 'This Week' : 'This Month'}</span>
           </Button>
-          <Button variant="outline" size="icon" className="h-9 w-9">
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-9 w-9"
+            onClick={handleNext}
+            aria-label={viewMode === 'week' ? 'Next week' : 'Next month'}
+          >
             <ChevronRight className="h-5 w-5 text-gray-600" />
           </Button>
         </div>
@@ -91,15 +157,21 @@ export const SchedulePage: React.FC = () => {
         </Button>
       </div>
 
-      {visits.length === 0 ? (
+      {filteredVisits.length === 0 ? (
         <Card>
           <CardContent className="text-center py-12">
             <Calendar className="h-16 w-16 mx-auto mb-4 text-gray-300" />
             <h3 className="text-xl font-semibold text-gray-900 mb-2">
-              No Upcoming Visits
+              {visits.length === 0
+                ? 'No Upcoming Visits'
+                : viewMode === 'week'
+                  ? 'No Visits This Week'
+                  : 'No Visits This Month'}
             </h3>
             <p className="text-gray-600">
-              There are no scheduled visits at this time.
+              {visits.length === 0
+                ? 'There are no scheduled visits at this time.'
+                : `There are no scheduled visits for this ${viewMode}.`}
             </p>
           </CardContent>
         </Card>
@@ -108,7 +180,7 @@ export const SchedulePage: React.FC = () => {
           {/* Visits List */}
           <div className="space-y-6">
             <h2 className="text-lg font-semibold text-gray-900">
-              Upcoming Visits ({visits.length})
+              Upcoming Visits ({filteredVisits.length})
             </h2>
 
             {sortedDates.map((date) => (
