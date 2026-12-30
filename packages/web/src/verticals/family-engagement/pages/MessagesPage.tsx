@@ -6,6 +6,7 @@
 
 import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import {
   useMessageThreads,
   useMessagesInThread,
@@ -48,12 +49,12 @@ export const MessagesPage: React.FC = () => {
 
   const handleCreateThread = () => {
     if (!newThreadSubject || !newThreadMessage) {
-      alert('Please fill in all fields');
+      toast.error('Please fill in all fields');
       return;
     }
 
     if (!familyMemberId || !clientId) {
-      alert('Unable to create message. Please try refreshing the page.');
+      toast.error('Unable to create message. Please try refreshing the page.');
       return;
     }
 
@@ -71,9 +72,9 @@ export const MessagesPage: React.FC = () => {
           setNewThreadMessage('');
           navigate(`/family-portal/messages/${thread.id}`);
         },
-        onError: (error) => {
-          alert('Failed to create message thread. Please try again.');
-          console.error(error);
+        onError: () => {
+          toast.error('Failed to create message thread. Please try again.');
+          console.error('Failed to create message thread');
         },
       }
     );
