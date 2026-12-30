@@ -57,9 +57,8 @@ export const FamilyDashboard: React.FC = () => {
 
   const { data: dashboardData, isLoading, error } = useFamilyDashboard(familyMemberId);
 
-  // For demo purposes, use hardcoded name if no data
-  const clientName = dashboardData?.client?.name || 'Margaret Johnson';
-  const firstName = clientName.split(' ')[0];
+  const clientName = dashboardData?.client?.name?.trim();
+  const firstName = clientName ? clientName.split(' ')[0] : 'your loved one';
 
   if (isLoading) {
     return (
