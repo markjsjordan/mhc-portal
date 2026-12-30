@@ -113,14 +113,14 @@ export interface PaperLogTaskDefinition {
  */
 export const PAPER_LOG_TASKS: readonly PaperLogTaskDefinition[] = [
   // Personal Care (6)
-  { id: 'pc-bathing', title: 'Bathing / Shower', category: 'Personal Care', required: true },
-  { id: 'pc-dressing', title: 'Dressing / Grooming', category: 'Personal Care', required: true },
+  { id: 'pc-bathing', title: 'Bathing / Shower', category: 'Personal Care', required: false },
+  { id: 'pc-dressing', title: 'Dressing / Grooming', category: 'Personal Care', required: false },
   { id: 'pc-oral-care', title: 'Oral Care', category: 'Personal Care', required: false },
   { id: 'pc-toileting', title: 'Toileting / Incontinence Care', category: 'Personal Care', required: false },
   { id: 'pc-skin-care', title: 'Skin Care / Lotion', category: 'Personal Care', required: false },
-  { id: 'pc-medication-reminder', title: 'Medication Reminder', category: 'Personal Care', required: true },
+  { id: 'pc-medication-reminder', title: 'Medication Reminder', category: 'Personal Care', required: false },
   // Meals (2)
-  { id: 'meals-prep', title: 'Meal Preparation', category: 'Meals', required: true },
+  { id: 'meals-prep', title: 'Meal Preparation', category: 'Meals', required: false },
   { id: 'meals-assist', title: 'Feeding / Meal Assistance', category: 'Meals', required: false },
   // Activity (6)
   { id: 'act-ambulation', title: 'Ambulation / Walking', category: 'Activity', required: false },
@@ -139,7 +139,7 @@ export const PAPER_LOG_TASKS: readonly PaperLogTaskDefinition[] = [
   { id: 'hm-bathroom', title: 'Clean Bathroom', category: 'Homemaker', required: false },
   { id: 'hm-grocery', title: 'Grocery Shopping / Supplies', category: 'Homemaker', required: false },
   // Other (4)
-  { id: 'oth-safety-check', title: 'Home Safety Check', category: 'Other', required: true },
+  { id: 'oth-safety-check', title: 'Home Safety Check', category: 'Other', required: false },
   { id: 'oth-vitals', title: 'Wellness / Vitals Observation', category: 'Other', required: false },
   { id: 'oth-pet-care', title: 'Pet / Plant Care', category: 'Other', required: false },
   { id: 'oth-misc', title: 'Other Authorized Task', category: 'Other', required: false },
