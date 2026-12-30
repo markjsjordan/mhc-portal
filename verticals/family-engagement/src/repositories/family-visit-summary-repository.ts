@@ -60,14 +60,45 @@ function toDate(value: unknown): Date | undefined {
   return undefined;
 }
 
+export interface VisitSummaryDateRange {
+  startDate?: string;
+  endDate?: string;
+}
+
 export class FamilyVisitSummaryRepository {
   constructor(private readonly database: Database) {}
 
   async getVisitSummariesForClient(
     clientId: UUID,
     organizationId: UUID,
-    limit = 25
+    limit = 25,
+    dateRange?: VisitSummaryDateRange
   ): Promise<VisitSummary[]> {
+    const conditions: string[] = [
+      'v.client_id = $1',
+      'v.organization_id = $2',
+      'v.deleted_at IS NULL',
+    ];
+    const params: unknown[] = [clientId, organizationId];
+
+    const hasStart = Boolean(dateRange?.startDate);
+    const hasEnd = Boolean(dateRange?.endDate);
+
+    if (hasStart) {
+      params.push(dateRange!.startDate);
+      conditions.push(`v.scheduled_date >= $${params.length}::date`);
+    }
+    if (hasEnd) {
+      params.push(dateRange!.endDate);
+      conditions.push(`v.scheduled_date <= $${params.length}::date`);
+    }
+    if (!hasStart && !hasEnd) {
+      conditions.push('v.scheduled_date >= CURRENT_DATE');
+    }
+
+    params.push(limit);
+    const limitParamIndex = params.length;
+
     const visitResult = await this.database.query(
       `SELECT v.id, v.client_id, v.organization_id, v.branch_id, v.status,
               to_char(v.scheduled_date, 'YYYY-MM-DD') || 'T' || to_char(v.scheduled_start_time, 'HH24:MI:SS') AS scheduled_start,
@@ -76,12 +107,10 @@ export class FamilyVisitSummaryRepository {
               cg.first_name AS caregiver_first_name, cg.last_name AS caregiver_last_name
          FROM visits v
          LEFT JOIN caregivers cg ON v.assigned_caregiver_id = cg.id
-        WHERE v.client_id = $1
-          AND v.organization_id = $2
-          AND v.deleted_at IS NULL
-        ORDER BY v.scheduled_date DESC, v.scheduled_start_time DESC
-        LIMIT $3`,
-      [clientId, organizationId, limit]
+        WHERE ${conditions.join('\n          AND ')}
+        ORDER BY v.scheduled_date ASC, v.scheduled_start_time ASC
+        LIMIT $${limitParamIndex}`,
+      params
     );
     const visits = visitResult.rows as Row[];
     if (visits.length === 0) {
