@@ -204,6 +204,14 @@ describe('E5 RBAC — Minimum-Necessary Data Projections', () => {
     ],
     billingInfo: { rate: 45 },
     hourlyRate: 28,
+    actualStartTime: '2026-01-10T09:04:00Z',
+    actualEndTime: '2026-01-10T11:02:00Z',
+    actualDuration: 118,
+    clockInTime: '2026-01-10T09:04:00Z',
+    clockOutTime: '2026-01-10T11:02:00Z',
+    mileageMiles: 12.4,
+    staffInitials: 'JD',
+    entryInstructions: 'Side gate code 4321',
   };
 
   it('strips caregiver phone, email, internal/completion/billing notes, instructions, verification, and statusHistory reasons from visits for FAMILY_MEMBER and CLIENT', () => {
@@ -225,6 +233,19 @@ describe('E5 RBAC — Minimum-Necessary Data Projections', () => {
       expect(projected.signatureData).toBeUndefined();
       expect(projected.billingInfo).toBeUndefined();
       expect(projected.hourlyRate).toBeUndefined();
+      expect(projected.actualStartTime).toBeUndefined();
+      expect(projected.actualEndTime).toBeUndefined();
+      expect(projected.actualDuration).toBeUndefined();
+      expect(projected.clockInTime).toBeUndefined();
+      expect(projected.clockOutTime).toBeUndefined();
+      expect(projected.mileageMiles).toBeUndefined();
+      expect(projected.staffInitials).toBeUndefined();
+      expect(projected.entryInstructions).toBeUndefined();
+      expect('actualStartTime' in projected).toBe(false);
+      expect('actualEndTime' in projected).toBe(false);
+      expect('mileageMiles' in projected).toBe(false);
+      expect('staffInitials' in projected).toBe(false);
+      expect('entryInstructions' in projected).toBe(false);
       expect(projected.caregiver).toEqual({
         id: CAREGIVER_ID,
         firstName: 'Jane',
@@ -248,6 +269,10 @@ describe('E5 RBAC — Minimum-Necessary Data Projections', () => {
     expect(projectedList).toHaveLength(1);
     expect(projectedList[0]?.caregiverPhone).toBeUndefined();
     expect(projectedList[0]?.completionNotes).toBeUndefined();
+    expect(projectedList[0]?.actualStartTime).toBeUndefined();
+    expect(projectedList[0]?.mileageMiles).toBeUndefined();
+    expect(projectedList[0]?.staffInitials).toBeUndefined();
+    expect(projectedList[0]?.entryInstructions).toBeUndefined();
   });
 
   it('strips billing/payroll from visits for CAREGIVER while keeping operational fields', () => {
@@ -257,6 +282,11 @@ describe('E5 RBAC — Minimum-Necessary Data Projections', () => {
     expect(projected.id).toBe('visit-1');
     expect(projected.internalNotes).toBe('Staff-only note');
     expect(projected.completionNotes).toBe('Clinical completion summary');
+    expect(projected.actualStartTime).toBe('2026-01-10T09:04:00Z');
+    expect(projected.actualEndTime).toBe('2026-01-10T11:02:00Z');
+    expect(projected.mileageMiles).toBe(12.4);
+    expect(projected.staffInitials).toBe('JD');
+    expect(projected.entryInstructions).toBe('Side gate code 4321');
     expect(projected.billingInfo).toBeUndefined();
   });
 

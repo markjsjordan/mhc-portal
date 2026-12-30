@@ -74,6 +74,22 @@ const VISIT_FAMILY_REDACTED_FIELDS = new Set([
   'pay_rate',
   'riskFlags',
   'risk_flags',
+  'actualStartTime',
+  'actual_start_time',
+  'actualEndTime',
+  'actual_end_time',
+  'actualDuration',
+  'actual_duration',
+  'clockInTime',
+  'clock_in_time',
+  'clockOutTime',
+  'clock_out_time',
+  'mileageMiles',
+  'mileage_miles',
+  'staffInitials',
+  'staff_initials',
+  'entryInstructions',
+  'entry_instructions',
 ]);
 
 const VISIT_CAREGIVER_REDACTED_FIELDS = new Set([
