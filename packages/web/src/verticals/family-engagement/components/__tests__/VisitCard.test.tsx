@@ -106,4 +106,28 @@ describe('Family VisitCard', () => {
     render(<VisitCard visit={makeVisit()} />);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
+
+  it('formats visit times in Eastern Time 12-hour format (wdvf3af2w9)', () => {
+    const { unmount } = render(
+      <VisitCard
+        visit={makeVisit({
+          scheduledStartTime: '2026-12-30T20:00:00.000Z' as VisitSummary['scheduledStartTime'],
+          scheduledEndTime: '2026-12-30T21:00:00.000Z' as VisitSummary['scheduledEndTime'],
+        })}
+      />
+    );
+    expect(screen.getByText('3:00 PM - 4:00 PM ET')).toBeInTheDocument();
+    expect(screen.queryByText(/10:00 AM/)).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <VisitCard
+        visit={makeVisit({
+          scheduledStartTime: '2026-07-15T19:00:00.000Z' as VisitSummary['scheduledStartTime'],
+          scheduledEndTime: '2026-07-15T20:00:00.000Z' as VisitSummary['scheduledEndTime'],
+        })}
+      />
+    );
+    expect(screen.getByText('3:00 PM - 4:00 PM ET')).toBeInTheDocument();
+  });
 });

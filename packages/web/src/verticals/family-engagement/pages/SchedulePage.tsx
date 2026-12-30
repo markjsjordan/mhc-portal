@@ -299,6 +299,7 @@ export const SchedulePage: React.FC = () => {
                               weekday: 'short',
                               month: 'short',
                               day: 'numeric',
+                              timeZone: 'America/New_York',
                             })}
                           </span>
                         </div>
@@ -308,12 +309,17 @@ export const SchedulePage: React.FC = () => {
                             {new Date(selectedVisit.scheduledStartTime).toLocaleTimeString('en-US', {
                               hour: 'numeric',
                               minute: '2-digit',
+                              hour12: true,
+                              timeZone: 'America/New_York',
                             })}{' '}
                             -{' '}
                             {new Date(selectedVisit.scheduledEndTime).toLocaleTimeString('en-US', {
                               hour: 'numeric',
                               minute: '2-digit',
-                            })}
+                              hour12: true,
+                              timeZone: 'America/New_York',
+                            })}{' '}
+                            ET
                           </span>
                         </div>
                         <div className="flex items-center justify-between py-2 border-t border-gray-200">
