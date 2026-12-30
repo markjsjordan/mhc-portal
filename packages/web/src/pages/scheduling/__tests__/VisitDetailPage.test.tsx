@@ -15,6 +15,9 @@ let mockSectionAccess: Record<string, { canWrite: boolean; readOnly: boolean }> 
 };
 
 vi.mock('@/core/hooks', () => ({
+  useAuth: () => ({
+    user: { name: 'Sarah Jenkins' },
+  }),
   usePermissions: () => ({
     can: mockCan,
     hasAnyRole: mockHasAnyRole,

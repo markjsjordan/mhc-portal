@@ -12,6 +12,9 @@ vi.mock('@/core/hooks/index.js', () => ({
     get: mockGet,
     patch: mockPatch,
   }),
+  useAuth: () => ({
+    user: { name: 'Sarah Jenkins' },
+  }),
 }));
 
 const baseVisit: Visit = {

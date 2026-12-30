@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, AlertTriangle, Clock, Edit3, ShieldCheck, History } from 'lucide-react';
-import { useApiClient } from '@/core/hooks/index.js';
+import { useApiClient, useAuth } from '@/core/hooks/index.js';
 import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
 import { Textarea } from '@/components/ui/textarea.js';
@@ -52,6 +52,20 @@ interface VisitCompletionSectionProps {
   initialTasks: VisitCompletionTaskItem[];
   canEditCompletion: boolean;
   onCompleted: () => void;
+  manualTimeIn?: string;
+  manualTimeOut?: string;
+}
+
+function getProfileInitials(name?: string | null): string {
+  if (!name) return '';
+  return name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join('')
+    .toUpperCase();
 }
 
 function toDatetimeLocalValue(isoOrDate: string | Date): string {
@@ -66,8 +80,16 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
   initialTasks,
   canEditCompletion,
   onCompleted,
+  manualTimeIn,
+  manualTimeOut,
 }) => {
   const apiClient = useApiClient();
+  const { user } = useAuth();
+  const profileInitials = useMemo(
+    () => getProfileInitials(user?.name),
+    [user?.name]
+  );
+
   const [completion, setCompletion] = useState<VisitCompletionRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -79,15 +101,21 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
   const [tasks, setTasks] = useState<VisitCompletionTaskItem[]>(initialTasks);
   const [observations] = useState('');
   const [adverseEvents] = useState('');
-  const [timeIn] = useState(() =>
+  const [defaultTimeIn] = useState(() =>
     toDatetimeLocalValue(visit.actualStartTime ?? new Date(Date.now() - 60 * 60 * 1000))
   );
-  const [timeOut] = useState(() =>
+  const [defaultTimeOut] = useState(() =>
     toDatetimeLocalValue(visit.actualEndTime ?? new Date())
   );
-  const [confirmationMethod, setConfirmationMethod] = useState<'PIN' | 'SIGNATURE'>('PIN');
-  const [confirmationPin, setConfirmationPin] = useState('');
-  const [signatureName, setSignatureName] = useState('');
+  const timeIn = manualTimeIn && manualTimeIn.trim().length > 0 ? manualTimeIn : defaultTimeIn;
+  const timeOut = manualTimeOut && manualTimeOut.trim().length > 0 ? manualTimeOut : defaultTimeOut;
+  const [initials, setInitials] = useState<string>(() => profileInitials);
+
+  useEffect(() => {
+    if (profileInitials && !initials) {
+      setInitials(profileInitials);
+    }
+  }, [profileInitials, initials]);
 
   // Coordinator post-submit edit state
   const [isEditing, setIsEditing] = useState(false);
@@ -159,9 +187,8 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
         adverseEvents: adverseEvents.trim() || undefined,
         timeIn: new Date(timeIn).toISOString(),
         timeOut: new Date(timeOut).toISOString(),
-        confirmationMethod,
-        confirmationPin: confirmationMethod === 'PIN' ? confirmationPin.trim() || undefined : undefined,
-        signatureName: confirmationMethod === 'SIGNATURE' ? signatureName.trim() || undefined : undefined,
+        confirmationMethod: 'SIGNATURE' as const,
+        signatureName: initials.trim() || undefined,
       };
       const res = await apiClient.patch<{ success: boolean; data: VisitCompletionRecord }>(
         `/api/visits/${visit.id}/complete`,
@@ -450,53 +477,26 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
           </p>
 
           {outcome === 'COMPLETED' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t">
-              <div className="block text-xs font-medium text-gray-700">
-                <span>Caregiver Identity Confirmation</span>
-                <Select
-                  value={confirmationMethod}
-                  onValueChange={(value) => setConfirmationMethod(value as 'PIN' | 'SIGNATURE')}
-                >
-                  <SelectTrigger className="mt-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="PIN">PIN Confirmation</SelectItem>
-                    <SelectItem value="SIGNATURE">Typed Signature</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {confirmationMethod === 'PIN' ? (
-                <label className="block text-xs font-medium text-gray-700">
-                  4–8 Digit PIN
-                  <Input
-                    type="password"
-                    inputMode="numeric"
-                    pattern="\d{4,8}"
-                    value={confirmationPin}
-                    onChange={(e) => setConfirmationPin(e.target.value)}
-                    required
-                    data-testid="completion-pin-input"
-                    placeholder="Enter 4-8 digit PIN"
-                    className="mt-1"
-                  />
-                </label>
-              ) : (
-                <label className="block text-xs font-medium text-gray-700">
-                  Full Name Signature
-                  <Input
-                    type="text"
-                    value={signatureName}
-                    onChange={(e) => setSignatureName(e.target.value)}
-                    required
-                    minLength={2}
-                    data-testid="completion-signature-input"
-                    placeholder="Type full name to sign"
-                    className="mt-1"
-                  />
-                </label>
-              )}
+            <div className="pt-2 border-t max-w-xs">
+              <label className="block text-xs font-medium text-gray-700">
+                Caregiver Initials (Confirm Completion)
+                <Input
+                  type="text"
+                  maxLength={8}
+                  value={initials}
+                  onChange={(e) => setInitials(e.target.value.toUpperCase())}
+                  required
+                  minLength={2}
+                  data-testid="completion-initials-input"
+                  placeholder="e.g. SJ"
+                  className="mt-1 uppercase"
+                />
+                {profileInitials && (
+                  <span className="mt-1 block text-[11px] font-normal text-gray-500">
+                    Auto-filled from your logged-in profile.
+                  </span>
+                )}
+              </label>
             </div>
           )}
 
