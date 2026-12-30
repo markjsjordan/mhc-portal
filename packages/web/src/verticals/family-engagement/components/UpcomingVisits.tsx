@@ -8,6 +8,7 @@ import React from 'react';
 import type { VisitSummary } from '@folkcare/family-engagement';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card.js';
 import { Badge } from '@/components/ui/badge.js';
+import { User } from 'lucide-react';
 
 interface UpcomingVisitsProps {
   visits: VisitSummary[];
@@ -64,6 +65,11 @@ export const UpcomingVisits: React.FC<UpcomingVisitsProps> = ({ visits }) => {
               ? visit.familyNotes[0]?.noteText
               : visit.visitNotes;
 
+          const trimmedCaregiverName = visit.caregiverName?.trim() ?? '';
+          const hasCaregiver = trimmedCaregiverName.length > 0;
+          const caregiverDisplayName = hasCaregiver ? trimmedCaregiverName : 'Unassigned';
+          const caregiverInitial = hasCaregiver ? trimmedCaregiverName.charAt(0).toUpperCase() : '';
+
           return (
             <div
               key={visit.id}
@@ -73,19 +79,26 @@ export const UpcomingVisits: React.FC<UpcomingVisitsProps> = ({ visits }) => {
                 {visit.caregiverPhotoUrl ? (
                   <img
                     src={visit.caregiverPhotoUrl}
-                    alt={visit.caregiverName || 'Assigned Caregiver'}
+                    alt={caregiverDisplayName}
                     className="h-12 w-12 rounded-full object-cover"
                   />
-                ) : (
+                ) : hasCaregiver ? (
                   <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-100 text-lg font-semibold text-primary-700">
-                    {(visit.caregiverName || 'U').charAt(0)}
+                    {caregiverInitial}
+                  </div>
+                ) : (
+                  <div
+                    data-testid="unassigned-caregiver-avatar"
+                    className="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-500"
+                  >
+                    <User className="h-5 w-5" aria-hidden="true" />
                   </div>
                 )}
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-1 flex-wrap">
                   <h3 className="text-sm font-semibold text-gray-900">
-                    {visit.caregiverName || 'Assigned Caregiver'}
+                    {caregiverDisplayName}
                   </h3>
                   <Badge variant={statusVariant} className="text-xs">
                     {visit.status}
