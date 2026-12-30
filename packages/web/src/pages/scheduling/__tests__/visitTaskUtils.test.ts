@@ -117,6 +117,7 @@ describe('visitTaskUtils', () => {
       ]);
       expect(PAPER_LOG_TASKS).toHaveLength(26);
       expect(new Set(PAPER_LOG_TASKS.map((t) => t.id)).size).toBe(26);
+      expect(PAPER_LOG_TASKS.every((t) => !t.required)).toBe(true);
 
       const counts = PAPER_LOG_TASKS.reduce<Record<string, number>>((acc, task) => {
         acc[task.category] = (acc[task.category] ?? 0) + 1;
