@@ -41,7 +41,7 @@ import { useCaregiver } from '../../verticals/caregivers';
 import { Badge } from '@/components/ui/badge.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
 import { Input } from '@/components/ui/input.js';
-import { usePermissions } from '@/core/hooks';
+import { useAuth, usePermissions } from '@/core/hooks';
 import { useSectionAccess } from '@/core/hooks/permissions';
 import { ADMIN_ROLES } from '@/core/types/auth';
 import { getVisitTypeConfig } from './visitTypeConfig';
@@ -207,14 +207,30 @@ export const VisitDetailPage: React.FC = () => {
     }));
   }, [visit, carePlanTasksResult]);
 
+  const { user: currentUser } = useAuth();
   const [taskOverrides, setTaskOverrides] = useState<
     Record<string, { completed: boolean; completedAt?: string }>
   >({});
   const [taskCategoryFilter, setTaskCategoryFilter] = useState<PaperLogTaskCategory | 'ALL'>('ALL');
   const [showCheckedOnly, setShowCheckedOnly] = useState(false);
   const [mileageMiles, setMileageMiles] = useState('');
-  const [staffInitials, setStaffInitials] = useState('');
+  const profileInitials = currentUser?.name
+    ? currentUser.name
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part) => part.charAt(0))
+        .join('')
+        .toUpperCase()
+    : '';
+
+  const [staffInitialsOverride, setStaffInitialsOverride] = useState<string | null>(null);
+  const staffInitials = staffInitialsOverride ?? profileInitials;
+  const setStaffInitials = setStaffInitialsOverride;
   const [rnSignedOff, setRnSignedOff] = useState(false);
+  const [manualTimeIn, setManualTimeIn] = useState('');
+  const [manualTimeOut, setManualTimeOut] = useState('');
 
   const tasks = useMemo<VisitTaskItem[]>(() => {
     return derivedTasks.map((t) => {
@@ -600,6 +616,26 @@ export const VisitDetailPage: React.FC = () => {
         >
           <div className="flex items-center gap-3 flex-wrap">
             <VisitClockControl visit={visit} />
+            <label className="flex items-center gap-1.5 text-xs font-medium text-gray-700">
+              <span>Time In</span>
+              <Input
+                type="datetime-local"
+                value={manualTimeIn}
+                onChange={(e) => setManualTimeIn(e.target.value)}
+                data-testid="visit-bar-time-in"
+                className="h-8 w-auto text-xs"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 text-xs font-medium text-gray-700">
+              <span>Time Out</span>
+              <Input
+                type="datetime-local"
+                value={manualTimeOut}
+                onChange={(e) => setManualTimeOut(e.target.value)}
+                data-testid="visit-bar-time-out"
+                className="h-8 w-auto text-xs"
+              />
+            </label>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <Badge
@@ -1051,6 +1087,8 @@ export const VisitDetailPage: React.FC = () => {
           completed: Boolean(t.completed),
         }))}
         canEditCompletion={canEditVisit}
+        manualTimeIn={manualTimeIn}
+        manualTimeOut={manualTimeOut}
         onCompleted={() => {
           void refetch();
         }}
