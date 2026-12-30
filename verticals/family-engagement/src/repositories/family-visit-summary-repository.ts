@@ -49,6 +49,63 @@ function toIso(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
+const EASTERN_TIME_ZONE = 'America/New_York';
+
+const easternPartsFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: EASTERN_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+function getEasternOffsetMs(utcMs: number): number {
+  const parts = easternPartsFormatter.formatToParts(new Date(utcMs));
+  const get = (type: Intl.DateTimeFormatPartTypes): number =>
+    Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const asUtc = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour'),
+    get('minute'),
+    get('second')
+  );
+  return asUtc - utcMs;
+}
+
+/**
+ * Parse a naive `YYYY-MM-DDTHH:MM:SS` wall-clock timestamp as Eastern Time
+ * (`America/New_York`), correctly applying EST (-05:00) or EDT (-04:00).
+ * Strings that already include a timezone offset are parsed as-is.
+ */
+export function parseEasternWallClock(value: string): Date {
+  if (!value) {
+    return new Date(NaN);
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?$/.exec(value);
+  if (!match) {
+    return new Date(value);
+  }
+  const [, y, m, d, hh, mm, ss, frac] = match;
+  const ms = frac ? Number(frac.slice(0, 3).padEnd(3, '0')) : 0;
+  const naiveUtcMs = Date.UTC(
+    Number(y),
+    Number(m) - 1,
+    Number(d),
+    Number(hh),
+    Number(mm),
+    Number(ss),
+    ms
+  );
+  const firstOffset = getEasternOffsetMs(naiveUtcMs);
+  const secondOffset = getEasternOffsetMs(naiveUtcMs - firstOffset);
+  return new Date(naiveUtcMs - secondOffset);
+}
+
 function toDate(value: unknown): Date | undefined {
   if (value instanceof Date) {
     return value;
@@ -139,8 +196,8 @@ export class FamilyVisitSummaryRepository {
         visitId,
         clientId: str(v['client_id']) as UUID,
         familyMemberIds: [],
-        scheduledStartTime: new Date(str(v['scheduled_start'])),
-        scheduledEndTime: new Date(str(v['scheduled_end'])),
+        scheduledStartTime: parseEasternWallClock(str(v['scheduled_start'])),
+        scheduledEndTime: parseEasternWallClock(str(v['scheduled_end'])),
         caregiverName,
         tasksCompleted: tasksByVisit.get(visitId) ?? [],
         status: VISIT_STATUS_MAP[str(v['status'])] ?? 'SCHEDULED',
