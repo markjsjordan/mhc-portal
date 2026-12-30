@@ -23,15 +23,20 @@ export const VisitCard: React.FC<VisitCardProps> = ({ visit, onClick }) => {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
+    timeZone: 'America/New_York',
   });
 
   const timeStr = `${startTime.toLocaleTimeString('en-US', {
     hour: 'numeric',
     minute: '2-digit',
+    hour12: true,
+    timeZone: 'America/New_York',
   })} - ${endTime.toLocaleTimeString('en-US', {
     hour: 'numeric',
     minute: '2-digit',
-  })}`;
+    hour12: true,
+    timeZone: 'America/New_York',
+  })} ET`;
 
   const statusConfig = {
     UNASSIGNED: {
