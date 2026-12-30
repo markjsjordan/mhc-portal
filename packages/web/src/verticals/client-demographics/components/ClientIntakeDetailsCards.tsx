@@ -165,7 +165,6 @@ export const ClientIntakeDetailsCards: React.FC<ClientIntakeDetailsCardsProps> =
       (consents.careAgreement ||
         consents.hipaa ||
         consents.financialResponsibility ||
-        consents.evv ||
         hasText(consents.signature) ||
         hasText(consents.signedDate))
   );
@@ -636,12 +635,6 @@ export const ClientIntakeDetailsCards: React.FC<ClientIntakeDetailsCardsProps> =
                 <span className="text-sm text-gray-700">Financial Responsibility</span>
                 <Badge variant={consents.financialResponsibility ? 'default' : 'secondary'}>
                   {consents.financialResponsibility ? 'Signed' : 'Not signed'}
-                </Badge>
-              </div>
-              <div className="flex items-center justify-between rounded-md border border-gray-100 bg-gray-50 px-3 py-2">
-                <span className="text-sm text-gray-700">EVV Consent</span>
-                <Badge variant={consents.evv ? 'default' : 'secondary'}>
-                  {consents.evv ? 'Signed' : 'Not signed'}
                 </Badge>
               </div>
             </div>

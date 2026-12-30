@@ -743,7 +743,7 @@ export class ClientRepository extends Repository<Client> {
       consents.careAgreement,
       consents.hipaa,
       consents.financialResponsibility,
-      consents.evv,
+      Boolean(consents.evv),
       consents.signature ?? '',
       consents.signedDate ?? '',
       actorId,

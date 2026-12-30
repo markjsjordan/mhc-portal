@@ -41,7 +41,6 @@ export interface ClientConsents {
   careAgreement: boolean;
   hipaa: boolean;
   financialResponsibility: boolean;
-  evv: boolean;
   signature: string;
   signedDate: string;
   recordedAt?: string;

@@ -95,7 +95,6 @@ describe('ClientIntakeDetailsCards', () => {
         careAgreement: true,
         hipaa: true,
         financialResponsibility: true,
-        evv: false,
         signature: 'Eleanor Vance',
         signedDate: '2026-01-15',
       },

@@ -100,7 +100,7 @@ const consentsSchema = z.object({
   careAgreement: z.boolean(),
   hipaa: z.boolean(),
   financialResponsibility: z.boolean(),
-  evv: z.boolean(),
+  evv: z.boolean().optional(),
   signature: z.string(),
   signedDate: z.string(),
 });

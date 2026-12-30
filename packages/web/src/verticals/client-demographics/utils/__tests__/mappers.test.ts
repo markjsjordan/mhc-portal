@@ -104,10 +104,10 @@ describe('mapClientToIntakeData', () => {
           careAgreement: true,
           hipaa: true,
           financialResponsibility: true,
-          evv: true,
           signature: 'Jane Doe',
           signedDate: '2026-11-15',
-        },
+          evv: false,
+        } as Client['consents'],
         primaryPhysician: {
           name: 'Dr. House',
           phone: { number: '5125550000', type: 'WORK', isPrimary: true },
@@ -149,8 +149,8 @@ describe('mapClientToIntakeData', () => {
       careAgreement: true,
       hipaa: true,
       financialResponsibility: true,
-      evv: true,
     });
+    expect('evv' in data.consents).toBe(false);
     expect(data.signature).toBe('Jane Doe');
     expect(data.signedDate).toBe('2026-11-15');
     expect(data.physician).toEqual({ name: 'Dr. House', phone: '5125550000' });
