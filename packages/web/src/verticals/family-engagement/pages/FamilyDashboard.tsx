@@ -60,6 +60,10 @@ export const FamilyDashboard: React.FC = () => {
   // For demo purposes, use hardcoded name if no data
   const clientName = dashboardData?.client?.name || 'Margaret Johnson';
   const firstName = clientName.split(' ')[0];
+  const familyMemberFirstName = user?.name?.trim().split(/\s+/)[0];
+  const greeting = familyMemberFirstName
+    ? `Welcome, ${familyMemberFirstName}`
+    : 'Welcome, Family Member';
 
   if (isLoading) {
     return (
@@ -138,7 +142,7 @@ export const FamilyDashboard: React.FC = () => {
       {/* Welcome Header */}
       <div className="space-y-2">
         <h1 className="text-3xl font-bold text-gray-900">
-          Welcome, Family Member
+          {greeting}
         </h1>
         <p className="text-lg text-gray-600">
           Here's what's happening with {firstName}'s care
