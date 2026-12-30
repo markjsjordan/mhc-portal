@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { deriveVisitTasks, formatTimeString } from '../visitTaskUtils';
+import {
+  deriveVisitTasks,
+  formatTimeString,
+  PAPER_LOG_TASKS,
+  PAPER_LOG_TASK_CATEGORIES,
+} from '../visitTaskUtils';
 import type { Visit } from '../../../verticals/scheduling-visits/types';
 
 describe('visitTaskUtils', () => {
@@ -98,6 +103,32 @@ describe('visitTaskUtils', () => {
       expect(tasks[0]?.title).toBe('External Care Plan Task');
       expect(tasks[0]?.completed).toBe(true);
       expect(tasks[0]?.required).toBe(true);
+    });
+  });
+
+  describe('PAPER_LOG_TASKS (VIS-05)', () => {
+    it('defines exactly 26 paper-log tasks across 5 groups with unique IDs', () => {
+      expect(PAPER_LOG_TASK_CATEGORIES).toEqual([
+        'Personal Care',
+        'Meals',
+        'Activity',
+        'Homemaker',
+        'Other',
+      ]);
+      expect(PAPER_LOG_TASKS).toHaveLength(26);
+      expect(new Set(PAPER_LOG_TASKS.map((t) => t.id)).size).toBe(26);
+
+      const counts = PAPER_LOG_TASKS.reduce<Record<string, number>>((acc, task) => {
+        acc[task.category] = (acc[task.category] ?? 0) + 1;
+        return acc;
+      }, {});
+      expect(counts).toEqual({
+        'Personal Care': 6,
+        Meals: 2,
+        Activity: 6,
+        Homemaker: 8,
+        Other: 4,
+      });
     });
   });
 });

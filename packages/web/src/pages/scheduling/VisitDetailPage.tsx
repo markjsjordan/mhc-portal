@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Key,
-  FileText,
   Printer,
   Calendar,
   Check,
@@ -30,6 +29,7 @@ import {
   MatchAssignCaregiverModal,
   VisitNotesSection,
   VisitSeriesScopeModal,
+  VisitClockControl,
 } from '../../verticals/scheduling-visits';
 import type {
   VisitSeriesScopeAction,
@@ -39,6 +39,8 @@ import { VisitCompletionSection } from '../../verticals/scheduling-visits/compon
 import { useClient } from '../../verticals/client-demographics';
 import { useCaregiver } from '../../verticals/caregivers';
 import { Badge } from '@/components/ui/badge.js';
+import { Checkbox } from '@/components/ui/checkbox.js';
+import { Input } from '@/components/ui/input.js';
 import { usePermissions } from '@/core/hooks';
 import { useSectionAccess } from '@/core/hooks/permissions';
 import { ADMIN_ROLES } from '@/core/types/auth';
@@ -47,6 +49,9 @@ import type { Visit } from '../../verticals/scheduling-visits/types';
 import { useTasks } from '../../verticals/care-plans/hooks/use-care-plans';
 import {
   deriveVisitTasks,
+  PAPER_LOG_TASKS,
+  PAPER_LOG_TASK_CATEGORIES,
+  type PaperLogTaskCategory,
   type VisitTaskItem,
 } from './visitTaskUtils';
 import { Button, buttonVariants } from '@/components/ui/button.js';
@@ -183,14 +188,33 @@ export const VisitDetailPage: React.FC = () => {
     Boolean(visit?.id && visit.clientId)
   );
 
-  // Dynamic task checklist derived from visit care plan / service type / visit tasks
+  const isNurseRole = hasAnyRole(['NURSE', 'RN', 'CLINICAL_SUPERVISOR', ...ADMIN_ROLES]);
+  const isFamilyRole =
+    hasAnyRole(['FAMILY', 'FAMILY_MEMBER', 'CLIENT']) &&
+    !hasAnyRole(['CAREGIVER', 'NURSE', 'RN', 'CLINICAL_SUPERVISOR', 'COORDINATOR', 'SCHEDULER', ...ADMIN_ROLES]);
+
+  // Dynamic task checklist derived from visit care plan / service type / visit tasks;
+  // defaults to the 26 paper-log tasks (VIS-05) when no persisted tasks exist.
   const derivedTasks = useMemo<VisitTaskItem[]>(() => {
-    return deriveVisitTasks(visit, carePlanTasksResult?.items);
+    const persisted = deriveVisitTasks(visit, carePlanTasksResult?.items);
+    if (persisted.length > 0) return persisted;
+    return PAPER_LOG_TASKS.map((t) => ({
+      id: t.id,
+      title: t.title,
+      category: t.category,
+      required: t.required,
+      completed: false,
+    }));
   }, [visit, carePlanTasksResult]);
 
   const [taskOverrides, setTaskOverrides] = useState<
     Record<string, { completed: boolean; completedAt?: string }>
   >({});
+  const [taskCategoryFilter, setTaskCategoryFilter] = useState<PaperLogTaskCategory | 'ALL'>('ALL');
+  const [showCheckedOnly, setShowCheckedOnly] = useState(false);
+  const [mileageMiles, setMileageMiles] = useState('');
+  const [staffInitials, setStaffInitials] = useState('');
+  const [rnSignedOff, setRnSignedOff] = useState(false);
 
   const tasks = useMemo<VisitTaskItem[]>(() => {
     return derivedTasks.map((t) => {
@@ -206,6 +230,14 @@ export const VisitDetailPage: React.FC = () => {
       return t;
     });
   }, [derivedTasks, taskOverrides, visit?.id]);
+
+  const filteredTasks = useMemo<VisitTaskItem[]>(() => {
+    return tasks.filter((t) => {
+      if (taskCategoryFilter !== 'ALL' && t.category !== taskCategoryFilter) return false;
+      if (showCheckedOnly && !t.completed) return false;
+      return true;
+    });
+  }, [tasks, taskCategoryFilter, showCheckedOnly]);
 
   const handleToggleTask = (taskId: string) => {
     const currentTask = tasks.find((t) => t.id === taskId);
@@ -560,6 +592,46 @@ export const VisitDetailPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Single Time In / Time Out Bar (VIS-08) with RN Sign Off (VIS-06) — staff roles only */}
+      {!isFamilyRole && (
+        <div
+          data-testid="visit-time-action-bar"
+          className="rounded-xl p-4 bg-white border border-gray-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 flex-wrap">
+            <VisitClockControl visit={visit} />
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Badge
+              data-testid="rn-signoff-badge"
+              variant="outline"
+              className={
+                rnSignedOff
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                  : 'border-amber-300 bg-amber-50 text-amber-800'
+              }
+            >
+              {rnSignedOff ? 'RN Signed Off' : 'Pending RN Sign-Off'}
+            </Badge>
+            {isNurseRole && !rnSignedOff && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="rn-signoff-button"
+                onClick={() => {
+                  setRnSignedOff(true);
+                  toast.success('Visit signed off (RN oversight).');
+                }}
+              >
+                <ShieldCheck className="w-4 h-4 mr-1.5 text-emerald-600" />
+                Sign Off Visit
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 3-Column Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Column 1: Client Demographics & Address with Access Instructions */}
@@ -778,18 +850,6 @@ export const VisitDetailPage: React.FC = () => {
               </div>
             )}
 
-            {/* Visit Notes */}
-            {visit.completionNotes && (
-              <div className="pt-3 border-t border-gray-100">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1 flex items-center gap-1">
-                  <FileText className="w-3.5 h-3.5 text-gray-400" />
-                  Visit Documentation
-                </p>
-                <p className="text-xs text-gray-700 bg-gray-50 p-3 rounded-lg border border-gray-200 leading-relaxed italic">
-                  "{visit.completionNotes}"
-                </p>
-              </div>
-            )}
           </div>
         </div>
 
@@ -827,15 +887,59 @@ export const VisitDetailPage: React.FC = () => {
                 />
               </div>
 
+              {/* Category Filter Pills & Show Checked Only Toggle (VIS-05) */}
+              <div className="space-y-2 mb-3" data-testid="task-filter-controls">
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={taskCategoryFilter === 'ALL' ? 'default' : 'outline'}
+                    data-testid="task-filter-all"
+                    onClick={() => setTaskCategoryFilter('ALL')}
+                    className="h-6 px-2 rounded-full text-[11px] font-medium"
+                  >
+                    All ({tasks.length})
+                  </Button>
+                  {PAPER_LOG_TASK_CATEGORIES.map((category) => {
+                    const count = tasks.filter((t) => t.category === category).length;
+                    return (
+                      <Button
+                        key={category}
+                        type="button"
+                        size="sm"
+                        variant={taskCategoryFilter === category ? 'default' : 'outline'}
+                        data-testid={`task-filter-${category.toLowerCase().replace(/\s+/g, '-')}`}
+                        onClick={() => setTaskCategoryFilter(category)}
+                        className="h-6 px-2 rounded-full text-[11px] font-medium"
+                      >
+                        {category} ({count})
+                      </Button>
+                    );
+                  })}
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-gray-600 cursor-pointer select-none">
+                  <Checkbox
+                    data-testid="show-checked-only-toggle"
+                    checked={showCheckedOnly}
+                    onCheckedChange={(checked) => setShowCheckedOnly(Boolean(checked))}
+                  />
+                  Show checked only
+                </label>
+              </div>
+
               {/* Tasks List */}
-              <div className="space-y-2">
-                {tasks.length === 0 && (
+              <div className="space-y-2 max-h-96 overflow-y-auto pr-1" data-testid="care-task-checklist">
+                {filteredTasks.length === 0 && (
                   <div
                     data-testid="visit-tasks-empty-state"
                     className="p-4 rounded-lg border border-dashed border-gray-300 bg-gray-50 text-center text-xs text-gray-600"
                   >
-                    <p className="font-medium text-gray-800">No tasks assigned to this visit</p>
-                    {!isLocked && canEditVisit ? (
+                    <p className="font-medium text-gray-800">
+                      {tasks.length === 0
+                        ? 'No tasks assigned to this visit'
+                        : 'No tasks match the active filter'}
+                    </p>
+                    {tasks.length === 0 && !isLocked && canEditVisit && !isFamilyRole && (
                       <Button
                         type="button"
                         variant="link"
@@ -844,16 +948,16 @@ export const VisitDetailPage: React.FC = () => {
                       >
                         Add tasks via Edit Visit
                       </Button>
-                    ) : (
-                      <p className="mt-1 text-gray-500">Tasks can be added by a user with edit access.</p>
                     )}
                   </div>
                 )}
-                {tasks.map((task) => (
+                {filteredTasks.map((task) => (
                   <div
                     key={task.id}
-                    onClick={() => handleToggleTask(task.id)}
-                    className={`p-3 rounded-lg border text-xs cursor-pointer transition-all flex items-start gap-2.5 ${
+                    onClick={isFamilyRole ? undefined : () => handleToggleTask(task.id)}
+                    className={`p-3 rounded-lg border text-xs transition-all flex items-start gap-2.5 ${
+                      isFamilyRole ? 'cursor-default' : 'cursor-pointer'
+                    } ${
                       task.completed
                         ? 'bg-emerald-50/50 border-emerald-200 text-gray-800'
                         : 'bg-white border-gray-200 hover:border-blue-300 text-gray-700'
@@ -879,7 +983,7 @@ export const VisitDetailPage: React.FC = () => {
                         </span>
                         {task.required && (
                           <span className="text-[10px] bg-red-50 text-red-700 px-1.5 py-0.2 rounded border border-red-200 font-bold">
-                            Required
+                            Req
                           </span>
                         )}
                       </div>
@@ -888,7 +992,7 @@ export const VisitDetailPage: React.FC = () => {
                           Category: {task.category}
                         </span>
                       )}
-                      {task.completedAt && (
+                      {task.completedAt && !isFamilyRole && (
                         <span className="text-[10px] text-emerald-700 font-medium mt-0.5 block">
                           Completed at {task.completedAt}
                         </span>
@@ -897,6 +1001,42 @@ export const VisitDetailPage: React.FC = () => {
                   </div>
                 ))}
               </div>
+
+              {/* Internal-only Mileage to Bill Client (mi) & Staff Initials (VIS-05) */}
+              {!isFamilyRole && (
+                <div
+                  data-testid="visit-mileage-initials"
+                  className="mt-4 pt-4 border-t border-gray-200 grid grid-cols-1 sm:grid-cols-2 gap-3"
+                >
+                  <label className="block text-[11px] font-medium text-gray-700">
+                    Mileage to Bill Client (mi){' '}
+                    <span className="text-amber-700 font-normal">(Internal Only)</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      inputMode="decimal"
+                      placeholder="e.g. 12.5"
+                      value={mileageMiles}
+                      onChange={(e) => setMileageMiles(e.target.value)}
+                      data-testid="mileage-miles-input"
+                      className="mt-1 h-8 text-xs"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-medium text-gray-700">
+                    Staff Initials
+                    <Input
+                      type="text"
+                      maxLength={8}
+                      placeholder="e.g. SJ"
+                      value={staffInitials}
+                      onChange={(e) => setStaffInitials(e.target.value.toUpperCase())}
+                      data-testid="staff-initials-input"
+                      className="mt-1 h-8 text-xs uppercase"
+                    />
+                  </label>
+                </div>
+              )}
             </div>
           </div>
         </div>

@@ -89,3 +89,58 @@ export function deriveVisitTasks(
   // No persisted tasks: never fabricate clinical/care tasks (audit compliance).
   return [];
 }
+
+export const PAPER_LOG_TASK_CATEGORIES = [
+  'Personal Care',
+  'Meals',
+  'Activity',
+  'Homemaker',
+  'Other',
+] as const;
+
+export type PaperLogTaskCategory = (typeof PAPER_LOG_TASK_CATEGORIES)[number];
+
+export interface PaperLogTaskDefinition {
+  id: string;
+  title: string;
+  category: PaperLogTaskCategory;
+  required: boolean;
+}
+
+/**
+ * 26 exact paper-log care tasks across 5 groups (VIS-05):
+ * Personal Care (6), Meals (2), Activity (6), Homemaker (8), Other (4).
+ */
+export const PAPER_LOG_TASKS: readonly PaperLogTaskDefinition[] = [
+  // Personal Care (6)
+  { id: 'pc-bathing', title: 'Bathing / Shower', category: 'Personal Care', required: true },
+  { id: 'pc-dressing', title: 'Dressing / Grooming', category: 'Personal Care', required: true },
+  { id: 'pc-oral-care', title: 'Oral Care', category: 'Personal Care', required: false },
+  { id: 'pc-toileting', title: 'Toileting / Incontinence Care', category: 'Personal Care', required: false },
+  { id: 'pc-skin-care', title: 'Skin Care / Lotion', category: 'Personal Care', required: false },
+  { id: 'pc-medication-reminder', title: 'Medication Reminder', category: 'Personal Care', required: true },
+  // Meals (2)
+  { id: 'meals-prep', title: 'Meal Preparation', category: 'Meals', required: true },
+  { id: 'meals-assist', title: 'Feeding / Meal Assistance', category: 'Meals', required: false },
+  // Activity (6)
+  { id: 'act-ambulation', title: 'Ambulation / Walking', category: 'Activity', required: false },
+  { id: 'act-transfers', title: 'Transfers / Positioning', category: 'Activity', required: false },
+  { id: 'act-rom', title: 'Range of Motion Exercises', category: 'Activity', required: false },
+  { id: 'act-companionship', title: 'Companionship / Conversation', category: 'Activity', required: false },
+  { id: 'act-cognitive', title: 'Cognitive / Recreational Activity', category: 'Activity', required: false },
+  { id: 'act-errands', title: 'Outing / Escort / Errands', category: 'Activity', required: false },
+  // Homemaker (8)
+  { id: 'hm-light-housekeeping', title: 'Light Housekeeping', category: 'Homemaker', required: false },
+  { id: 'hm-dishes', title: 'Wash Dishes / Clean Kitchen', category: 'Homemaker', required: false },
+  { id: 'hm-laundry', title: 'Laundry / Folding', category: 'Homemaker', required: false },
+  { id: 'hm-linens', title: 'Change Bed Linens', category: 'Homemaker', required: false },
+  { id: 'hm-trash', title: 'Take Out Trash', category: 'Homemaker', required: false },
+  { id: 'hm-sweep-vacuum', title: 'Sweep / Vacuum Floors', category: 'Homemaker', required: false },
+  { id: 'hm-bathroom', title: 'Clean Bathroom', category: 'Homemaker', required: false },
+  { id: 'hm-grocery', title: 'Grocery Shopping / Supplies', category: 'Homemaker', required: false },
+  // Other (4)
+  { id: 'oth-safety-check', title: 'Home Safety Check', category: 'Other', required: true },
+  { id: 'oth-vitals', title: 'Wellness / Vitals Observation', category: 'Other', required: false },
+  { id: 'oth-pet-care', title: 'Pet / Plant Care', category: 'Other', required: false },
+  { id: 'oth-misc', title: 'Other Authorized Task', category: 'Other', required: false },
+];

@@ -4,7 +4,6 @@ import { useApiClient } from '@/core/hooks/index.js';
 import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
 import { Textarea } from '@/components/ui/textarea.js';
-import { Checkbox } from '@/components/ui/checkbox.js';
 import {
   Select,
   SelectContent,
@@ -78,12 +77,12 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
   // Form state for new completion
   const [outcome, setOutcome] = useState<'COMPLETED' | 'NO_SHOW'>('COMPLETED');
   const [tasks, setTasks] = useState<VisitCompletionTaskItem[]>(initialTasks);
-  const [observations, setObservations] = useState('');
-  const [adverseEvents, setAdverseEvents] = useState('');
-  const [timeIn, setTimeIn] = useState(() =>
+  const [observations] = useState('');
+  const [adverseEvents] = useState('');
+  const [timeIn] = useState(() =>
     toDatetimeLocalValue(visit.actualStartTime ?? new Date(Date.now() - 60 * 60 * 1000))
   );
-  const [timeOut, setTimeOut] = useState(() =>
+  const [timeOut] = useState(() =>
     toDatetimeLocalValue(visit.actualEndTime ?? new Date())
   );
   const [confirmationMethod, setConfirmationMethod] = useState<'PIN' | 'SIGNATURE'>('PIN');
@@ -146,12 +145,6 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
   }, [timeIn, timeOut]);
 
   const scheduledDuration = visit.scheduledDuration ?? 60;
-
-  const toggleTask = (taskId: string) => {
-    setTasks((prev) =>
-      prev.map((t) => (t.id === taskId ? { ...t, completed: !t.completed } : t))
-    );
-  };
 
   const handleCompleteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -437,28 +430,6 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
                 </SelectContent>
               </Select>
             </div>
-            <label className="block text-xs font-medium text-gray-700">
-              Time In
-              <Input
-                type="datetime-local"
-                value={timeIn}
-                onChange={(e) => setTimeIn(e.target.value)}
-                required
-                data-testid="completion-time-in"
-                className="mt-1"
-              />
-            </label>
-            <label className="block text-xs font-medium text-gray-700">
-              Time Out
-              <Input
-                type="datetime-local"
-                value={timeOut}
-                onChange={(e) => setTimeOut(e.target.value)}
-                required
-                data-testid="completion-time-out"
-                className="mt-1"
-              />
-            </label>
           </div>
 
           {liveDurationMinutes !== null && (
@@ -472,49 +443,11 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
             </div>
           )}
 
-          {tasks.length > 0 && (
-            <div>
-              <div className="text-xs font-medium text-gray-700 mb-2">Tasks Completed</div>
-              <div className="space-y-1.5">
-                {tasks.map((task) => (
-                  <label
-                    key={task.id}
-                    className="flex items-center gap-2 text-sm text-gray-800 cursor-pointer"
-                  >
-                    <Checkbox
-                      checked={task.completed}
-                      onCheckedChange={() => toggleTask(task.id)}
-                    />
-                    <span>{task.title}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <label className="block text-xs font-medium text-gray-700">
-            Care Observations
-            <Textarea
-              value={observations}
-              onChange={(e) => setObservations(e.target.value)}
-              rows={3}
-              data-testid="completion-observations"
-              placeholder="Document care provided, client mood, and clinical observations..."
-              className="mt-1"
-            />
-          </label>
-
-          <label className="block text-xs font-medium text-gray-700">
-            Adverse Events (if any)
-            <Textarea
-              value={adverseEvents}
-              onChange={(e) => setAdverseEvents(e.target.value)}
-              rows={2}
-              data-testid="completion-adverse-events"
-              placeholder="Document any falls, medication issues, or incidents..."
-              className="mt-1"
-            />
-          </label>
+          <p className="text-xs text-gray-500">
+            Time In / Time Out is tracked in the top bar, care tasks are checked off in{' '}
+            <strong>Task Execution</strong>, and all observations or incidents are documented in
+            the unified <strong>Visit Notes</strong> box below.
+          </p>
 
           {outcome === 'COMPLETED' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t">
