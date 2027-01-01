@@ -172,6 +172,7 @@ export function createAuthRouter(db: Database): Router {
         organizationId as string
       );
       const sections = await resolveEffectiveSections(result.user);
+      const links = await resolvePortalLinks(db, result.user.id);
 
       // Set HttpOnly refresh token cookie
       setRefreshTokenCookie(res, result.tokens.refreshToken);
@@ -182,6 +183,9 @@ export function createAuthRouter(db: Database): Router {
           user: {
             ...result.user,
             sections,
+            ...(links.familyMemberIds.length > 0 ? { familyMemberIds: links.familyMemberIds } : {}),
+            ...(links.familyClientIds.length > 0 ? { familyClientIds: links.familyClientIds } : {}),
+            ...(links.directClientId !== undefined && links.directClientId !== '' ? { directClientId: links.directClientId } : {}),
           },
           tokens: {
             accessToken: result.tokens.accessToken,
