@@ -234,7 +234,6 @@ describe('ClientDetail full-width RN layout redesign (wdvf3af0bc)', () => {
         careAgreement: true,
         hipaa: true,
         financialResponsibility: false,
-        evv: false,
       },
     };
     mockVisitHistoryItems = [
@@ -273,7 +272,7 @@ describe('ClientDetail full-width RN layout redesign (wdvf3af0bc)', () => {
     renderPage();
     const banner = screen.getByTestId('clinical-header-banner');
     expect(banner).toHaveTextContent(/CL-001/);
-    expect(banner).toHaveTextContent(/EVV Consent Unsigned/i);
+    expect(banner).not.toHaveTextContent(/EVV Consent Unsigned/i);
     expect(banner).toHaveTextContent(/Fall Risk/i);
     expect(banner).toHaveTextContent(/DNR/i);
     await waitFor(() => {
