@@ -98,36 +98,43 @@ export const DayAvailabilityEditor: React.FC<DayAvailabilityEditorProps> = ({
             const hasSlotError = Boolean(slot.startTime && slot.endTime && slot.startTime >= slot.endTime);
             return (
               <div key={index} className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-gray-400 flex-shrink-0" />
-                  <Input
-                    type="time"
-                    value={slot.startTime}
-                    disabled={disabled}
-                    onChange={(e) => handleSlotChange(index, 'startTime', e.target.value)}
-                    aria-label={`${dayLabel} slot ${index + 1} start time`}
-                    className={`h-8 w-28 text-xs ${hasSlotError ? 'border-red-500 bg-red-50' : ''}`}
-                  />
-                  <span className="text-xs text-gray-500">to</span>
-                  <Input
-                    type="time"
-                    value={slot.endTime}
-                    disabled={disabled}
-                    onChange={(e) => handleSlotChange(index, 'endTime', e.target.value)}
-                    aria-label={`${dayLabel} slot ${index + 1} end time`}
-                    className={`h-8 w-28 text-xs ${hasSlotError ? 'border-red-500 bg-red-50' : ''}`}
-                  />
-                  {!disabled && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleRemoveSlot(index)}
-                      className="text-gray-400 hover:text-red-600 p-1 h-auto"
-                      aria-label={`Remove ${dayLabel} slot ${index + 1}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
+                <div
+                  className="flex flex-col gap-2 sm:flex-row sm:items-center"
+                  data-testid={`time-slot-row-${dayName}-${index}`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Clock className="h-4 w-4 text-gray-400 flex-shrink-0" />
+                    <Input
+                      type="time"
+                      value={slot.startTime}
+                      disabled={disabled}
+                      onChange={(e) => handleSlotChange(index, 'startTime', e.target.value)}
+                      aria-label={`${dayLabel} slot ${index + 1} start time`}
+                      className={`h-8 w-full min-w-0 sm:w-28 text-xs ${hasSlotError ? 'border-red-500 bg-red-50' : ''}`}
+                    />
+                  </div>
+                  <span className="text-xs text-gray-500 pl-6 sm:pl-0">to</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Input
+                      type="time"
+                      value={slot.endTime}
+                      disabled={disabled}
+                      onChange={(e) => handleSlotChange(index, 'endTime', e.target.value)}
+                      aria-label={`${dayLabel} slot ${index + 1} end time`}
+                      className={`h-8 w-full min-w-0 sm:w-28 text-xs ${hasSlotError ? 'border-red-500 bg-red-50' : ''}`}
+                    />
+                    {!disabled && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleRemoveSlot(index)}
+                        className="text-gray-400 hover:text-red-600 p-1 h-auto flex-shrink-0"
+                        aria-label={`Remove ${dayLabel} slot ${index + 1}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
                 {hasSlotError && (
                   <div className="flex items-center gap-1 text-[11px] text-red-600 pl-6">

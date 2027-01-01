@@ -107,7 +107,7 @@ export const VisitCard: React.FC<VisitCardProps> = ({
   };
 
   const getStatusBorderClasses = () => {
-    const statusStr = (visit.status as string) || '';
+    const statusStr = (visit.status as string);
     if (isVisitUnassigned(visit)) {
       return 'border-2 border-dashed border-[#E67700] bg-[#FFF3BF]';
     }

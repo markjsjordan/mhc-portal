@@ -123,7 +123,7 @@ export const VisitNotesSection: React.FC<VisitNotesSectionProps> = ({ visitId })
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     const trimmed = noteText.trim();
     if (!trimmed) return;
@@ -173,7 +173,7 @@ export const VisitNotesSection: React.FC<VisitNotesSectionProps> = ({ visitId })
     }
   };
 
-  const handleSaveEdit = async (e: React.FormEvent, noteId: string) => {
+  const handleSaveEdit = async (e: React.SyntheticEvent, noteId: string) => {
     e.preventDefault();
     const trimmed = editNoteText.trim();
     if (!trimmed) return;

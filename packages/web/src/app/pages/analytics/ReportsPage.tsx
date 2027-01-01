@@ -222,11 +222,16 @@ export function ReportsPage() {
       )}
 
       {/* Reports List */}
-      {isLoading ? (
-        <div className="flex items-center justify-center h-64">
-          <LoadingSpinner size="lg" />
-        </div>
-      ) : error ? (
+      {(() => {
+        if (isLoading) {
+          return (
+            <div className="flex items-center justify-center h-64">
+              <LoadingSpinner size="lg" />
+            </div>
+          );
+        }
+        if (error) {
+          return (
         <Card>
           <CardContent className="p-6">
             <ErrorMessage message="Failed to load reports. Please try again later." />
@@ -249,7 +254,9 @@ export function ReportsPage() {
             </div>
           </CardContent>
         </Card>
-      ) : (
+          );
+        }
+        return (
         <div className="space-y-4">
           {reports && reports.length > 0 ? (
             reports.map((report) => (
@@ -345,7 +352,8 @@ export function ReportsPage() {
             </Card>
           )}
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

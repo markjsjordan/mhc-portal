@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, AlertTriangle, Clock, Edit3, ShieldCheck, History } from 'lucide-react';
-import { useApiClient, useAuth } from '@/core/hooks/index.js';
+import { useApiClient } from '@/core/hooks/index.js';
 import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
 import { Textarea } from '@/components/ui/textarea.js';
+import { Checkbox } from '@/components/ui/checkbox.js';
 import {
   Select,
   SelectContent,
@@ -52,20 +53,6 @@ interface VisitCompletionSectionProps {
   initialTasks: VisitCompletionTaskItem[];
   canEditCompletion: boolean;
   onCompleted: () => void;
-  manualTimeIn?: string;
-  manualTimeOut?: string;
-}
-
-function getProfileInitials(name?: string | null): string {
-  if (!name) return '';
-  return name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part.charAt(0))
-    .join('')
-    .toUpperCase();
 }
 
 function toDatetimeLocalValue(isoOrDate: string | Date): string {
@@ -80,16 +67,8 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
   initialTasks,
   canEditCompletion,
   onCompleted,
-  manualTimeIn,
-  manualTimeOut,
 }) => {
   const apiClient = useApiClient();
-  const { user } = useAuth();
-  const profileInitials = useMemo(
-    () => getProfileInitials(user?.name),
-    [user?.name]
-  );
-
   const [completion, setCompletion] = useState<VisitCompletionRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -99,23 +78,17 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
   // Form state for new completion
   const [outcome, setOutcome] = useState<'COMPLETED' | 'NO_SHOW'>('COMPLETED');
   const [tasks, setTasks] = useState<VisitCompletionTaskItem[]>(initialTasks);
-  const [observations] = useState('');
-  const [adverseEvents] = useState('');
-  const [defaultTimeIn] = useState(() =>
+  const [observations, setObservations] = useState('');
+  const [adverseEvents, setAdverseEvents] = useState('');
+  const [timeIn, setTimeIn] = useState(() =>
     toDatetimeLocalValue(visit.actualStartTime ?? new Date(Date.now() - 60 * 60 * 1000))
   );
-  const [defaultTimeOut] = useState(() =>
+  const [timeOut, setTimeOut] = useState(() =>
     toDatetimeLocalValue(visit.actualEndTime ?? new Date())
   );
-  const timeIn = manualTimeIn && manualTimeIn.trim().length > 0 ? manualTimeIn : defaultTimeIn;
-  const timeOut = manualTimeOut && manualTimeOut.trim().length > 0 ? manualTimeOut : defaultTimeOut;
-  const [initials, setInitials] = useState<string>(() => profileInitials);
-
-  useEffect(() => {
-    if (profileInitials && !initials) {
-      setInitials(profileInitials);
-    }
-  }, [profileInitials, initials]);
+  const [confirmationMethod, setConfirmationMethod] = useState<'PIN' | 'SIGNATURE'>('PIN');
+  const [confirmationPin, setConfirmationPin] = useState('');
+  const [signatureName, setSignatureName] = useState('');
 
   // Coordinator post-submit edit state
   const [isEditing, setIsEditing] = useState(false);
@@ -148,7 +121,7 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
         const res = await apiClient.get<{ success: boolean; data: VisitCompletionRecord }>(
           `/api/visits/${visit.id}/completion`
         );
-        if (active && res?.data) {
+        if (active) {
           setCompletion(res.data);
         }
       } catch {
@@ -172,9 +145,15 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
     return Math.round((end - start) / 60000);
   }, [timeIn, timeOut]);
 
-  const scheduledDuration = visit.scheduledDuration ?? 60;
+  const scheduledDuration = visit.scheduledDuration;
 
-  const handleCompleteSubmit = async (e: React.FormEvent) => {
+  const toggleTask = (taskId: string) => {
+    setTasks((prev) =>
+      prev.map((t) => (t.id === taskId ? { ...t, completed: !t.completed } : t))
+    );
+  };
+
+  const handleCompleteSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
@@ -187,8 +166,9 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
         adverseEvents: adverseEvents.trim() || undefined,
         timeIn: new Date(timeIn).toISOString(),
         timeOut: new Date(timeOut).toISOString(),
-        confirmationMethod: 'SIGNATURE' as const,
-        signatureName: initials.trim() || undefined,
+        confirmationMethod,
+        confirmationPin: confirmationMethod === 'PIN' ? confirmationPin.trim() || undefined : undefined,
+        signatureName: confirmationMethod === 'SIGNATURE' ? signatureName.trim() || undefined : undefined,
       };
       const res = await apiClient.patch<{ success: boolean; data: VisitCompletionRecord }>(
         `/api/visits/${visit.id}/complete`,
@@ -215,7 +195,7 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
     setIsEditing(true);
   };
 
-  const handleEditSubmit = async (e: React.FormEvent) => {
+  const handleEditSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
@@ -457,6 +437,28 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
                 </SelectContent>
               </Select>
             </div>
+            <label className="block text-xs font-medium text-gray-700">
+              Time In
+              <Input
+                type="datetime-local"
+                value={timeIn}
+                onChange={(e) => setTimeIn(e.target.value)}
+                required
+                data-testid="completion-time-in"
+                className="mt-1"
+              />
+            </label>
+            <label className="block text-xs font-medium text-gray-700">
+              Time Out
+              <Input
+                type="datetime-local"
+                value={timeOut}
+                onChange={(e) => setTimeOut(e.target.value)}
+                required
+                data-testid="completion-time-out"
+                className="mt-1"
+              />
+            </label>
           </div>
 
           {liveDurationMinutes !== null && (
@@ -470,33 +472,98 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
             </div>
           )}
 
-          <p className="text-xs text-gray-500">
-            Time In / Time Out is tracked in the top bar, care tasks are checked off in{' '}
-            <strong>Task Execution</strong>, and all observations or incidents are documented in
-            the unified <strong>Visit Notes</strong> box below.
-          </p>
+          {tasks.length > 0 && (
+            <div>
+              <div className="text-xs font-medium text-gray-700 mb-2">Tasks Completed</div>
+              <div className="space-y-1.5">
+                {tasks.map((task) => (
+                  <label
+                    key={task.id}
+                    className="flex items-center gap-2 text-sm text-gray-800 cursor-pointer"
+                  >
+                    <Checkbox
+                      checked={task.completed}
+                      onCheckedChange={() => toggleTask(task.id)}
+                    />
+                    <span>{task.title}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <label className="block text-xs font-medium text-gray-700">
+            Care Observations
+            <Textarea
+              value={observations}
+              onChange={(e) => setObservations(e.target.value)}
+              rows={3}
+              data-testid="completion-observations"
+              placeholder="Document care provided, client mood, and clinical observations..."
+              className="mt-1"
+            />
+          </label>
+
+          <label className="block text-xs font-medium text-gray-700">
+            Adverse Events (if any)
+            <Textarea
+              value={adverseEvents}
+              onChange={(e) => setAdverseEvents(e.target.value)}
+              rows={2}
+              data-testid="completion-adverse-events"
+              placeholder="Document any falls, medication issues, or incidents..."
+              className="mt-1"
+            />
+          </label>
 
           {outcome === 'COMPLETED' && (
-            <div className="pt-2 border-t max-w-xs">
-              <label className="block text-xs font-medium text-gray-700">
-                Caregiver Initials (Confirm Completion)
-                <Input
-                  type="text"
-                  maxLength={8}
-                  value={initials}
-                  onChange={(e) => setInitials(e.target.value.toUpperCase())}
-                  required
-                  minLength={2}
-                  data-testid="completion-initials-input"
-                  placeholder="e.g. SJ"
-                  className="mt-1 uppercase"
-                />
-                {profileInitials && (
-                  <span className="mt-1 block text-[11px] font-normal text-gray-500">
-                    Auto-filled from your logged-in profile.
-                  </span>
-                )}
-              </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t">
+              <div className="block text-xs font-medium text-gray-700">
+                <span>Caregiver Identity Confirmation</span>
+                <Select
+                  value={confirmationMethod}
+                  onValueChange={(value) => setConfirmationMethod(value as 'PIN' | 'SIGNATURE')}
+                >
+                  <SelectTrigger className="mt-1">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="PIN">PIN Confirmation</SelectItem>
+                    <SelectItem value="SIGNATURE">Typed Signature</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {confirmationMethod === 'PIN' ? (
+                <label className="block text-xs font-medium text-gray-700">
+                  4–8 Digit PIN
+                  <Input
+                    type="password"
+                    inputMode="numeric"
+                    pattern="\d{4,8}"
+                    value={confirmationPin}
+                    onChange={(e) => setConfirmationPin(e.target.value)}
+                    required
+                    data-testid="completion-pin-input"
+                    placeholder="Enter 4-8 digit PIN"
+                    className="mt-1"
+                  />
+                </label>
+              ) : (
+                <label className="block text-xs font-medium text-gray-700">
+                  Full Name Signature
+                  <Input
+                    type="text"
+                    value={signatureName}
+                    onChange={(e) => setSignatureName(e.target.value)}
+                    required
+                    minLength={2}
+                    data-testid="completion-signature-input"
+                    placeholder="Type full name to sign"
+                    className="mt-1"
+                  />
+                </label>
+              )}
             </div>
           )}
 
@@ -506,7 +573,10 @@ export const VisitCompletionSection: React.FC<VisitCompletionSectionProps> = ({
               disabled={submitting}
               data-testid="submit-visit-completion-btn"
             >
-              {submitting ? 'Submitting...' : outcome === 'NO_SHOW' ? 'Mark No-Show' : 'Complete Visit'}
+              {(() => {
+                if (submitting) return 'Submitting...';
+                return outcome === 'NO_SHOW' ? 'Mark No-Show' : 'Complete Visit';
+              })()}
             </Button>
           </div>
         </form>

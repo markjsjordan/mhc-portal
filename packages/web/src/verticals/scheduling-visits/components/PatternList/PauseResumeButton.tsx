@@ -34,7 +34,7 @@ export const PauseResumeButton: React.FC<PauseResumeButtonProps> = ({
     return null;
   }
 
-  const handlePauseSubmit = async (e: React.FormEvent) => {
+  const handlePauseSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     try {

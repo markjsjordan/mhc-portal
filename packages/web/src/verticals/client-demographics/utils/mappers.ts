@@ -214,9 +214,9 @@ export function mapClientToIntakeData(client: Client | ClientWire): Partial<Inta
     allergyDetails: (client.allergies ?? []).map((a) => ({
       ...(a.id !== undefined ? { id: a.id } : {}),
       allergen: a.allergen,
-      type: a.type ?? 'OTHER',
-      reaction: a.reaction ?? '',
-      severity: a.severity ?? 'MODERATE',
+      type: a.type,
+      reaction: a.reaction,
+      severity: a.severity,
       ...(a.notes !== undefined ? { notes: a.notes } : {}),
     })),
     noKnownAllergies:

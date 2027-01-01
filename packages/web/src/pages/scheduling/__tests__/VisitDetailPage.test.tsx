@@ -809,4 +809,53 @@ describe('VisitDetailPage', () => {
       expect(printerIcon?.getAttribute('class') ?? '').not.toMatch(/(^|\s)mr-1\.5(\s|$)/);
     });
   });
+
+  describe('Single Time In / Time Out bar & duplicate UI removal (wdvf3af1jv / VIS-08)', () => {
+    const sampleVisit = {
+      id: 'vis-123',
+      clientId: 'cli-1',
+      clientName: 'Margaret Testerson',
+      clientPhone: { number: '555-0100' },
+      scheduledDate: '2026-10-25',
+      scheduledStartTime: '14:00',
+      scheduledEndTime: '16:00',
+      visitType: 'CONCIERGE',
+      status: 'SCHEDULED',
+      assignedCaregiverId: 'cg-1',
+      assignedCaregiverName: 'Sarah Jenkins',
+      address: {
+        line1: '123 Main St',
+        city: 'Portland',
+        state: 'OR',
+        postalCode: '97201',
+      },
+    };
+
+    it('renders the Time In / Time Out bar for staff and omits duplicate completion/task containers', () => {
+      mockHasAnyRole = vi.fn((roles: string[]) => roles.includes('COORDINATOR'));
+      mockVisitData = { ...sampleVisit };
+
+      renderPage('vis-123');
+
+      expect(screen.getByTestId('time-in-out-bar')).toBeInTheDocument();
+      expect(screen.getByTestId('time-in-button')).toBeInTheDocument();
+      expect(screen.queryByTestId('visit-completion-section')).not.toBeInTheDocument();
+      expect(screen.getAllByTestId('mock-visit-notes-section')).toHaveLength(1);
+    });
+
+    it('hides Time In / Time Out bar and staff initials on client/family views', () => {
+      mockHasAnyRole = vi.fn((roles: string[]) => roles.includes('FAMILY'));
+      mockVisitData = {
+        ...sampleVisit,
+        status: 'COMPLETED',
+        actualStartTime: '2026-10-25T14:00:00Z',
+        actualEndTime: '2026-10-25T15:30:00Z',
+      };
+
+      renderPage('vis-123');
+
+      expect(screen.queryByTestId('time-in-out-bar')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('staff-initials-input')).not.toBeInTheDocument();
+    });
+  });
 });

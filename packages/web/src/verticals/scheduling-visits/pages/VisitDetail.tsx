@@ -239,7 +239,7 @@ export const VisitDetail: React.FC = () => {
 
   const { data: visit, isLoading: isVisitLoading, error: visitError, refetch } = useVisit(visitId);
   const { data: client, isLoading: isClientLoading } = useClient(visit?.clientId);
-  const { data: caregiver } = useCaregiver(visit?.assignedCaregiverId ?? undefined);
+  const { data: caregiver } = useCaregiver(visit?.assignedCaregiverId);
 
   // Assessment completion checklist state (HIPAA-008: keep clinical assessment in memory, not localStorage)
   const [checklist, setChecklist] = useState<ChecklistItem[]>(() => DEFAULT_INITIAL_ASSESSMENT_CHECKLIST);

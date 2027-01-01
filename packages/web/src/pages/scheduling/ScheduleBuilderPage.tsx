@@ -364,11 +364,10 @@ export default function ScheduleBuilderPage() {
     const rangeItem = availabilityRangeMap.get(caregiverId);
     const dayAvail = getDayAvailability(rangeItem, selectedDate);
     const targetHour = hour ?? parseInt(draggedVisit.startTime.split(':')[0] ?? '9', 10);
-    const hourStatus: HourAvailabilityStatus = dayAvail
-      ? getHourAvailabilityStatus(dayAvail, targetHour)
-      : isAvailable
-        ? 'available'
-        : 'outside';
+    let hourStatus: HourAvailabilityStatus = isAvailable ? 'available' : 'outside';
+    if (dayAvail) {
+      hourStatus = getHourAvailabilityStatus(dayAvail, targetHour);
+    }
 
     if (!isAvailable || hourStatus === 'blackout' || hourStatus === 'outside') {
       toast.error('Cannot assign — caregiver marked Unavailable');
@@ -974,11 +973,10 @@ export default function ScheduleBuilderPage() {
                         ...styles.caregiverHeader,
                         borderLeft: `4px solid ${caregiver.color}`,
                         opacity: isAvailable ? 1 : 0.85,
-                        backgroundColor: isBlackoutDay
-                          ? '#fef2f2'
-                          : isFocused
-                            ? '#f3e8ff'
-                            : undefined,
+                        backgroundColor: (() => {
+                          if (isBlackoutDay) return '#fef2f2';
+                          return isFocused ? '#f3e8ff' : undefined;
+                        })(),
                       }}
                     >
                       <strong>{caregiver.name}</strong>
@@ -1034,11 +1032,10 @@ export default function ScheduleBuilderPage() {
                       );
                       const isOccupied = visitsAtTime.length > 0;
                       const visit = visitsAtTime[0];
-                      const hourStatus: HourAvailabilityStatus = dayAvail
-                        ? getHourAvailabilityStatus(dayAvail, slot.hour)
-                        : isAvailable
-                          ? 'available'
-                          : 'outside';
+                      let hourStatus: HourAvailabilityStatus = isAvailable ? 'available' : 'outside';
+                      if (dayAvail) {
+                        hourStatus = getHourAvailabilityStatus(dayAvail, slot.hour);
+                      }
 
                       return (
                         <div

@@ -300,8 +300,8 @@ export const VisitForm: React.FC<VisitFormProps> = ({
             : {}),
           startTime: formData.scheduledStartTime,
           duration: durationMinutes,
-          notes: formData.notes ?? undefined,
-          clientInstructions: formData.clientInstructions ?? undefined,
+          notes: formData.notes,
+          clientInstructions: formData.clientInstructions,
           skipHolidays: formData.skipHolidays ?? true,
           horizonDays: 90,
           ...(serializedTasks.length > 0 ? { tasks: serializedTasks } : {}),
@@ -316,9 +316,9 @@ export const VisitForm: React.FC<VisitFormProps> = ({
           scheduledDate: formData.scheduledDate,
           scheduledStartTime: formData.scheduledStartTime,
           scheduledEndTime: formData.scheduledEndTime,
-          address: formData.address ?? undefined,
-          notes: formData.notes ?? undefined,
-          clientInstructions: formData.clientInstructions ?? undefined,
+          address: formData.address,
+          notes: formData.notes,
+          clientInstructions: formData.clientInstructions,
           ...(serializedTasks.length > 0 ? { tasks: serializedTasks } : {}),
         };
         await onSubmit(visitPayload);
