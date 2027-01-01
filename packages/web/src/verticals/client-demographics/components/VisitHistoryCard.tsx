@@ -128,6 +128,8 @@ export const VisitHistoryCard: React.FC<VisitHistoryCardProps> = ({ clientId }) 
     }
   });
 
+  const activeTabLabel = activeTab === 'all' ? '' : `${activeTab} `;
+
   const getStatusBadgeClass = (status: string): string => {
     return STATUS_COLORS[status] ?? 'bg-gray-100 text-gray-800';
   };
@@ -201,7 +203,7 @@ export const VisitHistoryCard: React.FC<VisitHistoryCardProps> = ({ clientId }) 
             <p className="text-sm">
               {allVisits.length === 0
                 ? 'No visit history found for this client.'
-                : `No ${activeTab === 'all' ? '' : `${activeTab} `}visits on this page.`}
+                : `No ${activeTabLabel}visits on this page.`}
             </p>
           </div>
         ) : (

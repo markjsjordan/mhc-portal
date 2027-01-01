@@ -44,7 +44,7 @@ describe('VisitHistoryCard', () => {
 
     render(<VisitHistoryCard clientId="test-client-id" />, { wrapper: createWrapper() });
 
-    expect(screen.getByText('Visit History')).toBeInTheDocument();
+    expect(screen.getByText('Visit History & Caregiver Assignments')).toBeInTheDocument();
     expect(screen.getByRole('status')).toBeInTheDocument(); // Loading spinner
   });
 
@@ -93,7 +93,7 @@ describe('VisitHistoryCard', () => {
     expect(screen.getByText('COMPLETED')).toBeInTheDocument();
     expect(screen.getByText('Jane Doe')).toBeInTheDocument();
     expect(screen.getByText(/9:00 AM.*10:00 AM/)).toBeInTheDocument();
-    expect(screen.getByText(/1h 0m/)).toBeInTheDocument(); // Duration
+    expect(screen.getByText(/1h 5m/)).toBeInTheDocument(); // Duration (actualDuration: 65)
   });
 
   it('should render cancelled visit with distinct styling', async () => {
@@ -131,7 +131,7 @@ describe('VisitHistoryCard', () => {
       expect(screen.getByText('CANCELLED')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('(Not completed)')).toBeInTheDocument();
+    expect(screen.getByText('CANCELLED')).toHaveClass('bg-gray-100', 'text-gray-800');
   });
 
   it('should render no-show visit with distinct styling', async () => {
@@ -169,7 +169,7 @@ describe('VisitHistoryCard', () => {
       expect(screen.getByText('NO SHOW CLIENT')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('(Not completed)')).toBeInTheDocument();
+    expect(screen.getByText('NO SHOW CLIENT')).toHaveClass('bg-red-100', 'text-red-800');
   });
 
   it('should render empty state when no visits', async () => {
@@ -308,7 +308,7 @@ describe('VisitHistoryCard', () => {
     render(<VisitHistoryCard clientId="test-client-id" />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      const link = screen.getByText('V2024-999').closest('a');
+      const link = screen.getByRole('link', { name: /view\/edit/i });
       expect(link).toHaveAttribute('href', '/scheduling/visits/visit-detail-id');
     });
   });

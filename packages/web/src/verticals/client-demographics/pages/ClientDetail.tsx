@@ -119,6 +119,12 @@ function hasText(value: string | number | undefined | null): boolean {
   return String(value).trim().length > 0;
 }
 
+const getUtilizationBarColor = (pct: number): string => {
+  if (pct >= 90) return 'bg-red-500';
+  if (pct >= 75) return 'bg-amber-500';
+  return 'bg-blue-600';
+};
+
 export const ClientDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -158,7 +164,7 @@ export const ClientDetail: React.FC = () => {
     if (!visitHistoryData?.items) return 0;
     const totalMinutes = visitHistoryData.items
       .filter((v) => !['CANCELLED', 'NO_SHOW_CLIENT', 'NO_SHOW_CAREGIVER'].includes(v.status))
-      .reduce((sum, v) => sum + (v.scheduledDuration ?? 0), 0);
+      .reduce((sum, v) => sum + v.scheduledDuration, 0);
     return Math.round((totalMinutes / 60) * 10) / 10;
   }, [visitHistoryData]);
 
@@ -559,35 +565,42 @@ export const ClientDetail: React.FC = () => {
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5">
                   Allergies
                 </h4>
-                {structuredAllergies.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {structuredAllergies.map((a, idx) => (
-                      <Badge
-                        key={a.id ?? `allergy-${idx}`}
-                        variant="outline"
-                        className={ALLERGY_SEVERITY_STYLES[a.severity] ?? ''}
-                      >
-                        {a.allergen} ({a.severity.replace(/_/g, ' ')})
-                      </Badge>
-                    ))}
-                  </div>
-                ) : legacyAllergies.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {legacyAllergies.map((a, idx) => (
-                      <Badge
-                        key={`legacy-${idx}`}
-                        variant="outline"
-                        className="bg-red-50 text-red-800 border-red-200"
-                      >
-                        {a}
-                      </Badge>
-                    ))}
-                  </div>
-                ) : isNkda ? (
-                  <p className="text-gray-700 font-medium">No Known Drug Allergies (NKDA)</p>
-                ) : (
-                  <p className="text-gray-500">Not documented</p>
-                )}
+                {(() => {
+                  if (structuredAllergies.length > 0) {
+                    return (
+                      <div className="flex flex-wrap gap-1.5">
+                        {structuredAllergies.map((a, idx) => (
+                          <Badge
+                            key={a.id ?? `allergy-${idx}`}
+                            variant="outline"
+                            className={ALLERGY_SEVERITY_STYLES[a.severity]}
+                          >
+                            {a.allergen} ({a.severity.replace(/_/g, ' ')})
+                          </Badge>
+                        ))}
+                      </div>
+                    );
+                  }
+                  if (legacyAllergies.length > 0) {
+                    return (
+                      <div className="flex flex-wrap gap-1.5">
+                        {legacyAllergies.map((a, idx) => (
+                          <Badge
+                            key={`legacy-${idx}`}
+                            variant="outline"
+                            className="bg-red-50 text-red-800 border-red-200"
+                          >
+                            {a}
+                          </Badge>
+                        ))}
+                      </div>
+                    );
+                  }
+                  if (isNkda) {
+                    return <p className="text-gray-700 font-medium">No Known Drug Allergies (NKDA)</p>;
+                  }
+                  return <p className="text-gray-500">Not documented</p>;
+                })()}
               </div>
 
               <div className="pt-3 border-t border-gray-100">
@@ -650,13 +663,7 @@ export const ClientDetail: React.FC = () => {
                   </div>
                   <div className="h-2.5 w-full rounded-full bg-gray-100 overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${
-                        authUtilizationPct >= 90
-                          ? 'bg-red-500'
-                          : authUtilizationPct >= 75
-                            ? 'bg-amber-500'
-                            : 'bg-blue-600'
-                      }`}
+                      className={`h-full rounded-full transition-all ${getUtilizationBarColor(authUtilizationPct)}`}
                       style={{ width: `${authUtilizationPct}%` }}
                     />
                   </div>
@@ -713,7 +720,7 @@ export const ClientDetail: React.FC = () => {
                         <Badge
                           key={key}
                           variant="outline"
-                          className={LEVEL_BADGE_STYLES[level] ?? ''}
+                          className={LEVEL_BADGE_STYLES[level]}
                         >
                           {ADL_LABELS[key] ?? key}: {LEVEL_LABELS[level]}
                         </Badge>
@@ -731,7 +738,7 @@ export const ClientDetail: React.FC = () => {
                         <Badge
                           key={key}
                           variant="outline"
-                          className={LEVEL_BADGE_STYLES[level] ?? ''}
+                          className={LEVEL_BADGE_STYLES[level]}
                         >
                           {IADL_LABELS[key] ?? key}: {LEVEL_LABELS[level]}
                         </Badge>
