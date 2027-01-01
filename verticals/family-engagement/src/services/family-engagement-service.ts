@@ -441,6 +441,8 @@ export class FamilyEngagementService {
       // Assign to the creator unless told otherwise so assigned-only staff (caregivers)
       // can still see and answer the conversation they started.
       assignedToUserId = input.assignedToUserId ?? context.userId;
+    } else if (context.directClientId && input.clientId !== context.directClientId) {
+      throw new Error('Insufficient permissions to create message threads') as PermissionError;
     }
 
     // Create thread
@@ -552,6 +554,16 @@ export class FamilyEngagementService {
 
     // Security check: family user can only view their own threads unless staff
     if (!this.isStaffContext(context)) {
+      if (
+        context.directClientId &&
+        context.organizationId &&
+        (familyMemberId === context.directClientId || familyMemberId === context.userId)
+      ) {
+        return await this.messageRepo.getThreadsForClient(
+          context.directClientId,
+          context.organizationId
+        );
+      }
       const allowed = await this.isFamilyMemberAllowed(familyMemberId, context);
       if (!allowed) {
         throw new Error('Insufficient permissions to view message threads') as PermissionError;
@@ -655,6 +667,9 @@ export class FamilyEngagementService {
       if (!branchOk || !assignedOk) {
         throw new Error('Message thread not found') as NotFoundError;
       }
+    } else if (context.directClientId && thread.clientId === context.directClientId) {
+      // Direct CLIENT user without a family_members record: scoped strictly to their own clientId.
+      return thread;
     } else {
       // Family context: caller allowed only if familyMemberIds contains id, or fallback ACTIVE user link
       const allowed = await this.isFamilyMemberAllowed(thread.familyMemberId, context);
