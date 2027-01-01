@@ -15,9 +15,6 @@ let mockSectionAccess: Record<string, { canWrite: boolean; readOnly: boolean }> 
 };
 
 vi.mock('@/core/hooks', () => ({
-  useAuth: () => ({
-    user: { name: 'Sarah Jenkins' },
-  }),
   usePermissions: () => ({
     can: mockCan,
     hasAnyRole: mockHasAnyRole,
@@ -300,8 +297,7 @@ describe('VisitDetailPage', () => {
 
     renderPage('vis-mark-1');
 
-    expect(screen.getByTestId('visit-time-action-bar')).toBeInTheDocument();
-    expect(screen.getAllByTestId('mock-visit-clock-control')).toHaveLength(1);
+    expect(screen.queryByTestId('mock-visit-clock-control')).not.toBeInTheDocument();
     expect(screen.getByText('Mark Jordan')).toBeInTheDocument();
     expect(screen.queryByText('Margaret Thompson')).not.toBeInTheDocument();
   });
@@ -465,7 +461,7 @@ describe('VisitDetailPage', () => {
     ['Skilled Nursing', 'HOME_CARE'],
     ['Initial Assessment', 'MED_CHECK'],
     ['Concierge Visit Support', 'CONCIERGE'],
-  ])('renders the 26 paper-log tasks checklist (VIS-05) for %s / %s with no persisted tasks', (serviceTypeName, visitType) => {
+  ])('renders empty state, not fabricated tasks, for %s / %s with no tasks', (serviceTypeName, visitType) => {
     mockVisitData = {
       id: 'vis-empty-1',
       visitNumber: 'VST-EMPTY-01',
@@ -487,11 +483,12 @@ describe('VisitDetailPage', () => {
 
     renderPage('vis-empty-1');
 
-    expect(screen.getByText(/0 of 26 completed \(0%\)/i)).toBeInTheDocument();
-    expect(screen.getByTestId('task-filter-controls')).toBeInTheDocument();
-    expect(screen.getByTestId('show-checked-only-toggle')).toBeInTheDocument();
-    expect(screen.getByTestId('visit-time-action-bar')).toBeInTheDocument();
-    expect(screen.getByTestId('rn-signoff-badge')).toBeInTheDocument();
+    expect(screen.getByText(/No tasks assigned to this visit/i)).toBeInTheDocument();
+    expect(screen.getByText(/0 of 0 completed \(0%\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Assist with morning shower/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Clinical assessment of vital signs/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ADL & IADL/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Companionship/i)).not.toBeInTheDocument();
   });
 
   it('displays caregiver full name in plain English and never shows raw caregiver ID', () => {
