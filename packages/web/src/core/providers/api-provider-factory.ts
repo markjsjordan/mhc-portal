@@ -20,7 +20,7 @@ export function createApiProvider(config: ApiProviderConfig): ApiProvider {
   }
 
   // Production provider
-  const baseUrl = (config.baseUrl ?? import.meta.env.VITE_API_BASE_URL);
+  const baseUrl = (config.baseUrl ?? import.meta.env.VITE_API_BASE_URL) || '';
   const getAuthToken = () => {
     const state = useAuthStore.getState();
     return state.token;
@@ -64,6 +64,6 @@ export function getApiProviderConfigFromEnv(): ApiProviderConfig {
 
   return {
     type: 'production',
-    baseUrl: import.meta.env.VITE_API_BASE_URL,
+    baseUrl: import.meta.env.VITE_API_BASE_URL || '',
   };
 }

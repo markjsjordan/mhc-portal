@@ -16,7 +16,7 @@ export const useApiClient = () => {
     console.debug('ApiProvider not available, falling back to legacy client', error);
     const { user } = useAuth();
     return useMemo(() => {
-      const baseUrl = import.meta.env.VITE_API_BASE_URL;
+      const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
       return createApiClient(
         baseUrl,
         // Read at call time, not the render-time closure: after a silent refresh the
