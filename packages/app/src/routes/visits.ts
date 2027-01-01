@@ -167,6 +167,22 @@ function isCaregiverOutOfScope(context: UserContext, assignedCaregiverId: string
   );
 }
 
+type CaregiverVisitScope =
+  | { mode: 'all' }
+  | { mode: 'caregiver'; caregiverId: string }
+  | { mode: 'empty' };
+
+function getCaregiverVisitScope(context: UserContext): CaregiverVisitScope {
+  if (isElevatedSchedulingStaff(context) || !context.roles.includes('CAREGIVER')) {
+    return { mode: 'all' };
+  }
+  if (context.caregiverId !== undefined && context.caregiverId !== '') {
+    return { mode: 'caregiver', caregiverId: context.caregiverId };
+  }
+  // Fail closed: a non-elevated caregiver without a linked caregiverId must not see org-wide visits.
+  return { mode: 'empty' };
+}
+
 function isVisitOrgMismatch(context: UserContext, visitOrgId: string): boolean {
   return (
     !context.roles.includes('SUPER_ADMIN') &&
@@ -694,9 +710,28 @@ export function createVisitRouter(db: Database): Router {
         return;
       }
 
+      const caregiverScope = getCaregiverVisitScope(context);
+      if (caregiverScope.mode === 'empty') {
+        res.json({
+          success: true,
+          data: [],
+          meta: {
+            count: 0,
+            limit,
+            offset,
+          },
+        });
+        return;
+      }
+
       const conditions: string[] = ['v.organization_id = $1', 'v.deleted_at IS NULL'];
       const params: unknown[] = [context.organizationId];
       let paramIndex = 2;
+
+      if (caregiverScope.mode === 'caregiver') {
+        conditions.push(`v.assigned_caregiver_id = $${paramIndex++}`);
+        params.push(caregiverScope.caregiverId);
+      }
 
       if (clientId) {
         conditions.push(`v.client_id = $${paramIndex++}`);
@@ -901,6 +936,46 @@ export function createVisitRouter(db: Database): Router {
     }
   });
 
+  function parseAndAuthorizeBranchIds(
+    branchIdsStr: string | undefined,
+    contextBranchIds: string[],
+    res: Response
+  ): string[] | null {
+    if (branchIdsStr == null || branchIdsStr === '') {
+      return contextBranchIds;
+    }
+
+    const branchIds = branchIdsStr
+      .split(',')
+      .map(id => id.trim())
+      .filter(id => id !== '');
+
+    const uuidRegex = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+    const invalidBranchIds = branchIds.filter(id => !uuidRegex.test(id));
+    if (invalidBranchIds.length > 0) {
+      res.status(400).json({
+        success: false,
+        error: `Invalid branch IDs: ${invalidBranchIds.join(', ')}`,
+      });
+      return null;
+    }
+
+    const userBranchIds: string[] = contextBranchIds;
+    const unauthorizedBranches =
+      userBranchIds.length > 0
+        ? branchIds.filter(id => userBranchIds.includes(id) === false)
+        : [];
+    if (unauthorizedBranches.length > 0) {
+      res.status(403).json({
+        success: false,
+        error: 'Access denied to requested branches',
+      });
+      return null;
+    }
+
+    return branchIds;
+  }
+
   /**
    * GET /api/visits/calendar
    * Get visits for calendar view (optimized for month/week display)
@@ -939,36 +1014,26 @@ export function createVisitRouter(db: Database): Router {
       }
 
       // Parse and validate branch IDs if provided
-      let branchIds: string[] = context.branchIds;
-      if (branchIdsStr != null && branchIdsStr !== '') {
-        branchIds = branchIdsStr.split(',')
-          .map(id => id.trim())
-          .filter(id => id !== '');
+      const branchResult = parseAndAuthorizeBranchIds(branchIdsStr, context.branchIds, res);
+      if (branchResult === null) {
+        return; // Response already sent
+      }
+      const branchIds = branchResult;
+      const branchesFilter = branchIds.length > 0 ? branchIds : 'all';
 
-        // Validate UUID format for branch IDs
-        const uuidRegex = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-        const invalidBranchIds = branchIds.filter(id => !uuidRegex.test(id));
-        if (invalidBranchIds.length > 0) {
-          res.status(400).json({
-            success: false,
-            error: `Invalid branch IDs: ${invalidBranchIds.join(', ')}`,
-          });
-          return;
-        }
-
-        // Ensure user has access to requested branches
-        const userBranchIds: string[] = context.branchIds ?? [];
-        const unauthorizedBranches =
-          userBranchIds.length > 0
-            ? branchIds.filter(id => userBranchIds.includes(id) === false)
-            : [];
-        if (unauthorizedBranches.length > 0) {
-          res.status(403).json({
-            success: false,
-            error: 'Access denied to requested branches',
-          });
-          return;
-        }
+      const caregiverScope = getCaregiverVisitScope(context);
+      if (caregiverScope.mode === 'empty') {
+        res.json({
+          success: true,
+          data: [],
+          meta: {
+            startDate: startDateStr,
+            endDate: endDateStr,
+            count: 0,
+            branchesFilter,
+          },
+        });
+        return;
       }
 
       // Fetch visits with client information
@@ -980,14 +1045,19 @@ export function createVisitRouter(db: Database): Router {
         branchIds.length > 0 ? branchIds : undefined
       );
 
+      const scopedVisits =
+        caregiverScope.mode === 'caregiver'
+          ? visits.filter((v) => v.assignedCaregiverId === caregiverScope.caregiverId)
+          : visits;
+
       res.json({
         success: true,
-        data: projectVisitsForRole(visits as unknown as Record<string, unknown>[], context),
+        data: projectVisitsForRole(scopedVisits as unknown as Record<string, unknown>[], context),
         meta: {
           startDate: startDateStr,
           endDate: endDateStr,
-          count: visits.length,
-          branchesFilter: branchIds.length > 0 ? branchIds : 'all',
+          count: scopedVisits.length,
+          branchesFilter,
         },
       });
     } catch (error) {

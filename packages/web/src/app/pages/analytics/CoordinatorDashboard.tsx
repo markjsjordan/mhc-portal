@@ -348,31 +348,39 @@ export function CoordinatorDashboard({
                 </div>
               </CardHeader>
               <CardContent>
-                {!alerts || alerts.length === 0 ? (
-                  <div className="text-center py-6 text-gray-500">
-                    <CheckCircle className="h-10 w-10 mx-auto mb-2 text-green-400" />
-                    <p className="text-sm">No client alerts at this time</p>
-                  </div>
-                ) : filteredAlerts.length === 0 ? (
-                  <div className="text-center py-6 text-gray-500 space-y-2">
-                    <p className="text-sm">No alerts match the selected filter</p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setAlertFilter('ALL')}
-                    >
-                      Show all alerts
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="max-h-80 overflow-y-auto pr-1">
-                    <AlertsList
-                      alerts={filteredAlerts}
-                      onAlertClick={() => safeNavigate('/compliance')}
-                    />
-                  </div>
-                )}
+                {(() => {
+                  if (!alerts || alerts.length === 0) {
+                    return (
+                      <div className="text-center py-6 text-gray-500">
+                        <CheckCircle className="h-10 w-10 mx-auto mb-2 text-green-400" />
+                        <p className="text-sm">No client alerts at this time</p>
+                      </div>
+                    );
+                  }
+                  if (filteredAlerts.length === 0) {
+                    return (
+                      <div className="text-center py-6 text-gray-500 space-y-2">
+                        <p className="text-sm">No alerts match the selected filter</p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setAlertFilter('ALL')}
+                        >
+                          Show all alerts
+                        </Button>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="max-h-80 overflow-y-auto pr-1">
+                      <AlertsList
+                        alerts={filteredAlerts}
+                        onAlertClick={() => safeNavigate('/compliance')}
+                      />
+                    </div>
+                  );
+                })()}
               </CardContent>
             </Card>
           </div>
@@ -474,7 +482,7 @@ export function CoordinatorDashboard({
                           <p className="text-sm font-medium text-gray-900 truncate">
                             {milestone.title}
                           </p>
-                          {(milestone.clientLabel || milestone.category) && (
+                          {(milestone.clientLabel ?? milestone.category) && (
                             <p className="text-xs text-gray-500">
                               {[milestone.clientLabel, milestone.category]
                                 .filter(Boolean)

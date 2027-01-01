@@ -61,8 +61,8 @@ const DuplicateCaregiverFormContainer: React.FC<DuplicateCaregiverFormContainerP
   const caregiverApi = useCaregiverApi();
 
   const [newEmployeeNumber, setNewEmployeeNumber] = useState('');
-  const [newFirstName, setNewFirstName] = useState(caregiver.firstName || '');
-  const [newLastName, setNewLastName] = useState(`${caregiver.lastName || ''}-Copy`);
+  const [newFirstName, setNewFirstName] = useState(caregiver.firstName);
+  const [newLastName, setNewLastName] = useState(`${caregiver.lastName}-Copy`);
   const [newEmail, setNewEmail] = useState('');
   const [newStatus, setNewStatus] = useState<CaregiverStatus>('PENDING_ONBOARDING');
 
@@ -157,7 +157,7 @@ const DuplicateCaregiverFormContainer: React.FC<DuplicateCaregiverFormContainerP
               <p className="text-sm text-blue-900">
                 Creating a copy of:{' '}
                 <strong>
-                  {caregiver.firstName || ''} {caregiver.lastName || ''}
+                  {caregiver.firstName} {caregiver.lastName}
                 </strong>
               </p>
               <p className="text-xs text-blue-700">Original: {caregiver.employeeNumber}</p>

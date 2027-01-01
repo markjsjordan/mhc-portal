@@ -12,7 +12,6 @@ import {
   Tooltip,
   Legend,
   ResponsiveContainer,
-  Cell,
 } from 'recharts';
 import type { VisitMetrics } from '@/types/analytics-types';
 
@@ -23,10 +22,10 @@ interface VisitMetricsChartProps {
 
 export function VisitMetricsChart({ data, className = '' }: Readonly<VisitMetricsChartProps>) {
   const chartData = [
-    { name: 'Scheduled', value: data.scheduled, color: '#3b82f6' },
-    { name: 'Completed', value: data.completed, color: '#10b981' },
-    { name: 'In Progress', value: data.inProgress, color: '#f59e0b' },
-    { name: 'Missed', value: data.missed, color: '#ef4444' },
+    { name: 'Scheduled', value: data.scheduled, fill: '#3b82f6' },
+    { name: 'Completed', value: data.completed, fill: '#10b981' },
+    { name: 'In Progress', value: data.inProgress, fill: '#f59e0b' },
+    { name: 'Missed', value: data.missed, fill: '#ef4444' },
   ];
 
   return (
@@ -48,11 +47,7 @@ export function VisitMetricsChart({ data, className = '' }: Readonly<VisitMetric
             }}
           />
           <Legend />
-          <Bar dataKey="value" name="Visits" radius={[8, 8, 0, 0]}>
-            {chartData.map((entry, index) => (
-              <Cell key={`cell-${index}`} fill={entry.color} />
-            ))}
-          </Bar>
+          <Bar dataKey="value" name="Visits" radius={[8, 8, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </div>

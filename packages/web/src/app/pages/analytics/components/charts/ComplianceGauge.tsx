@@ -3,7 +3,7 @@
  * Displays compliance percentage as a radial gauge
  */
 
-import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
+import { PieChart, Pie, ResponsiveContainer } from 'recharts';
 
 interface ComplianceGaugeProps {
   value: number; // 0-100 percentage
@@ -26,8 +26,8 @@ export function ComplianceGauge({ value, label, className = '' }: Readonly<Compl
   const color = getColor(normalizedValue);
 
   const data = [
-    { name: 'Completed', value: normalizedValue },
-    { name: 'Remaining', value: 100 - normalizedValue },
+    { name: 'Completed', value: normalizedValue, fill: color },
+    { name: 'Remaining', value: 100 - normalizedValue, fill: '#e5e7eb' },
   ];
 
   return (
@@ -44,10 +44,7 @@ export function ComplianceGauge({ value, label, className = '' }: Readonly<Compl
             outerRadius={80}
             paddingAngle={0}
             dataKey="value"
-          >
-            <Cell fill={color} />
-            <Cell fill="#e5e7eb" />
-          </Pie>
+          />
         </PieChart>
       </ResponsiveContainer>
       <div className="mt-4 text-center">

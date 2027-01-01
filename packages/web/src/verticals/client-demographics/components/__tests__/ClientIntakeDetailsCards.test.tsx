@@ -101,6 +101,7 @@ describe('ClientIntakeDetailsCards', () => {
     };
 
     render(<ClientIntakeDetailsCards client={fullClient} />);
+    expect(screen.queryByText('EVV Consent')).not.toBeInTheDocument();
 
     // Physician
     expect(screen.getByTestId('client-physician-card')).toBeInTheDocument();

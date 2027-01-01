@@ -126,7 +126,7 @@ export const ClientIntakeDetailsCards: React.FC<ClientIntakeDetailsCardsProps> =
   const legacyAllergies = (assessment?.allergies ?? []).filter((a) => hasText(a));
   const isNkda = Boolean(client.noKnownAllergies ?? assessment?.noKnownAllergies);
   const codeStatus = assessment?.codeStatus;
-  const hasCodeStatus = Boolean(codeStatus || hasText(assessment?.codeStatusNotes));
+  const hasCodeStatus = Boolean(codeStatus ?? hasText(assessment?.codeStatusNotes));
   const hasAssessment = Boolean(
     adlEntries.length > 0 ||
       iadlEntries.length > 0 ||
@@ -311,7 +311,7 @@ export const ClientIntakeDetailsCards: React.FC<ClientIntakeDetailsCardsProps> =
                       variant={ALERT_CODE_STATUSES.has(codeStatus) ? 'destructive' : 'secondary'}
                       data-testid="client-code-status-badge"
                     >
-                      {CODE_STATUS_LABELS[codeStatus] ?? codeStatus}
+                      {CODE_STATUS_LABELS[codeStatus]}
                     </Badge>
                   )}
                 </div>
@@ -420,47 +420,55 @@ export const ClientIntakeDetailsCards: React.FC<ClientIntakeDetailsCardsProps> =
             {(isNkda || structuredAllergies.length > 0 || legacyAllergies.length > 0) && (
               <div data-testid="client-allergies-section">
                 <h4 className="text-sm font-medium text-gray-500 mb-2">Allergies</h4>
-                {isNkda && structuredAllergies.length === 0 ? (
-                  <Badge
-                    variant="secondary"
-                    className="bg-green-50 text-green-800 border-green-200"
-                    data-testid="client-nkda-badge"
-                  >
-                    No Known Allergies (NKDA)
-                  </Badge>
-                ) : structuredAllergies.length > 0 ? (
-                  <ul className="space-y-2">
-                    {structuredAllergies.map((allergy, idx) => (
-                      <li
-                        key={allergy.id ?? `${allergy.allergen}-${idx}`}
-                        className={`rounded-md border px-3 py-2 text-sm ${ALLERGY_SEVERITY_STYLES[allergy.severity] ?? 'border-gray-200 bg-gray-50'}`}
+                {(() => {
+                  if (isNkda && structuredAllergies.length === 0) {
+                    return (
+                      <Badge
+                        variant="secondary"
+                        className="bg-green-50 text-green-800 border-green-200"
+                        data-testid="client-nkda-badge"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-medium">{allergy.allergen}</span>
-                          <div className="flex items-center gap-1.5">
-                            <Badge variant="outline" className="text-xs">
-                              {allergy.type}
-                            </Badge>
-                            <Badge variant="outline" className="text-xs">
-                              {ALLERGY_SEVERITY_LABELS[allergy.severity] ?? allergy.severity}
-                            </Badge>
-                          </div>
-                        </div>
-                        {hasText(allergy.reaction) && (
-                          <p className="mt-1 text-xs">Reaction: {allergy.reaction}</p>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {legacyAllergies.map((allergy) => (
-                      <Badge key={allergy} variant="outline">
-                        {allergy}
+                        No Known Allergies (NKDA)
                       </Badge>
-                    ))}
-                  </div>
-                )}
+                    );
+                  }
+                  if (structuredAllergies.length > 0) {
+                    return (
+                      <ul className="space-y-2">
+                        {structuredAllergies.map((allergy, idx) => (
+                          <li
+                            key={allergy.id ?? `${allergy.allergen}-${idx}`}
+                            className={`rounded-md border px-3 py-2 text-sm ${ALLERGY_SEVERITY_STYLES[allergy.severity]}`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-medium">{allergy.allergen}</span>
+                              <div className="flex items-center gap-1.5">
+                                <Badge variant="outline" className="text-xs">
+                                  {allergy.type}
+                                </Badge>
+                                <Badge variant="outline" className="text-xs">
+                                  {ALLERGY_SEVERITY_LABELS[allergy.severity]}
+                                </Badge>
+                              </div>
+                            </div>
+                            {hasText(allergy.reaction) && (
+                              <p className="mt-1 text-xs">Reaction: {allergy.reaction}</p>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    );
+                  }
+                  return (
+                    <div className="flex flex-wrap gap-1.5">
+                      {legacyAllergies.map((allergy) => (
+                        <Badge key={allergy} variant="outline">
+                          {allergy}
+                        </Badge>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 

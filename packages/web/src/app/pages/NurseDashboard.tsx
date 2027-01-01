@@ -262,12 +262,12 @@ const PriorityCard: React.FC<PriorityCardProps> = ({
   accent = 'default',
   onClick,
 }) => {
-  const accentClass =
-    accent === 'danger' && value > 0
-      ? 'border-red-200/90 hover:border-red-300'
-      : accent === 'warning' && value > 0
-        ? 'border-amber-200/90 hover:border-amber-300'
-        : 'border-gray-200/80 hover:border-primary/40';
+  let accentClass = 'border-gray-200/80 hover:border-primary/40';
+  if (accent === 'danger' && value > 0) {
+    accentClass = 'border-red-200/90 hover:border-red-300';
+  } else if (accent === 'warning' && value > 0) {
+    accentClass = 'border-amber-200/90 hover:border-amber-300';
+  }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (onClick && (e.key === 'Enter' || e.key === ' ')) {

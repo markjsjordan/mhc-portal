@@ -37,7 +37,7 @@ export const EndPatternDialog: React.FC<EndPatternDialogProps> = ({
 
   if (!pattern) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     if (!reason.trim()) {
       setError('Reason is required for the audit trail');
