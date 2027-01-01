@@ -629,6 +629,8 @@ export function createAuthRouter(db: Database): Router {
           roles: req.user.roles,
           permissions: req.user.permissions,
           sections,
+          ...(req.user.familyMemberIds !== undefined ? { familyMemberIds: req.user.familyMemberIds } : {}),
+          ...(req.user.familyClientIds !== undefined ? { familyClientIds: req.user.familyClientIds } : {}),
         }
       });
     } catch (error) {

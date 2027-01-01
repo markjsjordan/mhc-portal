@@ -28,11 +28,11 @@ export const MessagesPage: React.FC = () => {
   const { threadId } = useParams<{ threadId: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const familyMemberId = user?.id as UUID | null;
+  const familyMemberId = (user?.familyMemberIds?.[0] ?? user?.id ?? null) as UUID | null;
 
   // Get family member profile to get clientId
   const { data: profile } = useFamilyMemberProfile(familyMemberId);
-  const clientId = profile?.clientId ?? null;
+  const clientId = (profile?.clientId ?? user?.familyClientIds?.[0] ?? null) as UUID | null;
 
   const [showNewThread, setShowNewThread] = useState(false);
   const [newThreadSubject, setNewThreadSubject] = useState('');
