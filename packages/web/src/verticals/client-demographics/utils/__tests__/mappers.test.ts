@@ -104,7 +104,6 @@ describe('mapClientToIntakeData', () => {
           careAgreement: true,
           hipaa: true,
           financialResponsibility: true,
-          evv: true,
           signature: 'Jane Doe',
           signedDate: '2026-11-15',
         },
@@ -149,8 +148,8 @@ describe('mapClientToIntakeData', () => {
       careAgreement: true,
       hipaa: true,
       financialResponsibility: true,
-      evv: true,
     });
+    expect(data.consents).not.toHaveProperty('evv');
     expect(data.signature).toBe('Jane Doe');
     expect(data.signedDate).toBe('2026-11-15');
     expect(data.physician).toEqual({ name: 'Dr. House', phone: '5125550000' });

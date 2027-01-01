@@ -97,7 +97,6 @@ export interface IntakeData {
     careAgreement: boolean;
     hipaa: boolean;
     financialResponsibility: boolean;
-    evv: boolean;
   };
   signature: string;
   signedDate: string;
@@ -240,7 +239,6 @@ export function mapClientToIntakeData(client: Client | ClientWire): Partial<Inta
       careAgreement: client.consents?.careAgreement ?? false,
       hipaa: client.consents?.hipaa ?? false,
       financialResponsibility: client.consents?.financialResponsibility ?? false,
-      evv: client.consents?.evv ?? false,
     },
     signature: client.consents?.signature ?? '',
     signedDate: client.consents?.signedDate ?? '',
