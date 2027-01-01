@@ -33,7 +33,7 @@ function extractRolesFromJwt(token: string): string[] {
     const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
     const decoded = atob(padded);
     const payload = JSON.parse(decoded) as { roles?: unknown };
-    if (!Array.isArray(payload?.roles)) {
+    if (!Array.isArray(payload.roles)) {
       return [];
     }
     return payload.roles.filter((role): role is string => typeof role === 'string' && role.trim().length > 0);

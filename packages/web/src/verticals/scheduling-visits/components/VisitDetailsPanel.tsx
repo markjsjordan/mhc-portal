@@ -48,7 +48,7 @@ export const VisitDetailsPanel: React.FC<VisitDetailsPanelProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const { data: visit, isLoading, error } = useVisit(visitId);
-  const { data: caregiver } = useCaregiver(visit?.assignedCaregiverId ?? undefined);
+  const { data: caregiver } = useCaregiver(visit?.assignedCaregiverId);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previouslyFocused = useRef<Element | null>(null);
 

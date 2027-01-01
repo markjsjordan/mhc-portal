@@ -70,7 +70,7 @@ export const ClientImportantNotesCard: React.FC<ClientImportantNotesCardProps> =
     setValidationError(null);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     const trimmed = content.trim();
     if (!trimmed) {
@@ -164,22 +164,32 @@ export const ClientImportantNotesCard: React.FC<ClientImportantNotesCardProps> =
           </form>
         )}
 
-        {isLoading ? (
-          <div className="flex justify-center py-4">
-            <LoadingSpinner size="sm" />
-          </div>
-        ) : error ? (
-          <ErrorMessage
-            message={(error as Error).message || 'Failed to load important notes'}
-            retry={() => {
-              void refetch();
-            }}
-          />
-        ) : notes.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No important notes recorded for this client yet.
-          </p>
-        ) : (
+        {(() => {
+          if (isLoading) {
+            return (
+              <div className="flex justify-center py-4">
+                <LoadingSpinner size="sm" />
+              </div>
+            );
+          }
+          if (error) {
+            return (
+              <ErrorMessage
+                message={(error as Error).message || 'Failed to load important notes'}
+                retry={() => {
+                  void refetch();
+                }}
+              />
+            );
+          }
+          if (notes.length === 0) {
+            return (
+              <p className="text-sm text-muted-foreground">
+                No important notes recorded for this client yet.
+              </p>
+            );
+          }
+          return (
           <ul className="space-y-3">
             {notes.map((note) => {
               const isEdited =
@@ -221,7 +231,8 @@ export const ClientImportantNotesCard: React.FC<ClientImportantNotesCardProps> =
               );
             })}
           </ul>
-        )}
+          );
+        })()}
       </CardContent>
     </Card>
   );

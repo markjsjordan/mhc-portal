@@ -801,9 +801,11 @@ export const AdministratorDashboard: React.FC = () => {
                 <Calendar className="h-5 w-5 text-blue-600 mt-0.5 flex-shrink-0" />
                 <div>
                   <h4 className="font-semibold text-gray-900">
-                    {unassignedVisitsCount === 0
-                      ? 'No unassigned visits this week'
-                      : `${unassignedVisitsCount} ${unassignedVisitsCount === 1 ? 'unassigned visit' : 'unassigned visits'} this week`}
+                    {(() => {
+                      if (unassignedVisitsCount === 0) return 'No unassigned visits this week';
+                      const label = unassignedVisitsCount === 1 ? 'unassigned visit' : 'unassigned visits';
+                      return `${unassignedVisitsCount} ${label} this week`;
+                    })()}
                   </h4>
                   <p className="text-sm text-gray-600 mt-0.5">
                     {unassignedVisitsCount === 0
@@ -823,34 +825,42 @@ export const AdministratorDashboard: React.FC = () => {
               </Button>
             </CardContent>
           </Card>
-        ) : allComplianceAlerts.length === 0 ? (
-          <Card>
-            <CardContent className="py-8 text-center flex flex-col items-center gap-2">
-              <CheckCircle2 className="h-8 w-8 text-green-600" />
-              <p className="text-sm font-medium text-gray-900">No active compliance alerts.</p>
-              <p className="text-xs text-muted-foreground">
-                Your organization is currently clear of flagged compliance issues.
-              </p>
-            </CardContent>
-          </Card>
-        ) : complianceAlerts.length === 0 ? (
-          <Card>
-            <CardContent className="py-6 text-center flex flex-col items-center gap-2">
-              <p className="text-sm text-muted-foreground">
-                No compliance alerts match the selected filter.
-              </p>
-              <Button variant="outline" size="sm" onClick={() => setTriageFilter('all')}>
-                Show all alerts
-              </Button>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-3">
-            {complianceAlerts.map((alert, index) => (
-              <AlertItem key={index} {...alert} />
-            ))}
-          </div>
-        )}
+        ) : (() => {
+          if (allComplianceAlerts.length === 0) {
+            return (
+              <Card>
+                <CardContent className="py-8 text-center flex flex-col items-center gap-2">
+                  <CheckCircle2 className="h-8 w-8 text-green-600" />
+                  <p className="text-sm font-medium text-gray-900">No active compliance alerts.</p>
+                  <p className="text-xs text-muted-foreground">
+                    Your organization is currently clear of flagged compliance issues.
+                  </p>
+                </CardContent>
+              </Card>
+            );
+          }
+          if (complianceAlerts.length === 0) {
+            return (
+              <Card>
+                <CardContent className="py-6 text-center flex flex-col items-center gap-2">
+                  <p className="text-sm text-muted-foreground">
+                    No compliance alerts match the selected filter.
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => setTriageFilter('all')}>
+                    Show all alerts
+                  </Button>
+                </CardContent>
+              </Card>
+            );
+          }
+          return (
+            <div className="space-y-3">
+              {complianceAlerts.map((alert, index) => (
+                <AlertItem key={index} {...alert} />
+              ))}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Financial Summary — hidden pending data validation (tag 1.4.0) */}

@@ -86,7 +86,7 @@ export const CreateGoalModal: React.FC<CreateGoalModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
     if (createGoal.isPending) return;
 

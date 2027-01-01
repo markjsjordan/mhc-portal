@@ -236,7 +236,7 @@ export const CarePlanForm: React.FC<CarePlanFormProps> = ({
               Client <span className="text-destructive">*</span>
             </Label>
             <Select
-              value={selectedClientId || ''}
+              value={selectedClientId}
               onValueChange={(val) => setValue('clientId', val, { shouldValidate: true })}
             >
               <SelectTrigger id="care-plan-client-select">

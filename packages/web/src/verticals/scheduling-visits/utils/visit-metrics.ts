@@ -11,7 +11,7 @@ export const computeVisitMetrics = (visits: Visit[]) => {
   let cancelled = 0;
 
   for (const v of visits) {
-    const statusStr = (v.status as string) || '';
+    const statusStr = (v.status as string);
     if (isVisitUnassigned(v)) {
       unassigned++;
     } else if (v.status === 'IN_PROGRESS') {

@@ -149,7 +149,7 @@ export const VisitDetailPage: React.FC = () => {
     else if (action === 'delete') setIsDeleteModalOpen(true);
   };
   const { data: client } = useClient(visit?.clientId);
-  const { data: caregiver } = useCaregiver(visit?.assignedCaregiverId ?? undefined);
+  const { data: caregiver } = useCaregiver(visit?.assignedCaregiverId);
 
   const isLocked = useMemo(() => {
     if (!visit) return false;

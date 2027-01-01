@@ -26,7 +26,7 @@ export const MobileAgendaView: React.FC<MobileAgendaViewProps> = ({
   const dayVisits = visits
     .filter((visit) => toDateKey(visit.scheduledDate) === targetKey)
     .sort((a, b) => {
-      return (a.scheduledStartTime || '').localeCompare(b.scheduledStartTime || '');
+      return (a.scheduledStartTime).localeCompare(b.scheduledStartTime);
     });
 
   if (dayVisits.length === 0) {

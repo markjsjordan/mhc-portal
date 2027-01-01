@@ -832,12 +832,12 @@ const TeamMemberList: React.FC<{
           const memberRoles = Array.isArray(member.roles)
             ? member.roles.filter((role) => Boolean(role))
             : [];
-          const displayRoles =
-            memberRoles.length > 0
-              ? memberRoles
-              : member.linkedCaregiverId
-                ? ['CAREGIVER']
-                : [];
+          let displayRoles: string[] = [];
+          if (memberRoles.length > 0) {
+            displayRoles = memberRoles;
+          } else if (member.linkedCaregiverId) {
+            displayRoles = ['CAREGIVER'];
+          }
           const isSelf = Boolean(currentUserId && member.id === currentUserId);
           const targetIsSuperAdmin = memberRoles.some(
             (r) => r.trim().toUpperCase() === 'SUPER_ADMIN'

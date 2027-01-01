@@ -32,7 +32,7 @@ export const DeleteCaregiverConfirmation: React.FC<DeleteCaregiverConfirmationPr
   const [understandsConfirm, setUnderstandsConfirm] = useState(false);
 
   const apiClient = useApiClient();
-  const expectedName = `${caregiver.firstName || ''} ${caregiver.lastName || ''}`.trim();
+  const expectedName = `${caregiver.firstName} ${caregiver.lastName}`.trim();
 
   const deleteMutation = useMutation({
     mutationFn: () => apiClient.delete<void>(`/api/caregivers/${caregiver.id}`),
