@@ -15,7 +15,7 @@ import type { UUID } from '@folkcare/core/browser';
 
 export const CarePlanPage: React.FC = () => {
   const { user } = useAuth();
-  const familyMemberId = user?.id as UUID | null;
+  const familyMemberId = (user?.familyMemberIds?.[0] ?? user?.id ?? null) as UUID | null;
   const { data: dashboardData, isLoading, error, refetch } = useFamilyDashboard(familyMemberId);
 
   const clientName = dashboardData?.client?.name || 'your loved one';

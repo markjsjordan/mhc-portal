@@ -20,7 +20,7 @@ const getDefaultDateRange = () => ({
 
 export const ActivityPage: React.FC = () => {
   const { user } = useAuth();
-  const familyMemberId = user?.id as UUID | null;
+  const familyMemberId = (user?.familyMemberIds?.[0] ?? user?.id ?? null) as UUID | null;
 
   const [selectedTypes, setSelectedTypes] = useState<ActivityType[]>([]);
   const [dateRange, setDateRange] = useState(getDefaultDateRange);

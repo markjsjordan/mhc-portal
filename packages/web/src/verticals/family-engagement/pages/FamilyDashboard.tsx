@@ -53,7 +53,7 @@ const QuickLinkCard: React.FC<QuickLinkCardProps> = ({ title, description, icon,
 
 export const FamilyDashboard: React.FC = () => {
   const { user } = useAuth();
-  const familyMemberId = user?.id as UUID | null;
+  const familyMemberId = (user?.familyMemberIds?.[0] ?? user?.id ?? null) as UUID | null;
 
   const { data: dashboardData, isLoading, error } = useFamilyDashboard(familyMemberId);
 
