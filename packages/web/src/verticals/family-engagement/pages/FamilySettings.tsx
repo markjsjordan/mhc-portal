@@ -19,7 +19,7 @@ import type { UUID } from '@folkcare/core/browser';
 
 export const FamilySettings: React.FC = () => {
   const { user } = useAuth();
-  const familyMemberId = user?.id as UUID | null;
+  const familyMemberId = (user?.familyMemberIds?.[0] ?? user?.id ?? null) as UUID | null;
   const { data: familyMember, isLoading, error } = useFamilyMemberProfile(familyMemberId);
   const [activeTab, setActiveTab] = useState<'profile' | 'notifications' | 'data'>('profile');
 

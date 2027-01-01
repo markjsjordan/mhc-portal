@@ -19,7 +19,7 @@ type NotificationFilter = 'unread' | 'all';
 
 export const NotificationsPage: React.FC = () => {
   const { user } = useAuth();
-  const familyMemberId = user?.id as UUID | null;
+  const familyMemberId = (user?.familyMemberIds?.[0] ?? user?.id ?? null) as UUID | null;
   const [showSettings, setShowSettings] = useState(false);
   const [activeTab, setActiveTab] = useState<NotificationFilter>('unread');
   const [historyById, setHistoryById] = useState<Record<string, Notification>>({});
