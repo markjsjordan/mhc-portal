@@ -9,6 +9,8 @@ import { MessagesPage } from '../MessagesPage';
 const mockCreateThreadMutate = vi.fn();
 const mockSendMessageMutate = vi.fn();
 const mockUseFamilyMemberProfile = vi.fn();
+const mockUseMessageThreads = vi.fn();
+const mockUseAuth = vi.fn();
 
 vi.mock('sonner', () => ({
   toast: {
@@ -18,17 +20,12 @@ vi.mock('sonner', () => ({
 }));
 
 vi.mock('@/core/hooks', () => ({
-  useAuth: () => ({
-    user: { id: 'fm-1' },
-  }),
+  useAuth: () => mockUseAuth(),
 }));
 
 vi.mock('../../hooks', () => ({
   useFamilyMemberProfile: (...args: unknown[]) => mockUseFamilyMemberProfile(...args),
-  useMessageThreads: () => ({
-    data: [],
-    isLoading: false,
-  }),
+  useMessageThreads: (...args: unknown[]) => mockUseMessageThreads(...args),
   useMessagesInThread: () => ({
     data: [],
     isLoading: false,
@@ -63,7 +60,15 @@ describe('MessagesPage error handling', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCreateThreadMutate.mockReset();
     vi.stubGlobal('alert', alertMock);
+    mockUseAuth.mockReturnValue({
+      user: { id: 'fm-1' },
+    });
+    mockUseMessageThreads.mockReturnValue({
+      data: [],
+      isLoading: false,
+    });
     mockUseFamilyMemberProfile.mockReturnValue({
       data: { clientId: 'client-1' },
     });
@@ -116,5 +121,38 @@ describe('MessagesPage error handling', () => {
     expect(alertMock).not.toHaveBeenCalled();
     expect(consoleErrorSpy).toHaveBeenCalledWith('Failed to create message thread');
     expect(consoleErrorSpy).not.toHaveBeenCalledWith(rawError);
+  });
+
+  it('uses user.familyMemberIds[0] and user.familyClientIds[0] instead of user.id', async () => {
+    const user = userEvent.setup();
+    mockUseAuth.mockReturnValue({
+      user: {
+        id: 'user-auth-1',
+        familyMemberIds: ['fm-real-1'],
+        familyClientIds: ['client-real-1'],
+      },
+    });
+    mockUseFamilyMemberProfile.mockReturnValue({ data: null });
+
+    renderMessagesPage();
+
+    expect(mockUseFamilyMemberProfile).toHaveBeenCalledWith('fm-real-1');
+    expect(mockUseMessageThreads).toHaveBeenCalledWith('fm-real-1');
+
+    await user.click(screen.getByRole('button', { name: 'New Message' }));
+    await user.type(screen.getByPlaceholderText('What is this about?'), 'Care question');
+    await user.type(screen.getByPlaceholderText('Type your message...'), 'Hello care team');
+    await user.click(screen.getByRole('button', { name: 'Send Message' }));
+
+    expect(mockCreateThreadMutate).toHaveBeenCalledWith(
+      {
+        familyMemberId: 'fm-real-1',
+        clientId: 'client-real-1',
+        subject: 'Care question',
+        initialMessage: 'Hello care team',
+      },
+      expect.any(Object)
+    );
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
