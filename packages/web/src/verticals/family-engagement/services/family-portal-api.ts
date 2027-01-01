@@ -19,11 +19,32 @@ import type {
 
 const BASE_URL = '/api/family-engagement';
 
+export type NotificationHistoryFilter = 'all' | 'unread' | 'action_required';
+
+export interface NotificationHistoryOptions {
+  filter?: NotificationHistoryFilter;
+  page?: number;
+  limit?: number;
+}
+
+export interface NotificationHistoryResponse {
+  items: Notification[];
+  unreadCount: number;
+  actionRequiredCount: number;
+  total?: number;
+  page?: number;
+  limit?: number;
+}
+
 export interface FamilyPortalApiService {
   getFamilyMemberProfile(familyMemberId: UUID): Promise<FamilyMember>;
   getFamilyDashboard(familyMemberId: UUID): Promise<FamilyDashboard>;
   getRecentActivity(familyMemberId: UUID, limit?: number): Promise<ActivityFeedItem[]>;
   getUnreadNotifications(familyMemberId: UUID): Promise<Notification[]>;
+  getNotificationHistory(
+    familyMemberId: UUID,
+    options?: NotificationHistoryOptions
+  ): Promise<NotificationHistoryResponse>;
   markNotificationAsRead(notificationId: UUID): Promise<void>;
   updateNotificationPreferences(
     familyMemberId: UUID,
@@ -77,6 +98,24 @@ export const createFamilyPortalApiService = (apiClient: ApiClient): FamilyPortal
     async getUnreadNotifications(familyMemberId: UUID): Promise<Notification[]> {
       return apiClient.get<Notification[]>(
         `${BASE_URL}/notifications/family-member/${familyMemberId}/unread`
+      );
+    },
+
+    /**
+     * Get persisted notification history with optional filter and pagination
+     */
+    async getNotificationHistory(
+      familyMemberId: UUID,
+      options: NotificationHistoryOptions = {}
+    ): Promise<NotificationHistoryResponse> {
+      const params = new URLSearchParams();
+      if (options.filter) params.set('filter', options.filter);
+      if (options.page !== undefined) params.set('page', String(options.page));
+      if (options.limit !== undefined) params.set('limit', String(options.limit));
+      const query = params.toString();
+      const suffix = query ? `?${query}` : '';
+      return apiClient.get<NotificationHistoryResponse>(
+        `${BASE_URL}/notifications/family-member/${familyMemberId}${suffix}`
       );
     },
 
