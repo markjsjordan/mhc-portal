@@ -172,7 +172,20 @@ export function createAuthRouter(db: Database): Router {
         organizationId as string
       );
       const sections = await resolveEffectiveSections(result.user);
-      const links = await resolvePortalLinks(db, result.user.id);
+      let portalLinkFields: Record<string, unknown> = {};
+      try {
+        const userId = result.user.id;
+        if (userId) {
+          const links = await resolvePortalLinks(db, userId);
+          portalLinkFields = {
+            ...(links.familyMemberIds.length > 0 ? { familyMemberIds: links.familyMemberIds } : {}),
+            ...(links.familyClientIds.length > 0 ? { familyClientIds: links.familyClientIds } : {}),
+            ...(links.directClientId !== undefined && links.directClientId !== '' ? { directClientId: links.directClientId } : {}),
+          };
+        }
+      } catch {
+        portalLinkFields = {};
+      }
 
       // Set HttpOnly refresh token cookie
       setRefreshTokenCookie(res, result.tokens.refreshToken);
@@ -183,9 +196,7 @@ export function createAuthRouter(db: Database): Router {
           user: {
             ...result.user,
             sections,
-            ...(links.familyMemberIds.length > 0 ? { familyMemberIds: links.familyMemberIds } : {}),
-            ...(links.familyClientIds.length > 0 ? { familyClientIds: links.familyClientIds } : {}),
-            ...(links.directClientId !== undefined && links.directClientId !== '' ? { directClientId: links.directClientId } : {}),
+            ...portalLinkFields,
           },
           tokens: {
             accessToken: result.tokens.accessToken,
@@ -325,6 +336,20 @@ export function createAuthRouter(db: Database): Router {
         userAgent
       );
       const sections = await resolveEffectiveSections(result.user);
+      let portalLinkFields: Record<string, unknown> = {};
+      try {
+        const userId = result.user.id;
+        if (userId) {
+          const links = await resolvePortalLinks(db, userId);
+          portalLinkFields = {
+            ...(links.familyMemberIds.length > 0 ? { familyMemberIds: links.familyMemberIds } : {}),
+            ...(links.familyClientIds.length > 0 ? { familyClientIds: links.familyClientIds } : {}),
+            ...(links.directClientId !== undefined && links.directClientId !== '' ? { directClientId: links.directClientId } : {}),
+          };
+        }
+      } catch {
+        portalLinkFields = {};
+      }
 
       // Set HttpOnly refresh token cookie
       setRefreshTokenCookie(res, result.tokens.refreshToken);
@@ -335,6 +360,7 @@ export function createAuthRouter(db: Database): Router {
           user: {
             ...result.user,
             sections,
+            ...portalLinkFields,
           },
           tokens: {
             accessToken: result.tokens.accessToken,
