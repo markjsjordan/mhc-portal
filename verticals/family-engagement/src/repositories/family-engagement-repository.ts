@@ -586,7 +586,6 @@ export class MessageRepository {
       WHERE client_id = $1
       AND organization_id = $2
       AND status != 'ARCHIVED'
-      AND deleted_at IS NULL
       ORDER BY last_message_at DESC
     `;
 
@@ -632,7 +631,7 @@ export class MessageRepository {
   ): Promise<MessageThread | null> {
     const result = await this.database.query(
       `SELECT * FROM message_threads
-       WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
+       WHERE id = $1 AND organization_id = $2`,
       [threadId, organizationId]
     );
     return result.rows[0] ? this.mapRowToThread(result.rows[0]) : null;
@@ -648,7 +647,7 @@ export class MessageRepository {
     status?: 'OPEN' | 'CLOSED'
   ): Promise<StaffMessageThread[]> {
     const params: unknown[] = [organizationId];
-    let where = 'mt.organization_id = $1 AND mt.deleted_at IS NULL';
+    let where = 'mt.organization_id = $1';
     if (scope.branchIds) {
       params.push(scope.branchIds);
       where += ` AND mt.branch_id = ANY($${params.length}::uuid[])`;
