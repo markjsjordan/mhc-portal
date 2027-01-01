@@ -286,10 +286,10 @@ describe('Sidebar component', () => {
     const carePlansLink = screen.getByRole('link', { name: /care plans/i });
     expect(carePlansLink).toHaveAttribute('href', '/care-plans');
     expect(carePlansLink).toHaveTextContent('Not Live');
-    expect(screen.getAllByLabelText('In development — not live')).toHaveLength(3);
+    expect(screen.getAllByLabelText('In development — not live')).toHaveLength(2);
   });
 
-  it('hides Messages and Incidents for non-SUPER_ADMIN roles', () => {
+  it('hides Incidents for non-SUPER_ADMIN roles', () => {
     for (const role of ['ADMIN', 'ORG_ADMIN', 'BRANCH_ADMIN', 'COORDINATOR', 'CAREGIVER', 'NURSE']) {
       mockUserState.user = {
         id: `usr_${role.toLowerCase()}`,
@@ -304,13 +304,86 @@ describe('Sidebar component', () => {
         </MemoryRouter>
       );
 
-      expect(screen.queryByRole('link', { name: /messages/i })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: /incidents/i })).not.toBeInTheDocument();
       unmount();
     }
   });
 
-  it('shows Messages and Incidents with Not Live badge for SUPER_ADMIN', () => {
+  it('shows /messages without Not Live badge for all staff roles', () => {
+    const staffRoles = [
+      'SUPER_ADMIN',
+      'ORG_ADMIN',
+      'ADMIN',
+      'BRANCH_ADMIN',
+      'COORDINATOR',
+      'SCHEDULER',
+      'NURSE',
+      'RN',
+      'CLINICAL_SUPERVISOR',
+      'CARE_MANAGER',
+    ];
+
+    for (const role of staffRoles) {
+      mockUserState.user = {
+        id: `usr_${role.toLowerCase()}`,
+        name: `Test ${role}`,
+        email: `${role.toLowerCase()}@folkcare.example`,
+        roles: [role],
+      };
+
+      const { unmount } = render(
+        <MemoryRouter>
+          <Sidebar isOpen={true} onClose={vi.fn()} isDesktopOpen={true} />
+        </MemoryRouter>
+      );
+
+      const messagesLink = screen.getByRole('link', { name: /messages/i });
+      expect(messagesLink).toHaveAttribute('href', '/messages');
+      expect(messagesLink).not.toHaveTextContent('Not Live');
+      unmount();
+    }
+  });
+
+  it('shows /caregiver/messages for CAREGIVER role', () => {
+    mockUserState.user = {
+      id: 'usr_caregiver',
+      name: 'Test Caregiver',
+      email: 'caregiver@folkcare.example',
+      roles: ['CAREGIVER'],
+    };
+
+    render(
+      <MemoryRouter>
+        <Sidebar isOpen={true} onClose={vi.fn()} isDesktopOpen={true} />
+      </MemoryRouter>
+    );
+
+    const messagesLink = screen.getByRole('link', { name: /messages/i });
+    expect(messagesLink).toHaveAttribute('href', '/caregiver/messages');
+    expect(messagesLink).not.toHaveTextContent('Not Live');
+  });
+
+  it('hides Messages for non-staff, non-caregiver roles', () => {
+    for (const role of ['FAMILY_MEMBER', 'CLIENT']) {
+      mockUserState.user = {
+        id: `usr_${role.toLowerCase()}`,
+        name: `Test ${role}`,
+        email: `${role.toLowerCase()}@folkcare.example`,
+        roles: [role],
+      };
+
+      const { unmount } = render(
+        <MemoryRouter>
+          <Sidebar isOpen={true} onClose={vi.fn()} isDesktopOpen={true} />
+        </MemoryRouter>
+      );
+
+      expect(screen.queryByRole('link', { name: /messages/i })).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('shows Incidents with Not Live badge for SUPER_ADMIN', () => {
     mockUserState.user = {
       id: 'usr_super',
       name: 'Super Admin',
@@ -324,10 +397,7 @@ describe('Sidebar component', () => {
       </MemoryRouter>
     );
 
-    const messagesLink = screen.getByRole('link', { name: /messages/i });
     const incidentsLink = screen.getByRole('link', { name: /incidents/i });
-    expect(messagesLink).toHaveAttribute('href', '/messages');
-    expect(messagesLink).toHaveTextContent('Not Live');
     expect(incidentsLink).toHaveAttribute('href', '/incidents');
     expect(incidentsLink).toHaveTextContent('Not Live');
   });
