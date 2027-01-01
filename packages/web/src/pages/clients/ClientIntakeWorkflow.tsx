@@ -713,7 +713,6 @@ export default function ClientIntakeWorkflow(props: ClientIntakeWorkflowProps = 
         careAgreement: intakeData.consents?.careAgreement ?? false,
         hipaa: intakeData.consents?.hipaa ?? false,
         financialResponsibility: intakeData.consents?.financialResponsibility ?? false,
-        evv: (intakeData.consents as { evv?: boolean } | undefined)?.evv ?? false,
         signature: sig,
         signedDate: effectiveSignedDate,
       },

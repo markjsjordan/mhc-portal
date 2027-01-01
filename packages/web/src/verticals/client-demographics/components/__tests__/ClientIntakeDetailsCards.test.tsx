@@ -95,13 +95,13 @@ describe('ClientIntakeDetailsCards', () => {
         careAgreement: true,
         hipaa: true,
         financialResponsibility: true,
-        evv: false,
         signature: 'Eleanor Vance',
         signedDate: '2026-01-15',
       },
     };
 
     render(<ClientIntakeDetailsCards client={fullClient} />);
+    expect(screen.queryByText('EVV Consent')).not.toBeInTheDocument();
 
     // Physician
     expect(screen.getByTestId('client-physician-card')).toBeInTheDocument();
