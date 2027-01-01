@@ -55,6 +55,11 @@ const navItems: NavItem[] = [
     permission: 'availability:read-own',
   },
   {
+    label: 'Messages',
+    path: '/caregiver/messages',
+    icon: <MessageCircle className="h-5 w-5" />,
+  },
+  {
     label: 'Clients',
     path: '/clients',
     icon: <Users className="h-5 w-5" />,
@@ -124,7 +129,6 @@ const navItems: NavItem[] = [
     icon: <MessageCircle className="h-5 w-5" />,
     permission: 'messages:view',
     section: 'messages',
-    devOnly: true,
   },
   {
     label: 'Incidents',
@@ -181,9 +185,31 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, isDesktopOpen
       return false;
     }
 
-    // Messages and Incidents are restricted to SUPER_ADMIN
-    if (item.path === '/messages' || item.path === '/incidents') {
+    // Incidents are restricted to SUPER_ADMIN
+    if (item.path === '/incidents') {
       return !!user?.roles.includes('SUPER_ADMIN');
+    }
+
+    // Staff Messages: visible to all staff roles
+    if (item.path === '/messages') {
+      const staffMessageRoles = [
+        'SUPER_ADMIN',
+        'ORG_ADMIN',
+        'ADMIN',
+        'BRANCH_ADMIN',
+        'COORDINATOR',
+        'SCHEDULER',
+        'NURSE',
+        'RN',
+        'CLINICAL_SUPERVISOR',
+        'CARE_MANAGER',
+      ];
+      return !!user?.roles.some((role) => staffMessageRoles.includes(role));
+    }
+
+    // Caregiver Messages: visible to CAREGIVER role
+    if (item.path === '/caregiver/messages') {
+      return !!user?.roles.includes('CAREGIVER');
     }
 
     // Section-based access control: if item has a section, check READ access
