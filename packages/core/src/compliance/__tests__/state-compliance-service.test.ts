@@ -180,8 +180,10 @@ describe('StateComplianceService', () => {
 
   describe('checkBackgroundScreeningValid', () => {
     it('should validate based on expiration date if provided', () => {
+      const futureExpiration = new Date();
+      futureExpiration.setFullYear(futureExpiration.getFullYear() + 1);
       const caregiver: CaregiverComplianceData = {
-        backgroundScreeningExpiration: new Date('2026-12-31'),
+        backgroundScreeningExpiration: futureExpiration,
         trainingHoursCompleted: 80,
         annualTrainingHours: 12,
         certificationsHeld: ['CPR', 'First Aid'],
