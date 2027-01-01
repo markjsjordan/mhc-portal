@@ -35,7 +35,7 @@ import type {
   VisitSeriesScopeAction,
   VisitSeriesUpdateMode,
 } from '../../verticals/scheduling-visits';
-import { VisitCompletionSection } from '../../verticals/scheduling-visits/components/VisitCompletionSection';
+import { TimeInOutBar } from './TimeInOutBar';
 import { useClient } from '../../verticals/client-demographics';
 import { useCaregiver } from '../../verticals/caregivers';
 import { Badge } from '@/components/ui/badge.js';
@@ -115,6 +115,8 @@ export const VisitDetailPage: React.FC = () => {
     !readOnly &&
     (canWrite || canWriteScheduling) &&
     hasAnyRole(VISIT_CANCEL_DELETE_ROLES);
+
+  const isClientOrFamilyView = hasAnyRole(['CLIENT', 'FAMILY', 'FAMILY_MEMBER']);
 
   const visit: Visit | null = apiVisit ?? null;
 
@@ -560,6 +562,17 @@ export const VisitDetailPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Single Time In / Time Out Bar (staff-only; hidden on client/family views) */}
+      {!isClientOrFamilyView && visit.status !== 'CANCELLED' && (
+        <TimeInOutBar
+          visitId={visit.id}
+          initialTimeIn={visit.actualStartTime}
+          initialTimeOut={visit.actualEndTime}
+          staffName={caregiverName}
+          disabled={readOnly}
+        />
+      )}
+
       {/* 3-Column Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Column 1: Client Demographics & Address with Access Instructions */}
@@ -901,20 +914,6 @@ export const VisitDetailPage: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* Visit Documentation & Completion Section (E3 / wdvf3adf62) */}
-      <VisitCompletionSection
-        visit={visit}
-        initialTasks={tasks.map((t) => ({
-          id: t.id,
-          title: t.title,
-          completed: Boolean(t.completed),
-        }))}
-        canEditCompletion={canEditVisit}
-        onCompleted={() => {
-          void refetch();
-        }}
-      />
 
       {/* Visit Notes & Comments Section */}
       <VisitNotesSection visitId={visit.id} />
