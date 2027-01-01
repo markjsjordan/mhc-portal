@@ -100,4 +100,81 @@ describe('FamilyEngagementService family security', () => {
       service.getMessagesInThread('thread-1', familyCtx('other-user'))
     ).rejects.toThrow('not found');
   });
+
+  describe('directClientId (CLIENT role without family_members record)', () => {
+    function clientCtx(directClientId: string, userId = 'user-client-1'): UserContext {
+      return {
+        userId,
+        organizationId: 'org-1',
+        roles: ['CLIENT'],
+        branchIds: [],
+        permissions: [],
+        directClientId,
+      } as UserContext;
+    }
+
+    beforeEach(() => {
+      messageRepo.getThreadsForClient = vi.fn().mockResolvedValue([THREAD]);
+      messageRepo.sendMessage = vi.fn().mockResolvedValue({
+        id: 'msg-1',
+        threadId: 'thread-1',
+        familyMemberId: 'fam-1',
+        clientId: 'client-1',
+      });
+    });
+
+    it('lists threads for own clientId when requested with directClientId', async () => {
+      const res = await service.getThreadsForFamilyMember('client-1', clientCtx('client-1'));
+      expect(res).toEqual([THREAD]);
+      expect(messageRepo.getThreadsForClient).toHaveBeenCalledWith('client-1', 'org-1');
+    });
+
+    it('lists threads for own clientId when requested with userId', async () => {
+      const res = await service.getThreadsForFamilyMember('user-client-1', clientCtx('client-1'));
+      expect(res).toEqual([THREAD]);
+      expect(messageRepo.getThreadsForClient).toHaveBeenCalledWith('client-1', 'org-1');
+    });
+
+    it('denies listing threads for another family member id', async () => {
+      await expect(
+        service.getThreadsForFamilyMember('fam-other', clientCtx('client-1'))
+      ).rejects.toThrow('permissions');
+      expect(messageRepo.getThreadsForClient).not.toHaveBeenCalled();
+    });
+
+    it('allows viewing messages in a thread scoped to own clientId', async () => {
+      const res = await service.getMessagesInThread('thread-1', clientCtx('client-1'));
+      expect(res).toEqual([]);
+      expect(messageRepo.getMessagesInThread).toHaveBeenCalledWith('thread-1', false);
+    });
+
+    it('denies viewing messages in a thread belonging to another clientId', async () => {
+      await expect(
+        service.getMessagesInThread('thread-1', clientCtx('other-client'))
+      ).rejects.toThrow('not found');
+    });
+
+    it('allows sending a message in a thread scoped to own clientId', async () => {
+      const res = await service.sendMessage(
+        { threadId: 'thread-1', messageText: 'Hello' } as any,
+        'FAMILY',
+        clientCtx('client-1')
+      );
+      expect(res).toMatchObject({ id: 'msg-1', clientId: 'client-1' });
+      expect(messageRepo.sendMessage).toHaveBeenCalled();
+    });
+
+    it('denies creating a thread for another clientId', async () => {
+      await expect(
+        service.createMessageThread(
+          {
+            familyMemberId: 'fam-1',
+            clientId: 'other-client',
+            subject: 'Test',
+          } as any,
+          clientCtx('client-1')
+        )
+      ).rejects.toThrow('permissions');
+    });
+  });
 });

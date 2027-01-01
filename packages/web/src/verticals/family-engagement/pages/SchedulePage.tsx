@@ -17,7 +17,7 @@ import type { VisitSummary } from '@folkcare/family-engagement';
 
 export const SchedulePage: React.FC = () => {
   const { user } = useAuth();
-  const familyMemberId = user?.id as UUID | null;
+  const familyMemberId = (user?.familyMemberIds?.[0] ?? user?.id ?? null) as UUID | null;
   const { data: dashboardData, isLoading, error, refetch } = useFamilyDashboard(familyMemberId);
 
   const [selectedVisit, setSelectedVisit] = useState<VisitSummary | null>(null);

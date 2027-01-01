@@ -214,7 +214,6 @@ export const ClientDetail: React.FC = () => {
   const canEdit = canAny(['clients:update', 'clients:write']) && canWrite;
 
   // Clinical alert derivations
-  const evvUnsigned = !client.consents?.evv;
   const assessment = client.assessmentData;
   const codeStatus = assessment?.codeStatus;
   const conditions = (assessment?.conditions ?? []).filter((c) => hasText(c));
@@ -254,7 +253,6 @@ export const ClientDetail: React.FC = () => {
       label: 'Financial Resp.',
       signed: Boolean(consents?.financialResponsibility),
     },
-    { key: 'evv', label: 'EVV Consent', signed: Boolean(consents?.evv) },
   ];
 
   return (
@@ -313,15 +311,6 @@ export const ClientDetail: React.FC = () => {
               className="flex flex-wrap items-center gap-2 pt-1"
               data-testid="clinical-alert-badges"
             >
-              {evvUnsigned && (
-                <Badge
-                  variant="outline"
-                  className="bg-amber-50 text-amber-800 border-amber-300 font-medium"
-                >
-                  <AlertTriangle className="h-3 w-3 mr-1" />
-                  EVV Consent Unsigned
-                </Badge>
-              )}
               {isFallRisk && (
                 <Badge
                   variant="outline"
