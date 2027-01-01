@@ -32,7 +32,9 @@ import type {
   StaffMessageThread,
   UpdateMessageThreadInput,
   FamilyDashboard,
-  CareTeamMember
+  CareTeamMember,
+  NotificationHistoryOptions,
+  NotificationHistoryResponse
 } from '../types/family-engagement';
 import {
   FamilyMemberRepository,
@@ -297,6 +299,39 @@ export class FamilyEngagementService {
     }
 
     return await this.notificationRepo.getUnreadNotifications(familyMemberId);
+  }
+
+  /**
+   * Get paginated notification history with separate unread and action-required counts
+   */
+  async getNotificationHistory(
+    familyMemberId: UUID,
+    options: NotificationHistoryOptions,
+    context: UserContext
+  ): Promise<NotificationHistoryResponse> {
+    if (!this.permissions.hasPermission(context, 'notifications:view')) {
+      throw new Error('Insufficient permissions to view notifications') as PermissionError;
+    }
+
+    if (isFamilyOrClientOnly(context) && !context.familyMemberIds?.includes(familyMemberId)) {
+      throw new Error('Insufficient permissions to view notifications for another family member') as PermissionError;
+    }
+
+    const organizationId = context.organizationId;
+    if (!organizationId) {
+      throw new Error('Insufficient permissions: missing organization scope') as PermissionError;
+    }
+
+    const [history, counts] = await Promise.all([
+      this.notificationRepo.getNotificationsPaginated(familyMemberId, organizationId, options),
+      this.notificationRepo.getNotificationCounts(familyMemberId, organizationId)
+    ]);
+
+    return {
+      ...history,
+      unreadCount: counts.unreadCount,
+      actionRequiredCount: counts.actionRequiredCount
+    };
   }
 
   /**
