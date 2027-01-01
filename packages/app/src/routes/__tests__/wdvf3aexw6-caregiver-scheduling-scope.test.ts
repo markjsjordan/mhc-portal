@@ -16,16 +16,24 @@ const CAREGIVER_A_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const CAREGIVER_B_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const CLIENT_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
-function getRouteHandler(router: ReturnType<typeof createVisitRouter>, path: string, method: 'get') {
+function getRouteHandler(
+  router: ReturnType<typeof createVisitRouter>,
+  path: string,
+  method: 'get'
+): (req: Request, res: Response, next: NextFunction) => Promise<void> {
   const layer = router.stack.find(
     (entry: { route?: { path?: string; methods?: Record<string, boolean> } }) =>
-      entry.route?.path === path && entry.route?.methods?.[method]
+      entry.route?.path === path && Boolean(entry.route.methods?.get)
   );
-  if (!layer || !layer.route) {
+  if (!layer?.route) {
     throw new Error(`Route ${method.toUpperCase()} ${path} not found`);
   }
   const stack = layer.route.stack;
-  return stack[stack.length - 1].handle as (
+  const lastLayer = stack[stack.length - 1];
+  if (!lastLayer) {
+    throw new Error(`No handler registered for ${method.toUpperCase()} ${path}`);
+  }
+  return lastLayer.handle as (
     req: Request,
     res: Response,
     next: NextFunction
