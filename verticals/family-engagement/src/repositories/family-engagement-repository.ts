@@ -578,6 +578,23 @@ export class MessageRepository {
   }
 
   /**
+   * Get threads for a client (used for direct CLIENT portal users without a family_members record)
+   */
+  async getThreadsForClient(clientId: UUID, organizationId: UUID): Promise<MessageThread[]> {
+    const query = `
+      SELECT * FROM message_threads
+      WHERE client_id = $1
+      AND organization_id = $2
+      AND status != 'ARCHIVED'
+      AND deleted_at IS NULL
+      ORDER BY last_message_at DESC
+    `;
+
+    const result = await this.database.query(query, [clientId, organizationId]);
+    return result.rows.map(row => this.mapRowToThread(row));
+  }
+
+  /**
    * Get thread by ID
    */
   async getThreadById(threadId: UUID): Promise<MessageThread | null> {
