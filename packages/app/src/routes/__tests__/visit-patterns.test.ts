@@ -100,6 +100,11 @@ describe('Visit Patterns Endpoints (FC-SCHED-002)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetPatternById.mockReset();
+    mockListPatternsWithDetails.mockReset();
+    mockResumePattern.mockReset();
+    mockPausePattern.mockReset();
+    mockEndPattern.mockReset();
 
     mockDb = {
       query: vi.fn().mockResolvedValue({ rows: [] }),
@@ -611,7 +616,7 @@ describe('Visit Patterns Endpoints (FC-SCHED-002)', () => {
         dayOfWeek: ['MONDAY'],
         duration: 120,
         startDate: '2026-10-01',
-        endDate: '2026-12-31',
+        endDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
         status: 'PAUSED',
       });
       mockResumePattern.mockResolvedValueOnce({
