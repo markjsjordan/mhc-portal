@@ -30,6 +30,8 @@ export interface User {
   permissions: string[];
   branchIds?: string[];
   sections?: Record<Section, { read: boolean; write: boolean }>;
+  familyMemberIds?: string[];
+  familyClientIds?: string[];
 }
 
 export interface AuthState {
