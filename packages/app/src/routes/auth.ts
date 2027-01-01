@@ -678,7 +678,17 @@ export function createAuthRouter(db: Database): Router {
           });
         }
 
-        const targetUser = await authService.getUserByIdForImpersonation(caregiverId);
+        let targetUser = await authService.getUserByIdForImpersonation(caregiverId);
+        if (targetUser === null) {
+          const cgResult = await db.query<{ user_id: string | null }>(
+            'SELECT user_id FROM caregivers WHERE id = $1 AND deleted_at IS NULL LIMIT 1',
+            [caregiverId]
+          );
+          const linkedUserId = cgResult.rows[0]?.user_id;
+          if (linkedUserId) {
+            targetUser = await authService.getUserByIdForImpersonation(linkedUserId);
+          }
+        }
         if (targetUser === null) {
           return res.status(404).json({
             success: false,
