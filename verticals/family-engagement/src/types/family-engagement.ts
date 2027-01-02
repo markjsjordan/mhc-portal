@@ -212,39 +212,6 @@ export interface Notification extends Entity {
   organizationId: UUID;
 }
 
-/**
- * Filter mode for paginated notification history
- */
-export type NotificationFilter = 'all' | 'unread' | 'action_required';
-
-/**
- * Query options for paginated notification history
- */
-export interface NotificationHistoryOptions {
-  filter?: NotificationFilter;
-  page?: number;
-  limit?: number;
-}
-
-/**
- * Aggregate counts for a family member's notifications
- */
-export interface NotificationHistoryCounts {
-  unreadCount: number;
-  actionRequiredCount: number;
-}
-
-/**
- * Paginated notification history response with separate actionable counts
- */
-export interface NotificationHistoryResponse extends NotificationHistoryCounts {
-  items: Notification[];
-  total: number;
-  page: number;
-  limit: number;
-  hasMore: boolean;
-}
-
 // ============================================================================
 // Activity Feed Types
 // ============================================================================

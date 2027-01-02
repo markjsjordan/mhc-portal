@@ -42,12 +42,9 @@ export const NewStaffMessageDialog: React.FC<NewStaffMessageDialogProps> = ({
   const [message, setMessage] = useState('');
 
   const { data: clients, isLoading: clientsLoading } = useClients({ pageSize: 100 });
-  const {
-    data: familyMembers,
-    isLoading: membersLoading,
-    isError: membersError,
-    error: membersErrorObj,
-  } = useFamilyMembersForClient((clientId || null) as UUID | null);
+  const { data: familyMembers, isLoading: membersLoading } = useFamilyMembersForClient(
+    (clientId || null) as UUID | null
+  );
   const createThread = useStaffCreateThread();
 
   const canSubmit =
@@ -122,18 +119,16 @@ export const NewStaffMessageDialog: React.FC<NewStaffMessageDialogProps> = ({
               id="new-message-recipient"
               value={familyMemberId}
               onChange={(e) => setFamilyMemberId(e.target.value)}
-              disabled={!clientId || membersLoading || membersError}
+              disabled={!clientId || membersLoading}
             >
               <option value="">
                 {!clientId
                   ? 'Select a client first'
                   : membersLoading
                     ? 'Loading family members…'
-                    : membersError
-                      ? 'Unable to load family members'
-                      : familyMembers && familyMembers.length > 0
-                        ? 'Select a family member'
-                        : 'No active family members'}
+                    : familyMembers && familyMembers.length > 0
+                      ? 'Select a family member'
+                      : 'No active family members'}
               </option>
               {familyMembers?.map((member) => (
                 <option key={member.id} value={member.id}>
@@ -141,14 +136,6 @@ export const NewStaffMessageDialog: React.FC<NewStaffMessageDialogProps> = ({
                 </option>
               ))}
             </NativeSelect>
-            {membersError && (
-              <p className="text-xs text-destructive" role="alert">
-                {membersErrorObj instanceof Error &&
-                /403|forbidden|permission/i.test(membersErrorObj.message)
-                  ? 'You do not have permission to view family members for this client.'
-                  : 'Unable to load family members. Please try again.'}
-              </p>
-            )}
           </div>
 
           <div className="space-y-1.5">

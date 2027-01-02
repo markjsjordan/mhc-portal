@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { Header } from '../Header';
 
 // Mock useAuth
@@ -18,18 +17,10 @@ vi.mock('@/core/hooks', () => ({
   }),
 }));
 
-function renderHeader(onMenuClick = vi.fn()) {
-  return render(
-    <MemoryRouter>
-      <Header onMenuClick={onMenuClick} />
-    </MemoryRouter>
-  );
-}
-
 describe('Header component', () => {
   it('renders hamburger menu button with accessible label and minimum 44px tap target on all screen sizes', () => {
     const handleMenuClick = vi.fn();
-    renderHeader(handleMenuClick);
+    render(<Header onMenuClick={handleMenuClick} />);
 
     const menuButton = screen.getByRole('button', { name: /open navigation menu/i });
     expect(menuButton).toBeInTheDocument();
@@ -42,7 +33,7 @@ describe('Header component', () => {
   });
 
   it('renders notification bell button with accessible label and minimum 44px tap target', () => {
-    renderHeader();
+    render(<Header onMenuClick={vi.fn()} />);
 
     const bellButton = screen.getByRole('button', { name: /notifications/i });
     expect(bellButton).toBeInTheDocument();
@@ -51,7 +42,7 @@ describe('Header component', () => {
   });
 
   it('renders user profile avatar button with accessible label and minimum 44px tap target', () => {
-    renderHeader();
+    render(<Header onMenuClick={vi.fn()} />);
 
     const profileButton = screen.getByRole('button', { name: /user profile/i });
     expect(profileButton).toBeInTheDocument();
@@ -60,7 +51,7 @@ describe('Header component', () => {
   });
 
   it('renders icon-only logo mark for small mobile (< 360px) and full logo for >= 360px', () => {
-    renderHeader();
+    render(<Header onMenuClick={vi.fn()} />);
 
     const iconMark = screen.getByTestId('header-logo-icon');
     expect(iconMark).toBeInTheDocument();
@@ -74,14 +65,14 @@ describe('Header component', () => {
   });
 
   it('renders user info and role badge for desktop/tablet view', () => {
-    renderHeader();
+    render(<Header onMenuClick={vi.fn()} />);
 
     expect(screen.getByText('Jane Admin')).toBeInTheDocument();
     expect(screen.getByText('Administrator')).toBeInTheDocument();
   });
 
   it('renders the shield icon inside the header role pill container with gap spacing', () => {
-    renderHeader();
+    render(<Header onMenuClick={vi.fn()} />);
 
     const rolePill = screen.getByTestId('header-role-pill');
     expect(rolePill).toBeInTheDocument();

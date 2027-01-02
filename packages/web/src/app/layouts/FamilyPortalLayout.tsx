@@ -8,7 +8,7 @@ import React, { useState } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { Home, Settings, LogOut, X, Menu, MessageCircle, Calendar, ClipboardList, Heart, Bell } from 'lucide-react';
 import { useAuth } from '@/core/hooks';
-import { AppFooter, NotificationBellMenu } from '@/core/components';
+import { AppFooter } from '@/core/components';
 import { Button } from '@/components/ui/button.js';
 
 interface NavItem {
@@ -140,7 +140,7 @@ export const FamilyPortalLayout: React.FC = () => {
               <Menu className="h-6 w-6" />
             </Button>
             <h1 className="text-lg font-semibold text-gray-900">Family Portal</h1>
-            <NotificationBellMenu items={[]} actionRequiredCount={0} />
+            <div className="w-10" /> {/* Spacer for centering */}
           </div>
         </header>
 
