@@ -573,6 +573,25 @@ export class FamilyEngagementService {
         createdBy: context.userId,
         organizationId: context.organizationId!
       });
+    } else if (thread.status === 'CLOSED') {
+      // Automatically reopen thread when a family member/client replies to a CLOSED conversation
+      await this.messageRepo.updateThread(thread.id, context.userId, { status: 'OPEN' });
+
+      // Alert thread owner/staff with a HIPAA-safe actionable notification (no message body/ePHI)
+      await this.notificationRepo.createNotification({
+        familyMemberId: message.familyMemberId,
+        clientId: message.clientId,
+        category: 'MESSAGE',
+        priority: 'HIGH',
+        title: 'Reopened Message',
+        message: 'A closed conversation received a new reply and needs follow-up.',
+        actionUrl: `/messages?thread=${message.threadId}`,
+        actionLabel: 'Follow Up',
+        relatedEntityType: 'MESSAGE',
+        relatedEntityId: message.id,
+        createdBy: context.userId,
+        organizationId: context.organizationId!
+      });
     }
 
     return message;
