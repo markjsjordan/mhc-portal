@@ -32,9 +32,7 @@ import type {
   StaffMessageThread,
   UpdateMessageThreadInput,
   FamilyDashboard,
-  CareTeamMember,
-  NotificationHistoryOptions,
-  NotificationHistoryResponse
+  CareTeamMember
 } from '../types/family-engagement';
 import {
   FamilyMemberRepository,
@@ -158,11 +156,8 @@ export class FamilyEngagementService {
     clientId: UUID,
     context: UserContext
   ): Promise<FamilyMember[]> {
-    // Validate permissions (accept canonical clients:read as well as legacy clients:view)
-    if (
-      !this.permissions.hasPermission(context, 'clients:view') &&
-      !this.permissions.hasPermission(context, 'clients:read')
-    ) {
+    // Validate permissions
+    if (!this.permissions.hasPermission(context, 'clients:view')) {
       throw new Error('Insufficient permissions to view client family members') as PermissionError;
     }
 
@@ -302,39 +297,6 @@ export class FamilyEngagementService {
     }
 
     return await this.notificationRepo.getUnreadNotifications(familyMemberId);
-  }
-
-  /**
-   * Get paginated notification history with separate unread and action-required counts
-   */
-  async getNotificationHistory(
-    familyMemberId: UUID,
-    options: NotificationHistoryOptions,
-    context: UserContext
-  ): Promise<NotificationHistoryResponse> {
-    if (!this.permissions.hasPermission(context, 'notifications:view')) {
-      throw new Error('Insufficient permissions to view notifications') as PermissionError;
-    }
-
-    if (isFamilyOrClientOnly(context) && !context.familyMemberIds?.includes(familyMemberId)) {
-      throw new Error('Insufficient permissions to view notifications for another family member') as PermissionError;
-    }
-
-    const organizationId = context.organizationId;
-    if (!organizationId) {
-      throw new Error('Insufficient permissions: missing organization scope') as PermissionError;
-    }
-
-    const [history, counts] = await Promise.all([
-      this.notificationRepo.getNotificationsPaginated(familyMemberId, organizationId, options),
-      this.notificationRepo.getNotificationCounts(familyMemberId, organizationId)
-    ]);
-
-    return {
-      ...history,
-      unreadCount: counts.unreadCount,
-      actionRequiredCount: counts.actionRequiredCount
-    };
   }
 
   /**
@@ -568,6 +530,25 @@ export class FamilyEngagementService {
         message: `You have a new message from ${message.senderName}`,
         actionUrl: `/portal/messages/${message.threadId}`,
         actionLabel: 'View Message',
+        relatedEntityType: 'MESSAGE',
+        relatedEntityId: message.id,
+        createdBy: context.userId,
+        organizationId: context.organizationId!
+      });
+    } else if (thread.status === 'CLOSED') {
+      // Automatically reopen thread when a family member/client replies to a CLOSED conversation
+      await this.messageRepo.updateThread(thread.id, context.userId, { status: 'OPEN' });
+
+      // Alert thread owner/staff with a HIPAA-safe actionable notification (no message body/ePHI)
+      await this.notificationRepo.createNotification({
+        familyMemberId: message.familyMemberId,
+        clientId: message.clientId,
+        category: 'MESSAGE',
+        priority: 'HIGH',
+        title: 'Reopened Message',
+        message: 'A closed conversation received a new reply and needs follow-up.',
+        actionUrl: `/messages?thread=${message.threadId}`,
+        actionLabel: 'Follow Up',
         relatedEntityType: 'MESSAGE',
         relatedEntityId: message.id,
         createdBy: context.userId,

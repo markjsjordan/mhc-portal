@@ -1,7 +1,6 @@
 import React from 'react';
-import { Menu, User, Shield } from 'lucide-react';
+import { Menu, Bell, User, Shield } from 'lucide-react';
 import { useAuth } from '@/core/hooks';
-import { NotificationBellMenu } from '@/core/components';
 import { Button } from '@/components/ui/button.js';
 import mqtLogo from '@/assets/mqt-logo.png';
 import { getPrimaryRole, getRoleLabel } from '@/core/utils/role-routing';
@@ -75,11 +74,14 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
 
         {/* Right: Bell notifications + Profile avatar */}
         <div className="flex items-center gap-1 sm:gap-3 shrink-0">
-          <NotificationBellMenu
-            items={[]}
-            actionRequiredCount={0}
+          <Button
+            variant="ghost"
+            size="sm"
             className="min-w-[44px] min-h-[44px] h-11 w-11 p-0 flex items-center justify-center shrink-0"
-          />
+            aria-label="Notifications"
+          >
+            <Bell className="h-5 w-5" />
+          </Button>
 
           <div className="flex items-center gap-3">
             <div className="text-right hidden sm:block">

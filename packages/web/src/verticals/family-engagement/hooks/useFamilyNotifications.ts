@@ -8,7 +8,6 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type { UUID } from '@folkcare/core/browser';
 import type { NotificationPreferences } from '@folkcare/family-engagement';
-import type { NotificationHistoryOptions } from '../services/family-portal-api';
 import { useFamilyPortalApi } from './useFamilyPortal';
 
 /**
@@ -22,24 +21,6 @@ export function useUnreadNotifications(familyMemberId: UUID | null) {
     queryFn: () => familyPortalApi.getUnreadNotifications(familyMemberId!),
     enabled: !!familyMemberId,
     refetchInterval: 30000, // Poll every 30 seconds for real-time updates
-  });
-}
-
-/**
- * Hook to get persisted, paginated notification history
- */
-export function useNotificationHistory(
-  familyMemberId: UUID | null,
-  options: NotificationHistoryOptions = {}
-) {
-  const familyPortalApi = useFamilyPortalApi();
-  const { filter = 'all', page = 1, limit = 20 } = options;
-
-  return useQuery({
-    queryKey: ['notifications', 'history', familyMemberId, filter, page, limit],
-    queryFn: () => familyPortalApi.getNotificationHistory(familyMemberId!, { filter, page, limit }),
-    enabled: !!familyMemberId,
-    refetchInterval: 30000,
   });
 }
 

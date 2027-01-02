@@ -129,7 +129,6 @@ export class PermissionService {
         'caregivers:read',
         'schedules:*',
         'visits:read',
-        'messages:*',
       ])
     );
 

@@ -15,5 +15,4 @@ export * from './OnlineStatus';
 export * from './UpdatePrompt';
 export * from './WriteGate';
 export * from './AppFooter';
-export * from './NotificationBellMenu';
 

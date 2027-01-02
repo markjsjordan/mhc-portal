@@ -12,7 +12,6 @@ import { ActivityPage } from '../ActivityPage';
 
 const mockUseFamilyDashboard = vi.fn();
 const mockUseUnreadNotifications = vi.fn();
-const mockUseNotificationHistory = vi.fn();
 const mockUseFamilyMemberProfile = vi.fn();
 const mockUseRecentActivity = vi.fn();
 const mockUseMarkNotificationRead = vi.fn();
@@ -22,8 +21,6 @@ vi.mock('../../hooks', () => ({
   useFamilyDashboard: (familyMemberId: string | null) => mockUseFamilyDashboard(familyMemberId),
   useUnreadNotifications: (familyMemberId: string | null) =>
     mockUseUnreadNotifications(familyMemberId),
-  useNotificationHistory: (familyMemberId: string | null, options?: unknown) =>
-    mockUseNotificationHistory(familyMemberId, options),
   useFamilyMemberProfile: (familyMemberId: string | null) =>
     mockUseFamilyMemberProfile(familyMemberId),
   useRecentActivity: (familyMemberId: string | null, limit?: number) =>
@@ -54,12 +51,6 @@ describe('Family portal pages familyMemberId resolution (wdvf3af4cw)', () => {
     });
     mockUseUnreadNotifications.mockReturnValue({
       data: [],
-      isLoading: false,
-      error: null,
-      refetch: vi.fn(),
-    });
-    mockUseNotificationHistory.mockReturnValue({
-      data: { items: [], unreadCount: 0, actionRequiredCount: 0, total: 0, page: 1, limit: 20 },
       isLoading: false,
       error: null,
       refetch: vi.fn(),
@@ -120,7 +111,7 @@ describe('Family portal pages familyMemberId resolution (wdvf3af4cw)', () => {
         <NotificationsPage />
       </MemoryRouter>
     );
-    expect(mockUseNotificationHistory).toHaveBeenCalledWith('fm-real-id-1', expect.any(Object));
+    expect(mockUseUnreadNotifications).toHaveBeenCalledWith('fm-real-id-1');
     expect(mockUseFamilyMemberProfile).toHaveBeenCalledWith('fm-real-id-1');
   });
 
