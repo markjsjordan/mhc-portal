@@ -14,6 +14,7 @@ const mockRefetchMessages = vi.fn();
 
 const mockUseFamilyDashboard = vi.fn();
 const mockUseUnreadNotifications = vi.fn();
+const mockUseNotificationHistory = vi.fn();
 const mockUseFamilyMemberProfile = vi.fn();
 const mockUseMessageThreads = vi.fn();
 const mockUseMessagesInThread = vi.fn();
@@ -27,6 +28,7 @@ vi.mock('@/core/hooks', () => ({
 vi.mock('../../hooks', () => ({
   useFamilyDashboard: (...args: unknown[]) => mockUseFamilyDashboard(...args),
   useUnreadNotifications: (...args: unknown[]) => mockUseUnreadNotifications(...args),
+  useNotificationHistory: (...args: unknown[]) => mockUseNotificationHistory(...args),
   useFamilyMemberProfile: (...args: unknown[]) => mockUseFamilyMemberProfile(...args),
   useMessageThreads: (...args: unknown[]) => mockUseMessageThreads(...args),
   useMessagesInThread: (...args: unknown[]) => mockUseMessagesInThread(...args),
@@ -63,6 +65,12 @@ describe('Family Portal page error states [wdvf3af1wq]', () => {
       refetch: mockRefetchDashboard,
     });
     mockUseUnreadNotifications.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: apiError,
+      refetch: mockRefetchNotifications,
+    });
+    mockUseNotificationHistory.mockReturnValue({
       data: undefined,
       isLoading: false,
       error: apiError,
