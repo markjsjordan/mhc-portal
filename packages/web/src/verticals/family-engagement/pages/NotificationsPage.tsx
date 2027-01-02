@@ -4,8 +4,8 @@
  * All notifications with settings
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { useUnreadNotifications, useFamilyMemberProfile } from '../hooks';
+import React, { useState } from 'react';
+import { useNotificationHistory, useFamilyMemberProfile } from '../hooks';
 import { useAuth } from '@/core/hooks';
 import { NotificationList, NotificationSettings } from '../components';
 import { Button } from '@/components/ui/button.js';
@@ -13,64 +13,30 @@ import { Card, CardContent } from '@/components/ui/card.js';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs.js';
 import { AlertCircle } from 'lucide-react';
 import type { UUID } from '@folkcare/core/browser';
-import type { Notification } from '@folkcare/family-engagement';
-
-type NotificationFilter = 'unread' | 'all';
+import type { NotificationHistoryFilter } from '../services/family-portal-api';
 
 export const NotificationsPage: React.FC = () => {
   const { user } = useAuth();
   const familyMemberId = (user?.familyMemberIds?.[0] ?? user?.id ?? null) as UUID | null;
   const [showSettings, setShowSettings] = useState(false);
-  const [activeTab, setActiveTab] = useState<NotificationFilter>('unread');
-  const [historyById, setHistoryById] = useState<Record<string, Notification>>({});
+  const [activeTab, setActiveTab] = useState<NotificationHistoryFilter>('unread');
 
   const {
-    data: notifications,
+    data: history,
     isLoading,
     error: notificationsError,
     refetch: refetchNotifications,
-  } = useUnreadNotifications(familyMemberId);
+  } = useNotificationHistory(familyMemberId, {
+    filter: activeTab,
+    page: 1,
+    limit: 20,
+  });
   const { data: profile } = useFamilyMemberProfile(familyMemberId);
 
-  useEffect(() => {
-    if (!notifications) return;
-
-    setHistoryById((prev) => {
-      const currentIds = new Set(notifications.map((n) => n.id));
-      const next: Record<string, Notification> = {};
-
-      for (const [id, existing] of Object.entries(prev)) {
-        if (currentIds.has(id)) {
-          next[id] = existing;
-        } else {
-          // Items no longer returned by the unread endpoint have been read.
-          next[id] =
-            existing.deliveryStatus === 'READ'
-              ? existing
-              : { ...existing, deliveryStatus: 'READ' };
-        }
-      }
-
-      for (const item of notifications) {
-        next[item.id] = item;
-      }
-
-      return next;
-    });
-  }, [notifications]);
-
-  const allNotifications = useMemo(() => {
-    return Object.values(historyById).sort((a, b) => {
-      const aTime = new Date(a.sentAt || a.createdAt).getTime();
-      const bTime = new Date(b.sentAt || b.createdAt).getTime();
-      return bTime - aTime;
-    });
-  }, [historyById]);
-
-  const unreadNotifications = useMemo(
-    () => allNotifications.filter((n) => n.deliveryStatus !== 'READ'),
-    [allNotifications]
-  );
+  const items = history?.items ?? [];
+  const unreadCount = history?.unreadCount ?? 0;
+  const actionRequiredCount = history?.actionRequiredCount ?? 0;
+  const allCount = history?.total;
 
   return (
     <div className="space-y-6">
@@ -112,24 +78,31 @@ export const NotificationsPage: React.FC = () => {
           ) : (
             <Tabs
               value={activeTab}
-              onValueChange={(value) => setActiveTab(value as NotificationFilter)}
+              onValueChange={(value) => setActiveTab(value as NotificationHistoryFilter)}
               className="w-full"
             >
               <TabsList className="mb-4">
+                <TabsTrigger value="action_required">
+                  Needs Response ({actionRequiredCount})
+                </TabsTrigger>
                 <TabsTrigger value="unread">
-                  Unread ({unreadNotifications.length})
+                  Unread ({unreadCount})
                 </TabsTrigger>
                 <TabsTrigger value="all">
-                  All ({allNotifications.length})
+                  {allCount !== undefined ? `All (${allCount})` : 'All'}
                 </TabsTrigger>
               </TabsList>
 
+              <TabsContent value="action_required">
+                <NotificationList notifications={items} loading={isLoading} />
+              </TabsContent>
+
               <TabsContent value="unread">
-                <NotificationList notifications={unreadNotifications} loading={isLoading} />
+                <NotificationList notifications={items} loading={isLoading} />
               </TabsContent>
 
               <TabsContent value="all">
-                <NotificationList notifications={allNotifications} loading={isLoading} />
+                <NotificationList notifications={items} loading={isLoading} />
               </TabsContent>
             </Tabs>
           )}
