@@ -22,6 +22,7 @@ vi.mock('@/core/hooks', () => ({
 
 vi.mock('@/core/components', () => ({
   AppFooter: () => <footer data-testid="app-footer" />,
+  NotificationBellMenu: () => <button type="button" aria-label="Notifications" />,
 }));
 
 describe('FamilyPortalLayout logout', () => {
