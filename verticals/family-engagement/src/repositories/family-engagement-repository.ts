@@ -17,7 +17,10 @@ import type {
   SendNotificationInput,
   CreateMessageThreadInput,
   SendMessageInput,
-  StaffMessageThread
+  StaffMessageThread,
+  NotificationFilter,
+  NotificationHistoryOptions,
+  NotificationHistoryCounts
 } from '../types/family-engagement';
 
 /**
@@ -366,6 +369,99 @@ export class NotificationRepository extends Repository<Notification> {
 
     const result = await this.database.query(query, [familyMemberId]);
     return result.rows.map(row => this.mapRowToEntity(row));
+  }
+
+  /**
+   * Get paginated notification history for a family member scoped to an organization
+   */
+  async getNotificationsPaginated(
+    familyMemberId: UUID,
+    organizationId: UUID,
+    options: NotificationHistoryOptions = {}
+  ): Promise<{ items: Notification[]; total: number; page: number; limit: number; hasMore: boolean }> {
+    const filter: NotificationFilter = options.filter ?? 'all';
+    const page = Math.max(1, Math.floor(options.page ?? 1));
+    const limit = Math.min(100, Math.max(1, Math.floor(options.limit ?? 20)));
+    const offset = (page - 1) * limit;
+
+    const conditions = [
+      'family_member_id = $1',
+      'organization_id = $2',
+      '(expires_at IS NULL OR expires_at > NOW())'
+    ];
+
+    if (filter === 'unread') {
+      conditions.push("delivery_status NOT IN ('READ', 'DISMISSED')");
+    } else if (filter === 'action_required') {
+      conditions.push("delivery_status NOT IN ('READ', 'DISMISSED')");
+      conditions.push(
+        "(category IN ('MESSAGE', 'INCIDENT') OR priority IN ('HIGH', 'URGENT') OR action_url IS NOT NULL)"
+      );
+    }
+
+    const whereClause = conditions.join(' AND ');
+
+    const countQuery = `
+      SELECT COUNT(*)::int AS total
+      FROM family_notifications
+      WHERE ${whereClause}
+    `;
+    const countResult = await this.database.query(countQuery, [familyMemberId, organizationId]);
+    const total = Number(countResult.rows[0]?.total ?? 0);
+
+    const itemsQuery = `
+      SELECT *
+      FROM family_notifications
+      WHERE ${whereClause}
+      ORDER BY created_at DESC
+      LIMIT $3 OFFSET $4
+    `;
+    const itemsResult = await this.database.query(itemsQuery, [
+      familyMemberId,
+      organizationId,
+      limit,
+      offset
+    ]);
+    const items = itemsResult.rows.map(row => this.mapRowToEntity(row));
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      hasMore: offset + items.length < total
+    };
+  }
+
+  /**
+   * Get separate unread and action-required counts for a family member scoped to an organization
+   */
+  async getNotificationCounts(
+    familyMemberId: UUID,
+    organizationId: UUID
+  ): Promise<NotificationHistoryCounts> {
+    const query = `
+      SELECT
+        COUNT(*) FILTER (
+          WHERE delivery_status NOT IN ('READ', 'DISMISSED')
+        )::int AS unread_count,
+        COUNT(*) FILTER (
+          WHERE delivery_status NOT IN ('READ', 'DISMISSED')
+            AND (category IN ('MESSAGE', 'INCIDENT') OR priority IN ('HIGH', 'URGENT') OR action_url IS NOT NULL)
+        )::int AS action_required_count
+      FROM family_notifications
+      WHERE family_member_id = $1
+        AND organization_id = $2
+        AND (expires_at IS NULL OR expires_at > NOW())
+    `;
+
+    const result = await this.database.query(query, [familyMemberId, organizationId]);
+    const row = result.rows[0];
+
+    return {
+      unreadCount: Number(row?.unread_count ?? 0),
+      actionRequiredCount: Number(row?.action_required_count ?? 0)
+    };
   }
 
   /**

@@ -7,6 +7,7 @@
 import type { Request, Response } from 'express';
 import type { UserContext } from '@folkcare/core';
 import { FamilyEngagementService } from '../services/family-engagement-service';
+import type { NotificationFilter } from '../types/family-engagement';
 
 /**
  * Extract user context from JWT payload
@@ -168,6 +169,74 @@ export function createFamilyEngagementHandlers(service: FamilyEngagementService)
         res.status(201).json(notifications);
       } catch (error: unknown) {
         handleError(error, res, 'broadcasting notification');
+      }
+    },
+
+    /**
+     * GET /notifications/family-member/:familyMemberId
+     * Get paginated notification history with separate unread and action-required counts
+     */
+    async getNotificationHistory(req: Request, res: Response) {
+      const validFilters: ReadonlyArray<NotificationFilter> = ['all', 'unread', 'action_required'];
+      const rawFilter = req.query['filter'];
+      const filter: NotificationFilter =
+        rawFilter === undefined ? 'all' : (String(rawFilter) as NotificationFilter);
+
+      if (!validFilters.includes(filter)) {
+        res.status(400).json({ error: "filter must be one of 'all', 'unread', or 'action_required'" });
+        return;
+      }
+
+      const rawPage = req.query['page'];
+      let page = 1;
+      if (rawPage !== undefined) {
+        const parsedPage = Number(rawPage);
+        if (!Number.isInteger(parsedPage) || parsedPage < 1) {
+          res.status(400).json({ error: 'page must be a positive integer' });
+          return;
+        }
+        page = parsedPage;
+      }
+
+      const rawLimit = req.query['limit'];
+      let limit = 20;
+      if (rawLimit !== undefined) {
+        const parsedLimit = Number(rawLimit);
+        if (!Number.isInteger(parsedLimit) || parsedLimit < 1) {
+          res.status(400).json({ error: 'limit must be a positive integer' });
+          return;
+        }
+        limit = Math.min(100, parsedLimit);
+      }
+
+      try {
+        const context = getUserContext(req);
+        const result = await service.getNotificationHistory(
+          req.params['familyMemberId'] as string,
+          { filter, page, limit },
+          context
+        );
+        res.json(result);
+      } catch (error: unknown) {
+        const err = error as Error & { code?: string };
+        if (err.message?.includes('permissions')) {
+          res.status(403).json({ error: err.message });
+        } else if (err.message?.includes('not found')) {
+          res.status(404).json({ error: err.message });
+        } else if (err.message?.includes('validation') || err.message?.includes('already')) {
+          res.status(400).json({ error: err.message });
+        } else {
+          // HIPAA-safe logging: opaque metadata only, never raw error objects or ePHI
+          console.error('Error fetching notification history', {
+            operation: 'fetching notification history',
+            errorName: err?.name ?? 'UnknownError',
+            errorCode: err?.code ?? 'INTERNAL_ERROR',
+            filter,
+            page,
+            limit
+          });
+          res.status(500).json({ error: 'Internal server error' });
+        }
       }
     },
 
