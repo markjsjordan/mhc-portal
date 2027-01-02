@@ -218,6 +218,19 @@ function createFamilyEngagementRouter(handlers: ReturnType<typeof createFamilyEn
   // Notification endpoints
   router.post('/family-engagement/notifications', handlers.sendNotification);
   router.post('/family-engagement/notifications/broadcast', handlers.broadcastNotification);
+  router.get(
+    '/family-engagement/notifications/family-member/:familyMemberId',
+    authMiddleware.requireRole([
+      'SUPER_ADMIN',
+      'ORG_ADMIN',
+      'BRANCH_ADMIN',
+      'COORDINATOR',
+      'CAREGIVER',
+      'FAMILY_MEMBER',
+      'CLIENT',
+    ]),
+    handlers.getNotificationHistory
+  );
   router.get('/family-engagement/notifications/family-member/:familyMemberId/unread', handlers.getUnreadNotifications);
   router.patch('/family-engagement/notifications/:id/read', handlers.markNotificationAsRead);
 
