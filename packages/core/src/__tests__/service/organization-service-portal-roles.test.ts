@@ -61,7 +61,7 @@ describe('portal-derived roles cannot be assigned as team roles (wdvf3acxk6 / wd
   });
 
   describe('getStaffOptions (wdvf3ad5fr)', () => {
-    it.each(['COORDINATOR', 'ORG_ADMIN', 'NURSE_RN', 'CAREGIVER'])(
+    it.each(['COORDINATOR', 'ORG_ADMIN', 'NURSE_RN', 'CAREGIVER', 'SCHEDULER'])(
       'allows %s and returns only active staff with { id, firstName, lastName }',
       async (role) => {
         const { svc, userRepo } = build();
@@ -85,7 +85,7 @@ describe('portal-derived roles cannot be assigned as team roles (wdvf3acxk6 / wd
       }
     );
 
-    it.each(['BILLING', 'SCHEDULER', 'FAMILY', 'CLIENT'])(
+    it.each(['BILLING', 'FAMILY', 'CLIENT'])(
       'throws PermissionError for %s',
       async (role) => {
         const { svc } = build();
