@@ -158,8 +158,11 @@ export class FamilyEngagementService {
     clientId: UUID,
     context: UserContext
   ): Promise<FamilyMember[]> {
-    // Validate permissions
-    if (!this.permissions.hasPermission(context, 'clients:view')) {
+    // Validate permissions (accept canonical clients:read as well as legacy clients:view)
+    if (
+      !this.permissions.hasPermission(context, 'clients:view') &&
+      !this.permissions.hasPermission(context, 'clients:read')
+    ) {
       throw new Error('Insufficient permissions to view client family members') as PermissionError;
     }
 
